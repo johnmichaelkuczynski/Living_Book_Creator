@@ -18,6 +18,7 @@ Preferred communication style: Simple, everyday language.
 - ✅ Removed markdown formatting (### and **) from dialectical analysis display
 - ✅ **Added Test Download functionality**: Users can now download tests and test results as TXT files
 - ✅ Download Test button on test-taking screen, Download Results button on results screen
+- ✅ **Added Copy and Download for Summary+Thesis**: Users can now copy to clipboard or download as TXT file
 
 **December 5, 2025**:
 - ✅ **Added Position Statement Generator (7th button)**: Generates numbered list of core philosophical claims without quotations

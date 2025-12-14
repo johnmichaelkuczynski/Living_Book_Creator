@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { X, Download, Copy, Check } from 'lucide-react';
 import { Button } from './ui/button';
 import { ScrollArea } from './ui/scroll-area';
 
@@ -13,6 +13,27 @@ export default function SummaryThesisModal({ isOpen, onClose, selectedText }: Su
   const [summaryThesis, setSummaryThesis] = useState<string>('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    if (!summaryThesis) return;
+    await navigator.clipboard.writeText(summaryThesis);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownload = () => {
+    if (!summaryThesis) return;
+    const blob = new Blob([summaryThesis], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'summary-thesis.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   // Auto-generate summary+thesis when modal opens
   useEffect(() => {
@@ -109,6 +130,24 @@ export default function SummaryThesisModal({ isOpen, onClose, selectedText }: Su
 
         {/* Footer */}
         <div className="flex justify-end p-6 border-t space-x-2">
+          <Button 
+            variant="outline" 
+            onClick={handleCopy}
+            disabled={!summaryThesis || isGenerating}
+            className="flex items-center gap-2"
+          >
+            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            {copied ? 'Copied!' : 'Copy'}
+          </Button>
+          <Button 
+            variant="outline" 
+            onClick={handleDownload}
+            disabled={!summaryThesis || isGenerating}
+            className="flex items-center gap-2"
+          >
+            <Download className="h-4 w-4" />
+            Download
+          </Button>
           <Button variant="outline" onClick={handleClose}>
             Close
           </Button>
