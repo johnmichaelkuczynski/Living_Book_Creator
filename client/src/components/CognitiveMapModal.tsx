@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Eye, FileText, Download, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import mermaid from 'mermaid';
 
 interface CognitiveMapModalProps {
@@ -12,17 +13,21 @@ interface CognitiveMapModalProps {
   selectedText: string;
 }
 
+interface ParsedSection {
+  title: string;
+  textStructure: string;
+  mermaidCode: string;
+}
+
 export default function CognitiveMapModal({ isOpen, onClose, content, isLoading, selectedText }: CognitiveMapModalProps) {
-  const [viewMode, setViewMode] = useState<'visual' | 'text'>('visual'); 
-  const [parsedContent, setParsedContent] = useState<{ textStructure: string; mermaidCode: string }>({
-    textStructure: '',
-    mermaidCode: ''
-  });
-  const mermaidRef = useRef<HTMLDivElement>(null);
+  const [viewMode, setViewMode] = useState<'visual' | 'text'>('visual');
+  const [sections, setSections] = useState<ParsedSection[]>([]);
+  const [activeTab, setActiveTab] = useState('0');
   const [copied, setCopied] = useState(false);
+  const mermaidRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const handleCopy = async () => {
-    const textToCopy = parsedContent.textStructure || content;
+    const textToCopy = content;
     if (!textToCopy) return;
     await navigator.clipboard.writeText(textToCopy);
     setCopied(true);
@@ -52,125 +57,153 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
     });
   }, []);
 
-  // Parse content when it changes
+  // Parse content into sections when it changes
   useEffect(() => {
     if (!content) return;
 
     try {
-      // Look for structured content with text and mermaid sections
-      const textMatch = content.match(/LOGICAL STRUCTURE:([\s\S]*?)(?:MERMAID DIAGRAM:|$)/i);
-      const mermaidMatch = content.match(/MERMAID DIAGRAM:([\s\S]*?)$/i);
+      // Check if this is a two-document analysis (has section dividers)
+      const isTwoDocumentAnalysis = content.includes('════════════════') || 
+                                    content.includes('MIND MAP 1:') ||
+                                    content.includes('DOCUMENT A MIND MAP');
 
-      if (textMatch && mermaidMatch) {
-        let mermaidCode = mermaidMatch[1].trim();
-        
-        // Clean up the mermaid code to remove problematic syntax
-        mermaidCode = mermaidCode
-          .replace(/```mermaid\n?|\n?```/g, '') // Remove code blocks
-          .replace(/^\s*-\s+/gm, '') // Remove markdown list items
-          .replace(/\*\*/g, '') // Remove bold markdown
-          .replace(/\*/g, '') // Remove italic markdown
-          .replace(/#{1,6}\s?/g, ''); // Remove headers
-        
-        setParsedContent({
-          textStructure: textMatch[1].trim(),
-          mermaidCode: mermaidCode
-        });
+      if (isTwoDocumentAnalysis) {
+        // Parse three sections for two-document mode
+        const parsedSections = parseTwoDocumentContent(content);
+        setSections(parsedSections);
+        setActiveTab('0');
       } else {
-        // Fallback: treat entire content as text structure
-        setParsedContent({
-          textStructure: content,
-          mermaidCode: generateFallbackMermaid(content)
-        });
+        // Single document mode - parse as before
+        const singleSection = parseSingleContent(content);
+        setSections([singleSection]);
+        setActiveTab('0');
       }
     } catch (error) {
       console.error('Error parsing cognitive map content:', error);
-      setParsedContent({
+      setSections([{
+        title: 'Cognitive Map',
         textStructure: content,
         mermaidCode: generateFallbackMermaid(content)
-      });
+      }]);
     }
   }, [content]);
 
-  // Render Mermaid diagram
-  useEffect(() => {
-    if (viewMode === 'visual' && parsedContent.mermaidCode && mermaidRef.current) {
-      const renderMermaid = async () => {
-        try {
-          const id = `mermaid-${Date.now()}`;
-          mermaidRef.current!.innerHTML = '';
-          
-          // Validate mermaid code before rendering
-          let cleanCode = parsedContent.mermaidCode
-            .replace(/```mermaid\n?|\n?```/g, '')
-            .replace(/^\s*-\s+/gm, '')
-            .replace(/\*\*/g, '')
-            .replace(/\*/g, '')
-            .trim();
-          
-          // Ensure it starts with graph declaration
-          if (!cleanCode.startsWith('graph ')) {
-            cleanCode = 'graph TD\n' + cleanCode;
-          }
-          
-          console.log('Rendering Mermaid code:', cleanCode);
-          
-          const { svg } = await mermaid.render(id, cleanCode);
-          mermaidRef.current!.innerHTML = svg;
-          
-          // Style the rendered SVG
-          const svgElement = mermaidRef.current!.querySelector('svg');
-          if (svgElement) {
-            svgElement.style.maxWidth = '100%';
-            svgElement.style.height = 'auto';
-          }
-          
-        } catch (error) {
-          console.error('Mermaid rendering error:', error);
-          console.error('Failed code:', parsedContent.mermaidCode);
-          
-          // Try fallback diagram
-          try {
-            const fallbackCode = generateFallbackMermaid(parsedContent.textStructure || 'Analysis failed');
-            const { svg } = await mermaid.render(`fallback-${Date.now()}`, fallbackCode);
-            mermaidRef.current!.innerHTML = svg;
-          } catch (fallbackError) {
-            mermaidRef.current!.innerHTML = `
-              <div class="p-8 text-center text-gray-500 border border-gray-200 rounded-lg bg-gray-50">
-                <div class="text-lg font-medium text-gray-700 mb-2">Diagram Unavailable</div>
-                <p class="text-sm">The visual diagram could not be generated.</p>
-                <p class="text-sm">Please use the "Text View" to see the logical structure.</p>
-              </div>
-            `;
-          }
-        }
-      };
-      
-      renderMermaid();
+  // Parse two-document content into three sections
+  const parseTwoDocumentContent = (text: string): ParsedSection[] => {
+    const sections: ParsedSection[] = [];
+    
+    // Split by the divider pattern
+    const dividerPattern = /════+\s*(?:MIND MAP \d+:|.*?MIND MAP.*?)\s*([^\n═]+)?[═\n]*/gi;
+    const parts = text.split(dividerPattern).filter(p => p && p.trim());
+    
+    // Alternative: split by clearly marked sections
+    let section1 = '';
+    let section2 = '';
+    let section3 = '';
+    
+    // Try to extract sections based on markers
+    const docAMatch = text.match(/(?:MIND MAP 1:|DOCUMENT A MIND MAP[═\s]*)([\s\S]*?)(?=════.*?MIND MAP 2:|════.*?DOCUMENT B|$)/i);
+    const docBMatch = text.match(/(?:MIND MAP 2:|DOCUMENT B MIND MAP[═\s]*)([\s\S]*?)(?=════.*?MIND MAP 3:|════.*?WHAT WE LEARN|════.*?META-MAP|$)/i);
+    const metaMatch = text.match(/(?:MIND MAP 3:|WHAT WE LEARN|META-MAP)[^\n]*\n([\s\S]*?)$/i);
+    
+    if (docAMatch) {
+      section1 = docAMatch[1].trim();
     }
-  }, [viewMode, parsedContent.mermaidCode]);
+    if (docBMatch) {
+      section2 = docBMatch[1].trim();
+    }
+    if (metaMatch) {
+      section3 = metaMatch[1].trim();
+    }
+    
+    // Extract title from section headers
+    const titleAMatch = text.match(/MIND MAP 1:\s*([^\n═]+)/i);
+    const titleBMatch = text.match(/MIND MAP 2:\s*([^\n═]+)/i);
+    
+    const titleA = titleAMatch ? titleAMatch[1].trim() : 'Document A';
+    const titleB = titleBMatch ? titleBMatch[1].trim() : 'Document B';
+    
+    // Parse each section for text structure and mermaid
+    sections.push({
+      title: titleA,
+      ...extractStructureAndMermaid(section1)
+    });
+    
+    sections.push({
+      title: titleB,
+      ...extractStructureAndMermaid(section2)
+    });
+    
+    sections.push({
+      title: 'Similarities & Differences',
+      ...extractStructureAndMermaid(section3)
+    });
+    
+    return sections;
+  };
+
+  // Parse single document content
+  const parseSingleContent = (text: string): ParsedSection => {
+    return {
+      title: 'Cognitive Map',
+      ...extractStructureAndMermaid(text)
+    };
+  };
+
+  // Extract text structure and mermaid code from a section
+  const extractStructureAndMermaid = (text: string): { textStructure: string; mermaidCode: string } => {
+    const textMatch = text.match(/LOGICAL STRUCTURE:([\s\S]*?)(?:MERMAID DIAGRAM:|$)/i);
+    const mermaidMatch = text.match(/MERMAID DIAGRAM:([\s\S]*?)(?:═{10,}|$)/i) || 
+                         text.match(/(?:graph\s+(?:TD|LR|TB|BT)[\s\S]*?)(?:═{10,}|$)/i);
+
+    let mermaidCode = '';
+    let textStructure = text;
+
+    if (textMatch) {
+      textStructure = textMatch[1].trim();
+    }
+
+    if (mermaidMatch) {
+      mermaidCode = mermaidMatch[1] || mermaidMatch[0];
+      mermaidCode = mermaidCode
+        .replace(/```mermaid\n?|\n?```/g, '')
+        .replace(/^\s*-\s+/gm, '')
+        .replace(/\*\*/g, '')
+        .replace(/\*/g, '')
+        .replace(/#{1,6}\s?/g, '')
+        .trim();
+    }
+
+    if (!mermaidCode || !mermaidCode.includes('graph')) {
+      mermaidCode = generateFallbackMermaid(textStructure);
+    }
+
+    return { textStructure, mermaidCode };
+  };
 
   const generateFallbackMermaid = (text: string): string => {
-    // Extract key concepts and create a simple hierarchy
-    const lines = text.split('\n').filter(line => line.trim() && !line.includes('LOGICAL STRUCTURE') && !line.includes('MERMAID DIAGRAM'));
+    const lines = text.split('\n').filter(line => 
+      line.trim() && 
+      !line.includes('LOGICAL STRUCTURE') && 
+      !line.includes('MERMAID DIAGRAM') &&
+      !line.includes('════')
+    );
     
     let mermaidCode = 'graph TD\n';
     let nodeCount = 0;
     const nodes: string[] = [];
     
     lines.slice(0, 8).forEach((line) => {
-      // Clean and truncate the line for node labels
       let cleanLine = line
-        .replace(/^[-•→├└│\s]*/, '') // Remove tree symbols
-        .replace(/[^\w\s:.,]/g, '') // Remove special chars except basic punctuation
-        .slice(0, 40); // Limit length
+        .replace(/^[-•→├└│\s]*/, '')
+        .replace(/[^\w\s:.,]/g, '')
+        .slice(0, 40);
       
       if (cleanLine.trim()) {
         const nodeId = `N${nodeCount}`;
         nodes.push(nodeId);
         mermaidCode += `    ${nodeId}["${cleanLine.trim()}"]\n`;
         
-        // Connect to previous node if not the first
         if (nodeCount > 0) {
           mermaidCode += `    ${nodes[Math.max(0, nodeCount - 1)]} --> ${nodeId}\n`;
         }
@@ -181,8 +214,68 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
     return mermaidCode || 'graph TD\n    A["Content Analysis"]';
   };
 
+  // Render Mermaid diagrams when sections change or view mode changes
+  useEffect(() => {
+    if (viewMode === 'visual' && sections.length > 0) {
+      const tabIndex = parseInt(activeTab);
+      const section = sections[tabIndex];
+      const ref = mermaidRefs.current[tabIndex];
+      
+      if (section && ref && section.mermaidCode) {
+        renderMermaidDiagram(section.mermaidCode, ref, tabIndex);
+      }
+    }
+  }, [viewMode, sections, activeTab]);
+
+  const renderMermaidDiagram = async (code: string, container: HTMLDivElement, index: number) => {
+    try {
+      const id = `mermaid-${index}-${Date.now()}`;
+      container.innerHTML = '';
+      
+      let cleanCode = code
+        .replace(/```mermaid\n?|\n?```/g, '')
+        .replace(/^\s*-\s+/gm, '')
+        .replace(/\*\*/g, '')
+        .replace(/\*/g, '')
+        .trim();
+      
+      if (!cleanCode.startsWith('graph ')) {
+        cleanCode = 'graph TD\n' + cleanCode;
+      }
+      
+      console.log('Rendering Mermaid code for section', index, ':', cleanCode.substring(0, 200));
+      
+      const { svg } = await mermaid.render(id, cleanCode);
+      container.innerHTML = svg;
+      
+      const svgElement = container.querySelector('svg');
+      if (svgElement) {
+        svgElement.style.maxWidth = '100%';
+        svgElement.style.height = 'auto';
+      }
+      
+    } catch (error) {
+      console.error('Mermaid rendering error for section', index, ':', error);
+      
+      try {
+        const section = sections[index];
+        const fallbackCode = generateFallbackMermaid(section?.textStructure || 'Analysis');
+        const { svg } = await mermaid.render(`fallback-${index}-${Date.now()}`, fallbackCode);
+        container.innerHTML = svg;
+      } catch (fallbackError) {
+        container.innerHTML = `
+          <div class="p-8 text-center text-gray-500 border border-gray-200 rounded-lg bg-gray-50">
+            <div class="text-lg font-medium text-gray-700 mb-2">Diagram Unavailable</div>
+            <p class="text-sm">The visual diagram could not be generated.</p>
+            <p class="text-sm">Please use the "Text View" to see the logical structure.</p>
+          </div>
+        `;
+      }
+    }
+  };
+
   const downloadAsText = () => {
-    const textContent = `COGNITIVE MAP ANALYSIS\n\nSelected Text:\n${selectedText}\n\n${parsedContent.textStructure || content}`;
+    const textContent = `COGNITIVE MAP ANALYSIS\n\nSelected Text:\n${selectedText}\n\n${content}`;
     
     const blob = new Blob([textContent], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
@@ -217,11 +310,11 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
             <h2>Selected Passage</h2>
             <div class="selected-text">${selectedText}</div>
             
-            <h2>Logical Structure</h2>
-            <div class="structure">${parsedContent.textStructure || content}</div>
+            <h2>Analysis</h2>
+            <div class="structure">${content}</div>
             
             <div class="diagram-note">
-              Note: This analysis includes a visual Mermaid.js diagram that can be viewed in the interactive application.
+              Note: This analysis includes visual Mermaid.js diagrams that can be viewed in the interactive application.
             </div>
           </body>
         </html>
@@ -253,21 +346,22 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
       }
     } catch (error) {
       console.error('PDF download error:', error);
-      // Fallback to text download
       downloadAsText();
     }
   };
 
   const downloadDiagram = () => {
     try {
-      const svgElement = mermaidRef.current?.querySelector('svg');
+      const tabIndex = parseInt(activeTab);
+      const ref = mermaidRefs.current[tabIndex];
+      const svgElement = ref?.querySelector('svg');
       if (svgElement) {
         const svgData = new XMLSerializer().serializeToString(svgElement);
         const blob = new Blob([svgData], { type: 'image/svg+xml' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `cognitive-map-diagram-${Date.now()}.svg`;
+        a.download = `cognitive-map-${sections[tabIndex]?.title || 'diagram'}-${Date.now()}.svg`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -280,14 +374,22 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
 
   if (!isOpen) return null;
 
+  const isTwoDocMode = sections.length > 1;
+
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-6xl h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
           <div>
-            <h2 className="text-xl font-semibold text-gray-900">Cognitive Map</h2>
-            <p className="text-sm text-gray-600 mt-1">Structural analysis of selected text</p>
+            <h2 className="text-xl font-semibold text-gray-900">
+              {isTwoDocMode ? 'Two-Document Mind Map Analysis' : 'Cognitive Map'}
+            </h2>
+            <p className="text-sm text-gray-600 mt-1">
+              {isTwoDocMode 
+                ? 'Three mind maps: one for each document, plus comparative analysis' 
+                : 'Structural analysis of selected text'}
+            </p>
           </div>
           <div className="flex items-center space-x-2">
             <Button
@@ -330,7 +432,7 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 <span>{copied ? 'Copied!' : 'Copy'}</span>
               </Button>
-              {viewMode === 'visual' && parsedContent.mermaidCode && (
+              {viewMode === 'visual' && sections.length > 0 && (
                 <Button
                   onClick={downloadDiagram}
                   variant="outline"
@@ -350,54 +452,95 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
         </div>
 
         {/* Content */}
-        <div className="flex-1 flex min-h-0">
-          {/* Selected Text */}
-          <div className="w-1/3 border-r border-gray-200 flex flex-col">
-            <div className="px-4 py-3 bg-gray-50 border-b border-gray-200">
-              <h3 className="font-medium text-gray-900">Selected Passage</h3>
+        <div className="flex-1 flex flex-col min-h-0 p-4">
+          {isLoading ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+              <span className="ml-3 text-gray-600">Analyzing structure...</span>
             </div>
-            <ScrollArea className="flex-1 p-4">
-              <div className="text-sm text-gray-700 leading-relaxed">
-                {selectedText}
-              </div>
-            </ScrollArea>
-          </div>
-
-          {/* Cognitive Map */}
-          <div className="flex-1 flex flex-col">
-            <div className="px-4 py-3 bg-gray-50 border-b border-gray-200">
-              <h3 className="font-medium text-gray-900">
-                {viewMode === 'visual' ? 'Visual Cognitive Map' : 'Logical Structure'}
-              </h3>
-            </div>
-            
-            <div className="flex-1 overflow-hidden">
-              {isLoading ? (
-                <div className="flex items-center justify-center h-full">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-                  <span className="ml-3 text-gray-600">Analyzing structure...</span>
+          ) : isTwoDocMode ? (
+            /* Two-Document Mode: Tabs for each mind map */
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
+              <TabsList className="grid w-full grid-cols-3 mb-4">
+                <TabsTrigger value="0" className="text-sm">
+                  📄 {sections[0]?.title || 'Document A'}
+                </TabsTrigger>
+                <TabsTrigger value="1" className="text-sm">
+                  📄 {sections[1]?.title || 'Document B'}
+                </TabsTrigger>
+                <TabsTrigger value="2" className="text-sm bg-green-50 data-[state=active]:bg-green-100">
+                  🔀 {sections[2]?.title || 'Comparison'}
+                </TabsTrigger>
+              </TabsList>
+              
+              {sections.map((section, index) => (
+                <TabsContent key={index} value={String(index)} className="flex-1 mt-0">
+                  <div className="h-full border rounded-lg overflow-hidden">
+                    <div className="px-4 py-2 bg-gray-50 border-b">
+                      <h3 className="font-medium text-gray-900">
+                        {viewMode === 'visual' ? `Visual Mind Map: ${section.title}` : `Logical Structure: ${section.title}`}
+                      </h3>
+                    </div>
+                    <ScrollArea className="h-[calc(100%-40px)]">
+                      <div className="p-4">
+                        {viewMode === 'visual' ? (
+                          <div 
+                            ref={el => mermaidRefs.current[index] = el}
+                            className="w-full overflow-x-auto"
+                            style={{ minHeight: '400px' }}
+                          />
+                        ) : (
+                          <pre className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap font-mono">
+                            {section.textStructure}
+                          </pre>
+                        )}
+                      </div>
+                    </ScrollArea>
+                  </div>
+                </TabsContent>
+              ))}
+            </Tabs>
+          ) : (
+            /* Single Document Mode: Original layout */
+            <div className="flex-1 flex min-h-0">
+              {/* Selected Text */}
+              <div className="w-1/3 border-r border-gray-200 flex flex-col">
+                <div className="px-4 py-3 bg-gray-50 border-b border-gray-200">
+                  <h3 className="font-medium text-gray-900">Selected Passage</h3>
                 </div>
-              ) : viewMode === 'visual' ? (
-                <ScrollArea className="h-full">
-                  <div className="p-4">
-                    <div 
-                      ref={mermaidRef} 
-                      className="w-full overflow-x-auto"
-                      style={{ minHeight: '400px' }}
-                    />
+                <ScrollArea className="flex-1 p-4">
+                  <div className="text-sm text-gray-700 leading-relaxed">
+                    {selectedText}
                   </div>
                 </ScrollArea>
-              ) : (
-                <ScrollArea className="h-full">
+              </div>
+
+              {/* Cognitive Map */}
+              <div className="flex-1 flex flex-col">
+                <div className="px-4 py-3 bg-gray-50 border-b border-gray-200">
+                  <h3 className="font-medium text-gray-900">
+                    {viewMode === 'visual' ? 'Visual Cognitive Map' : 'Logical Structure'}
+                  </h3>
+                </div>
+                
+                <ScrollArea className="flex-1">
                   <div className="p-4">
-                    <pre className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap font-mono">
-                      {parsedContent.textStructure || content}
-                    </pre>
+                    {viewMode === 'visual' ? (
+                      <div 
+                        ref={el => mermaidRefs.current[0] = el}
+                        className="w-full overflow-x-auto"
+                        style={{ minHeight: '400px' }}
+                      />
+                    ) : (
+                      <pre className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap font-mono">
+                        {sections[0]?.textStructure || content}
+                      </pre>
+                    )}
                   </div>
                 </ScrollArea>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
