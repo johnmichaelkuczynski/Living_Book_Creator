@@ -288,66 +288,66 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
     URL.revokeObjectURL(url);
   };
 
-  const downloadAsPDF = async () => {
+  const downloadAsPNG = async () => {
     try {
-      const htmlContent = `
-        <html>
-          <head>
-            <meta charset="utf-8">
-            <title>Cognitive Map Analysis</title>
-            <style>
-              body { font-family: 'Times New Roman', serif; margin: 40px; line-height: 1.6; }
-              h1 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
-              h2 { color: #34495e; margin-top: 30px; }
-              .selected-text { background-color: #f8f9fa; padding: 20px; border-left: 4px solid #3498db; margin: 20px 0; }
-              .structure { white-space: pre-wrap; font-family: 'Courier New', monospace; background-color: #f5f5f5; padding: 20px; }
-              .diagram-note { font-style: italic; color: #7f8c8d; margin-top: 20px; }
-            </style>
-          </head>
-          <body>
-            <h1>Cognitive Map Analysis</h1>
-            
-            <h2>Selected Passage</h2>
-            <div class="selected-text">${selectedText}</div>
-            
-            <h2>Analysis</h2>
-            <div class="structure">${content}</div>
-            
-            <div class="diagram-note">
-              Note: This analysis includes visual Mermaid.js diagrams that can be viewed in the interactive application.
-            </div>
-          </body>
-        </html>
-      `;
-
-      const response = await fetch('/api/export-document', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          content: htmlContent,
-          format: 'pdf',
-          title: 'Cognitive Map Analysis'
-        }),
-      });
-
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `cognitive-map-${Date.now()}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      } else {
-        throw new Error('Failed to generate PDF');
+      const tabIndex = parseInt(activeTab);
+      const ref = mermaidRefs.current[tabIndex];
+      const svgElement = ref?.querySelector('svg');
+      
+      if (!svgElement) {
+        throw new Error('No diagram to export');
       }
+
+      // Get SVG dimensions
+      const svgRect = svgElement.getBoundingClientRect();
+      const width = svgRect.width || 800;
+      const height = svgRect.height || 600;
+
+      // Create a canvas
+      const canvas = document.createElement('canvas');
+      const scale = 2; // Higher resolution
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      const ctx = canvas.getContext('2d');
+      
+      if (!ctx) throw new Error('Cannot create canvas context');
+
+      // Fill white background
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(scale, scale);
+
+      // Convert SVG to data URL
+      const svgData = new XMLSerializer().serializeToString(svgElement);
+      const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+      const svgUrl = URL.createObjectURL(svgBlob);
+
+      // Create image from SVG
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0);
+        URL.revokeObjectURL(svgUrl);
+
+        // Download as PNG
+        canvas.toBlob((blob) => {
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `cognitive-map-${sections[tabIndex]?.title || 'diagram'}-${Date.now()}.png`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+          }
+        }, 'image/png');
+      };
+      img.src = svgUrl;
+      
     } catch (error) {
-      console.error('PDF download error:', error);
-      downloadAsText();
+      console.error('PNG download error:', error);
+      // Fallback to SVG download
+      downloadDiagram();
     }
   };
 
@@ -405,14 +405,14 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
             
             <div className="flex items-center space-x-1">
               <Button
-                onClick={downloadAsPDF}
+                onClick={downloadAsPNG}
                 variant="outline"
                 size="sm"
                 className="flex items-center space-x-1"
-                disabled={isLoading}
+                disabled={isLoading || viewMode !== 'visual'}
               >
                 <Download className="w-4 h-4" />
-                <span>PDF</span>
+                <span>PNG</span>
               </Button>
               <Button
                 onClick={downloadAsText}
