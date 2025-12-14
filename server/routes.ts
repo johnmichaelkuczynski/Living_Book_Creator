@@ -1319,6 +1319,12 @@ HARD CONSTRAINTS:
 - NO contradiction hunting, NO adversarial framing, NO "the author fails" language
 - Maintain a descriptive, neutral, analytic tone
 
+EPISTEMIC PRESUPPOSITION (depth enhancer - include when applicable):
+Consider: "What kind of knowledge, competence, or recognition must already be in place for the text's central move to work, but which the text itself does not (and cannot) generate?"
+- If the text presupposes such prior epistemic competence, surface it explicitly in Section B (Commitments & Dependence) or Section C (Structural Role & Mechanism)
+- If no such presupposition is identifiable, state: "The text does not presuppose a distinct prior epistemic competence."
+- This makes clear what the argument depends on epistemically, not merely what it argues for
+
 Text from "${documentTitle || 'Document'}":
 """
 ${selectedText}
