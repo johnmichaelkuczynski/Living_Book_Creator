@@ -11,6 +11,11 @@ Preferred communication style: Simple, everyday language.
 ## Recent Changes
 
 **December 14, 2025**:
+- ✅ **Added Two-Document Question Set Feature**: New Question Set button in compare page for comparative analysis
+- ✅ Created TwoDocumentQuestionSetModal with 8 preset comparison questions (author agreements/disagreements, assumptions, methodologies, etc.)
+- ✅ Supports custom questions about both documents or individual ones
+- ✅ Uses streaming to generate answers incrementally, preventing timeouts
+- ✅ Purple-themed UI to differentiate from single-document question sets
 - ✅ **Added Streaming for Question Set Generation**: Implemented Server-Sent Events (SSE) streaming to prevent timeouts
 - ✅ New streaming endpoint `/api/question-sets/generate-stream` sends answers one at a time as they complete
 - ✅ Frontend displays answers incrementally with progress bar showing current question being processed
