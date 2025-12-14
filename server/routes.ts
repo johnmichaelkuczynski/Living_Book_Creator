@@ -1362,7 +1362,7 @@ F. READER-FACING PRESSURE
 17. What kind of understanding does the text aim to replace or supersede?
 18. What kind of understanding does the text aim to secure instead?
 
-G. SELF-POSITIONING (NON-ADVERSARIAL)
+G. SELF-POSITIONING
 19. How does the text position itself relative to existing approaches or frameworks? (Extension, correction, rejection, refinement)
 20. What does the text explicitly refuse to do? (Claims, methods, ambitions it disavows)
 
