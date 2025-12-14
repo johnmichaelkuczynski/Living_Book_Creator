@@ -1031,7 +1031,6 @@ Speaker 1: [dialogue]
               </div>
               <div>
                 <h1 className="text-xl font-semibold text-gray-900">Living Book Creator</h1>
-                <p className="text-xs text-gray-500">Document Processing & AI Assistant</p>
               </div>
 
             </div>
