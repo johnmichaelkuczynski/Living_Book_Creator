@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Volume2, Users, User, Settings, Loader2, MessageSquare } from 'lucide-react';
+import { Volume2, Users, User, Settings, Loader2, MessageSquare, Download } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest } from '@/lib/queryClient';
 
@@ -344,9 +344,23 @@ export function TwoDocumentPodcastModal({
                     {isPlaying ? 'Pause' : 'Play'}
                   </Button>
                   
-                  <div className="text-sm text-gray-600 bg-gray-50 p-2 rounded border">
-                    <strong>To save:</strong> Right-click the audio player below and select "Save audio as..."
-                  </div>
+                  <Button
+                    onClick={() => {
+                      const link = document.createElement('a');
+                      link.href = audioUrl;
+                      link.download = `podcast-${Date.now()}.mp3`;
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                    }}
+                    variant="outline"
+                    size="default"
+                    className="flex items-center gap-2"
+                    data-testid="button-download-podcast"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download
+                  </Button>
                 </div>
                 
                 <audio
