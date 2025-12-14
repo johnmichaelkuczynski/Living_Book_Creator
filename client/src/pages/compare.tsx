@@ -511,39 +511,28 @@ export default function ComparePage() {
   const handleDualCognitiveMap = async () => {
     if (!documentA || !documentB) return;
     
-    const combinedText = `Document A: ${documentA.content}\n\nDocument B: ${documentB.content}`;
-    setSelectedText(combinedText);
-    setSelectionDocument("Both Documents");
-    setShowCognitiveMapModal(true);
+    // Use auto-complete logic for short documents
+    const isDocumentAShort = !documentA?.isChunked || documentA?.chunkCount <= 1;
+    const isDocumentBShort = !documentB?.isChunked || documentB?.chunkCount <= 1;
     
-    // Generate cognitive map content
-    try {
-      const response = await fetch('/api/generate-cognitive-map', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          selectedText: combinedText,
-          provider: provider
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to generate cognitive map: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      setCognitiveMapContent(data.cognitiveMap);
-      
-    } catch (error) {
-      console.error('Cognitive map generation error:', error);
-      toast({
-        title: "Error generating cognitive map",
-        description: "Failed to generate cognitive map. Please try again.",
-        variant: "destructive",
-      });
+    let textA = selectedTextA;
+    let textB = selectedTextB;
+    
+    // Auto-complete for short documents with no selection
+    if (!selectedTextA && isDocumentAShort && documentA?.content) {
+      textA = cleanHtmlText(documentA.content);
     }
+    
+    if (!selectedTextB && isDocumentBShort && documentB?.content) {
+      textB = cleanHtmlText(documentB.content);
+    }
+    
+    // If still no content, use full documents as fallback
+    if (!textA) textA = cleanHtmlText(documentA.content);
+    if (!textB) textB = cleanHtmlText(documentB.content);
+    
+    // Call the proper dual document mind map function
+    await handleDualDocumentMindMap(textA, textB);
   };
 
   const handleDualRewrite = () => {
@@ -719,10 +708,10 @@ export default function ComparePage() {
       
       setDualMapProgress(70);
 
-      // Step 3: Generate meta-map showing analogies and similarities
-      setDualMapStatus('Generating meta-map with analogies and similarities...');
+      // Step 3: Generate meta-map showing what we learn from comparing the two mind maps
+      setDualMapStatus('Generating comparative analysis of both mind maps...');
       
-      const metaPrompt = `Analyze the following two mind maps and create a meta-map that identifies analogies, similarities, connections, and contrasts between them:
+      const metaPrompt = `You have been given two mind maps from two different documents. Your job is to analyze what we can LEARN from comparing these two mind maps - their similarities, differences, and the insights that emerge from seeing them side by side.
 
 MIND MAP A (${documentA?.title || 'Document A'}):
 ${dataA.cognitiveMap}
@@ -730,14 +719,50 @@ ${dataA.cognitiveMap}
 MIND MAP B (${documentB?.title || 'Document B'}):
 ${dataB.cognitiveMap}
 
-Create a structured analysis that shows:
-1. Key similarities between the two documents
-2. Analogous concepts or structures
-3. Contrasting viewpoints or approaches
-4. Potential connections or bridges between the ideas
-5. A visual Mermaid diagram showing the relationships
+Create a comprehensive comparative analysis with these sections:
 
-Format as LOGICAL STRUCTURE and MERMAID DIAGRAM sections.`;
+LOGICAL STRUCTURE:
+Main Insight: [What is the most important thing we learn from comparing these two documents?]
+├── KEY SIMILARITIES:
+│   ├── [Shared concept, theme, or approach #1]
+│   ├── [Shared concept, theme, or approach #2]
+│   └── [Additional similarities...]
+├── KEY DIFFERENCES:
+│   ├── [Fundamental difference in perspective or approach #1]
+│   ├── [Fundamental difference in perspective or approach #2]
+│   └── [Additional differences...]
+├── WHAT WE LEARN FROM THE COMPARISON:
+│   ├── [Insight that only emerges from seeing both documents together]
+│   ├── [How each document illuminates the other]
+│   └── [Complementary perspectives or potential synthesis]
+└── TENSIONS & CONTRADICTIONS:
+    ├── [Where the documents conflict]
+    └── [Unresolved questions between them]
+
+MERMAID DIAGRAM:
+Create a Mermaid diagram that visually shows the relationships between concepts from both documents, highlighting which are shared (similarities) and which diverge (differences).
+
+graph TD
+    subgraph DocA["${documentA?.title || 'Document A'}"]
+        A1["Key concept from A"]
+        A2["Another concept from A"]
+    end
+    subgraph DocB["${documentB?.title || 'Document B'}"]
+        B1["Key concept from B"]
+        B2["Another concept from B"]
+    end
+    subgraph Shared["SIMILARITIES"]
+        S1["Shared theme/concept"]
+    end
+    subgraph Diff["DIFFERENCES"]
+        D1["Contrasting approach"]
+    end
+    A1 --> S1
+    B1 --> S1
+    A2 --> D1
+    B2 --> D1
+
+CRITICAL: Use only simple node labels with <br/> for line breaks. No markdown, no lists, no special characters in the Mermaid code.`;
 
       const metaResponse = await fetch('/api/generate-cognitive-map', {
         method: 'POST',
@@ -757,18 +782,22 @@ Format as LOGICAL STRUCTURE and MERMAID DIAGRAM sections.`;
       // Combine all three maps into comprehensive analysis
       const combinedAnalysis = `TWO-DOCUMENT MIND MAP ANALYSIS
 
-==================== DOCUMENT A MIND MAP ====================
-${documentA?.title || 'Document A'}
+════════════════════════════════════════════════════════════════════════════════
+                         MIND MAP 1: ${documentA?.title || 'Document A'}
+════════════════════════════════════════════════════════════════════════════════
 
 ${dataA.cognitiveMap}
 
-==================== DOCUMENT B MIND MAP ====================
-${documentB?.title || 'Document B'}
+════════════════════════════════════════════════════════════════════════════════
+                         MIND MAP 2: ${documentB?.title || 'Document B'}
+════════════════════════════════════════════════════════════════════════════════
 
 ${dataB.cognitiveMap}
 
-==================== META-MAP: ANALOGIES & SIMILARITIES ====================
-Cross-Document Analysis
+════════════════════════════════════════════════════════════════════════════════
+         MIND MAP 3: WHAT WE LEARN FROM COMPARING THE TWO DOCUMENTS
+════════════════════════════════════════════════════════════════════════════════
+Comparative Analysis: Similarities, Differences & Insights
 
 ${metaData.cognitiveMap}`;
 
