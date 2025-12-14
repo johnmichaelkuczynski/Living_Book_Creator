@@ -71,6 +71,17 @@ export default function ComparePage() {
   const [isGeneratingDualMap, setIsGeneratingDualMap] = useState(false);
   const [dualMapProgress, setDualMapProgress] = useState(0);
   const [dualMapStatus, setDualMapStatus] = useState('');
+  
+  // New two-document comparison states
+  const [showCompareContrastModal, setShowCompareContrastModal] = useState(false);
+  const [showCompareMentalitiesModal, setShowCompareMentalitiesModal] = useState(false);
+  const [showCreateDialogueModal, setShowCreateDialogueModal] = useState(false);
+  const [compareContrastContent, setCompareContrastContent] = useState('');
+  const [compareMentalitiesContent, setCompareMentalitiesContent] = useState('');
+  const [createDialogueContent, setCreateDialogueContent] = useState('');
+  const [isGeneratingCompareContrast, setIsGeneratingCompareContrast] = useState(false);
+  const [isGeneratingCompareMentalities, setIsGeneratingCompareMentalities] = useState(false);
+  const [isGeneratingCreateDialogue, setIsGeneratingCreateDialogue] = useState(false);
 
   
   // Chat state
@@ -327,6 +338,102 @@ export default function ComparePage() {
   const handleSynthesizeDocuments = () => {
     if (!documentA || !documentB) return;
     setShowSynthesizeModal(true);
+  };
+
+  // Compare & Contrast handler
+  const handleCompareContrast = async () => {
+    if (!documentA || !documentB) return;
+    setIsGeneratingCompareContrast(true);
+    setCompareContrastContent('');
+    setShowCompareContrastModal(true);
+    
+    try {
+      const response = await fetch('/api/compare-contrast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentA: cleanHtmlText(documentA.content),
+          documentB: cleanHtmlText(documentB.content),
+          titleA: documentA.originalName || 'Document A',
+          titleB: documentB.originalName || 'Document B',
+          provider: provider
+        })
+      });
+      
+      if (!response.ok) throw new Error('Failed to generate comparison');
+      const data = await response.json();
+      setCompareContrastContent(data.result);
+    } catch (error) {
+      console.error('Compare & Contrast error:', error);
+      toast({ title: "Error", description: "Failed to generate comparison", variant: "destructive" });
+      setShowCompareContrastModal(false);
+    } finally {
+      setIsGeneratingCompareContrast(false);
+    }
+  };
+
+  // Compare Mentalities handler
+  const handleCompareMentalities = async () => {
+    if (!documentA || !documentB) return;
+    setIsGeneratingCompareMentalities(true);
+    setCompareMentalitiesContent('');
+    setShowCompareMentalitiesModal(true);
+    
+    try {
+      const response = await fetch('/api/compare-mentalities', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentA: cleanHtmlText(documentA.content),
+          documentB: cleanHtmlText(documentB.content),
+          titleA: documentA.originalName || 'Document A',
+          titleB: documentB.originalName || 'Document B',
+          provider: provider
+        })
+      });
+      
+      if (!response.ok) throw new Error('Failed to compare mentalities');
+      const data = await response.json();
+      setCompareMentalitiesContent(data.result);
+    } catch (error) {
+      console.error('Compare Mentalities error:', error);
+      toast({ title: "Error", description: "Failed to compare mentalities", variant: "destructive" });
+      setShowCompareMentalitiesModal(false);
+    } finally {
+      setIsGeneratingCompareMentalities(false);
+    }
+  };
+
+  // Create Dialogue handler
+  const handleCreateDialogue = async () => {
+    if (!documentA || !documentB) return;
+    setIsGeneratingCreateDialogue(true);
+    setCreateDialogueContent('');
+    setShowCreateDialogueModal(true);
+    
+    try {
+      const response = await fetch('/api/create-dialogue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentA: cleanHtmlText(documentA.content),
+          documentB: cleanHtmlText(documentB.content),
+          titleA: documentA.originalName || 'Document A',
+          titleB: documentB.originalName || 'Document B',
+          provider: provider
+        })
+      });
+      
+      if (!response.ok) throw new Error('Failed to create dialogue');
+      const data = await response.json();
+      setCreateDialogueContent(data.result);
+    } catch (error) {
+      console.error('Create Dialogue error:', error);
+      toast({ title: "Error", description: "Failed to create dialogue", variant: "destructive" });
+      setShowCreateDialogueModal(false);
+    } finally {
+      setIsGeneratingCreateDialogue(false);
+    }
   };
 
   // Download handlers for chat functionality
@@ -1183,9 +1290,17 @@ ${metaData.cognitiveMap}`;
                       <Button onClick={handleDualCognitiveMap} size="sm" variant="outline" className="text-xs h-6">
                         Mind Map
                       </Button>
-
                       <Button onClick={handleDualTestMe} size="sm" variant="outline" className="text-xs h-6">
                         Test Me
+                      </Button>
+                      <Button onClick={handleCompareContrast} size="sm" variant="outline" className="text-xs h-6" disabled={isGeneratingCompareContrast}>
+                        {isGeneratingCompareContrast ? 'Comparing...' : 'Compare'}
+                      </Button>
+                      <Button onClick={handleCompareMentalities} size="sm" variant="outline" className="text-xs h-6" disabled={isGeneratingCompareMentalities}>
+                        {isGeneratingCompareMentalities ? 'Analyzing...' : 'Mentalities'}
+                      </Button>
+                      <Button onClick={handleCreateDialogue} size="sm" variant="outline" className="text-xs h-6 col-span-2" disabled={isGeneratingCreateDialogue}>
+                        {isGeneratingCreateDialogue ? 'Creating...' : 'Create Dialogue'}
                       </Button>
                     </div>
                     <div className="border-t border-gray-200 dark:border-gray-700 pt-2"></div>
@@ -1430,6 +1545,117 @@ ${metaData.cognitiveMap}`;
           documentA={documentA}
           documentB={documentB}
         />
+
+        {/* Compare & Contrast Modal */}
+        {showCompareContrastModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white dark:bg-gray-800 rounded-lg max-w-4xl w-full max-h-[80vh] flex flex-col">
+              <div className="flex items-center justify-between p-4 border-b">
+                <h2 className="text-lg font-semibold">Compare & Contrast</h2>
+                <Button variant="ghost" size="sm" onClick={() => setShowCompareContrastModal(false)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4">
+                {isGeneratingCompareContrast ? (
+                  <div className="flex items-center justify-center py-12">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+                    <span className="ml-3">Generating comparison...</span>
+                  </div>
+                ) : (
+                  <div className="prose dark:prose-invert max-w-none whitespace-pre-wrap text-sm">
+                    {compareContrastContent}
+                  </div>
+                )}
+              </div>
+              <div className="p-4 border-t flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => {
+                  navigator.clipboard.writeText(compareContrastContent);
+                  toast({ title: "Copied", description: "Content copied to clipboard" });
+                }}>
+                  Copy
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setShowCompareContrastModal(false)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Compare Mentalities Modal */}
+        {showCompareMentalitiesModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white dark:bg-gray-800 rounded-lg max-w-4xl w-full max-h-[80vh] flex flex-col">
+              <div className="flex items-center justify-between p-4 border-b">
+                <h2 className="text-lg font-semibold">Compare Mentalities</h2>
+                <Button variant="ghost" size="sm" onClick={() => setShowCompareMentalitiesModal(false)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4">
+                {isGeneratingCompareMentalities ? (
+                  <div className="flex items-center justify-center py-12">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-500"></div>
+                    <span className="ml-3">Analyzing mentalities...</span>
+                  </div>
+                ) : (
+                  <div className="prose dark:prose-invert max-w-none whitespace-pre-wrap text-sm">
+                    {compareMentalitiesContent}
+                  </div>
+                )}
+              </div>
+              <div className="p-4 border-t flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => {
+                  navigator.clipboard.writeText(compareMentalitiesContent);
+                  toast({ title: "Copied", description: "Content copied to clipboard" });
+                }}>
+                  Copy
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setShowCompareMentalitiesModal(false)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Create Dialogue Modal */}
+        {showCreateDialogueModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white dark:bg-gray-800 rounded-lg max-w-4xl w-full max-h-[80vh] flex flex-col">
+              <div className="flex items-center justify-between p-4 border-b">
+                <h2 className="text-lg font-semibold">Dialogue Between Documents</h2>
+                <Button variant="ghost" size="sm" onClick={() => setShowCreateDialogueModal(false)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4">
+                {isGeneratingCreateDialogue ? (
+                  <div className="flex items-center justify-center py-12">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-500"></div>
+                    <span className="ml-3">Creating dialogue...</span>
+                  </div>
+                ) : (
+                  <div className="prose dark:prose-invert max-w-none whitespace-pre-wrap text-sm">
+                    {createDialogueContent}
+                  </div>
+                )}
+              </div>
+              <div className="p-4 border-t flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => {
+                  navigator.clipboard.writeText(createDialogueContent);
+                  toast({ title: "Copied", description: "Content copied to clipboard" });
+                }}>
+                  Copy
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setShowCreateDialogueModal(false)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <ProgressModal
           isOpen={isGeneratingDualMap}
