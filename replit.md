@@ -11,6 +11,10 @@ Preferred communication style: Simple, everyday language.
 ## Recent Changes
 
 **December 14, 2025**:
+- ✅ **Added Streaming for Question Set Generation**: Implemented Server-Sent Events (SSE) streaming to prevent timeouts
+- ✅ New streaming endpoint `/api/question-sets/generate-stream` sends answers one at a time as they complete
+- ✅ Frontend displays answers incrementally with progress bar showing current question being processed
+- ✅ Users can now use "Detailed" answers, "Deep" analysis, and "Expert" level without timeout issues
 - ✅ **Added 3 New Two-Document Functions**: Enhanced the compare page with three new document comparison tools
 - ✅ **Compare & Contrast**: Generates structured report with summaries of each document, key similarities, key differences, and synthesis
 - ✅ **Compare Mentalities**: Analyzes the underlying worldviews, perspectives, values, and assumptions behind each text
