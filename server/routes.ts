@@ -1514,21 +1514,25 @@ ${selectedText}
         const authorAName = titleA || 'Author A';
         const authorBName = titleB || 'Author B';
         
-        podcastPrompt = `Create an engaging podcast-style dialogue between the two authors whose works are provided below. 
+        podcastPrompt = `Create an EXTENDED, FULL-LENGTH podcast-style debate between the two authors whose works are provided below.
 
-The authors should debate, discuss, and explore their ideas as if meeting for the first time. Use their actual perspectives from the documents.
+CRITICAL: This must be a COMPLETE, SUBSTANTIAL dialogue - NOT just an introduction. Generate at least 800-1000 words of back-and-forth conversation between the authors.
 
-Format the dialogue with clear speaker labels:
-HOST: (an introducer who briefly sets the scene)
+Format with clear speaker labels:
+HOST: (brief 2-sentence intro, then step back and let the authors talk)
 ${authorAName}: (speaks from the perspective of Document A)
 ${authorBName}: (speaks from the perspective of Document B)
 
-Guidelines:
-- The authors should directly engage with each other's ideas
-- Include moments of agreement, disagreement, clarification, and insight
-- Make it feel like a genuine intellectual exchange
-- Keep it to 450-500 words for a 3.5 minute podcast
-- End with each author offering a final thought
+REQUIREMENTS:
+- Generate AT LEAST 10-12 exchanges between the two authors
+- Each author should speak multiple times, responding directly to what the other said
+- Have them disagree, debate, find unexpected common ground, challenge each other
+- Reference SPECIFIC ideas from their actual documents
+- Cover the MAIN THEMES from BOTH documents thoroughly
+- Include moments of tension, insight, humor, and revelation
+- End with each author offering a substantial final reflection
+
+DO NOT just write an intro. Write the FULL DEBATE from start to finish.
 
 ${prompt ? `Additional instructions: ${prompt}\n\n` : ''}DOCUMENT CONTENT:
 ${selectedText}`;
