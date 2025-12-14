@@ -94,3 +94,24 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
     };
   }
 }
+
+export async function chat(systemPrompt: string, userPrompt: string): Promise<string> {
+  try {
+    const response = await anthropic.messages.create({
+      model: DEFAULT_MODEL_STR,
+      system: systemPrompt,
+      max_tokens: 4000,
+      temperature: 0.7,
+      messages: [{ role: 'user', content: userPrompt }],
+    });
+
+    const content = response.content[0]?.type === 'text' ? response.content[0].text : null;
+    if (!content) {
+      throw new Error("No response generated");
+    }
+    return content;
+  } catch (error) {
+    console.error("Anthropic chat error:", error);
+    throw error;
+  }
+}

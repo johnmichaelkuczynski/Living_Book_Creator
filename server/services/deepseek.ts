@@ -99,3 +99,38 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
     };
   }
 }
+
+export async function chat(systemPrompt: string, userPrompt: string): Promise<string> {
+  try {
+    const response = await fetch('https://api.deepseek.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.DEEPSEEK_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: "deepseek-chat",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ],
+        max_tokens: 4000,
+        temperature: 0.7,
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`DeepSeek API error: ${response.status}`);
+    }
+
+    const data = await response.json();
+    const content = data.choices[0]?.message?.content;
+    if (!content) {
+      throw new Error("No response generated");
+    }
+    return content;
+  } catch (error) {
+    console.error("DeepSeek chat error:", error);
+    throw error;
+  }
+}

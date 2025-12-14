@@ -97,3 +97,26 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
     };
   }
 }
+
+export async function chat(systemPrompt: string, userPrompt: string): Promise<string> {
+  try {
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      max_tokens: 4000,
+      temperature: 0.7,
+    });
+
+    const content = response.choices[0]?.message?.content;
+    if (!content) {
+      throw new Error("No response generated");
+    }
+    return content;
+  } catch (error) {
+    console.error("OpenAI chat error:", error);
+    throw error;
+  }
+}
