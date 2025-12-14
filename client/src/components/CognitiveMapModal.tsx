@@ -327,6 +327,7 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
         },
         body: JSON.stringify({
           content: htmlContent,
+          format: 'pdf',
           title: 'Cognitive Map Analysis'
         }),
       });
