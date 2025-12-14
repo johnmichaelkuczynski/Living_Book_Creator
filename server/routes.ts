@@ -1366,7 +1366,18 @@ G. SELF-POSITIONING
 19. How does the text position itself relative to existing approaches or frameworks? (Extension, correction, rejection, refinement)
 20. What does the text explicitly refuse to do? (Claims, methods, ambitions it disavows)
 
-Format: Use the section headers (A through G) and number each answered question. Skip questions that cannot be answered from the text, noting "The text does not commit itself on this point" where appropriate.`;
+H. THE CONCEPTUAL RUBICON
+21. What is the concept that people who understand this text grasp and that people who do not understand this text do not grasp?
+22. What is the main barrier separating those who do not understand it from understanding it?
+23. What point could the author have stated explicitly that would have made it possible for those who did not understand this text to understand it?
+
+I. PSYCHOGRAPHICS
+24. Who would most enjoy this text and why? (Their personality traits, careers, general outlook on life)
+25. Who in particular would find this text illuminating and why?
+26. Who would least enjoy this text and why? (Their personality traits, careers, general outlook on life)
+27. Who in particular would find this text unilluminating, or simply irrelevant to their outlook, and why?
+
+Format: Use the section headers (A through I) and number each answered question. Skip questions that cannot be answered from the text, noting "The text does not commit itself on this point" where appropriate.`;
 
       // Select AI service based on provider
       let generateChatResponse;
