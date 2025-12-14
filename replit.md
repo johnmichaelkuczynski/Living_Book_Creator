@@ -18,6 +18,10 @@ Preferred communication style: Simple, everyday language.
 - ✅ Created 3 new backend endpoints (/api/compare-contrast, /api/compare-mentalities, /api/create-dialogue) with all 5 AI providers
 - ✅ Added inline modal components with loading states and copy functionality
 - ✅ Added 3 new buttons to the "Both Documents" section in the compare page
+- ✅ **Added Creative Dialogue Podcast Mode**: New "Authors Debate" option in two-document podcast
+- ✅ Rewrote TwoDocumentPodcastModal with full mode selection UI (5 modes total)
+- ✅ New author-dialogue mode creates podcast where Document A and Document B authors converse
+- ✅ Updated /api/generate-podcast endpoint to handle author-dialogue type with special prompt
 
 **December 6, 2025**:
 - ✅ **Added Dialectical Analysis (9th and final button)**: Extracts tensions, contradictions, hidden assumptions, and conceptual fault lines

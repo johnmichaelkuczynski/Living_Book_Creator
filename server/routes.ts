@@ -1498,7 +1498,7 @@ ${selectedText}
   // Complete podcast generation endpoint - generates dialogue AND audio in one call
   app.post("/api/generate-podcast", async (req, res) => {
     try {
-      const { selectedText, documentTitle, provider = 'deepseek', type = 'single', prompt, voiceOptions } = req.body;
+      const { selectedText, documentTitle, provider = 'deepseek', type = 'single', prompt, voiceOptions, titleA, titleB } = req.body;
 
       if (!selectedText?.trim()) {
         return res.status(400).json({ error: 'Selected text is required' });
@@ -1507,7 +1507,34 @@ ${selectedText}
       console.log(`🎙️ GENERATING COMPLETE PODCAST - Type: ${type}, Provider: ${provider}`);
 
       // Generate appropriate prompt based on type
-      const podcastPrompt = prompt || `Generate a complete ${type} podcast episode with proper dialogue format using HOST: and GUEST: speaker labels. Episode should be exactly 3.5 minutes (450-500 words maximum) about the following text. Include natural conversation with clear speaker turns. Keep it professional and informative:\n\n${selectedText}`;
+      let podcastPrompt: string;
+      
+      if (type === 'author-dialogue') {
+        // Special prompt for author dialogue - two authors debating their documents
+        const authorAName = titleA || 'Author A';
+        const authorBName = titleB || 'Author B';
+        
+        podcastPrompt = `Create an engaging podcast-style dialogue between the two authors whose works are provided below. 
+
+The authors should debate, discuss, and explore their ideas as if meeting for the first time. Use their actual perspectives from the documents.
+
+Format the dialogue with clear speaker labels:
+HOST: (an introducer who briefly sets the scene)
+${authorAName}: (speaks from the perspective of Document A)
+${authorBName}: (speaks from the perspective of Document B)
+
+Guidelines:
+- The authors should directly engage with each other's ideas
+- Include moments of agreement, disagreement, clarification, and insight
+- Make it feel like a genuine intellectual exchange
+- Keep it to 450-500 words for a 3.5 minute podcast
+- End with each author offering a final thought
+
+${prompt ? `Additional instructions: ${prompt}\n\n` : ''}DOCUMENT CONTENT:
+${selectedText}`;
+      } else {
+        podcastPrompt = prompt || `Generate a complete ${type} podcast episode with proper dialogue format using HOST: and GUEST: speaker labels. Episode should be exactly 3.5 minutes (450-500 words maximum) about the following text. Include natural conversation with clear speaker turns. Keep it professional and informative:\n\n${selectedText}`;
+      }
 
       // Step 1: Generate dialogue using the appropriate AI service
       let chatResponse;
