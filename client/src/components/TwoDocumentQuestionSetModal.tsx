@@ -83,14 +83,12 @@ export function TwoDocumentQuestionSetModal({
     let textA = selectedTextA;
     let textB = selectedTextB;
     
-    const isDocumentAShort = !documentA?.isChunked || (documentA?.chunkCount || 1) <= 1;
-    const isDocumentBShort = !documentB?.isChunked || (documentB?.chunkCount || 1) <= 1;
-    
-    if (!textA && isDocumentAShort && documentA?.content) {
+    // If no selected text, use full document content as fallback
+    if (!textA && documentA?.content) {
       textA = cleanHtmlText(documentA.content);
     }
     
-    if (!textB && isDocumentBShort && documentB?.content) {
+    if (!textB && documentB?.content) {
       textB = cleanHtmlText(documentB.content);
     }
     
