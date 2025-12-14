@@ -34,23 +34,29 @@ function cleanMarkdownFormatting(text: string): string {
 function renderMathContent(content: string): string {
   let processedContent = cleanMarkdownFormatting(content);
   
-  // PRESERVE ORIGINAL FORMATTING: Don't destroy line breaks that come from backend
-  // The backend AI providers now handle proper formatting, so preserve it
+  // CRITICAL: PRESERVE ORIGINAL PARAGRAPH STRUCTURE EXACTLY
+  // Split on double line breaks to identify paragraphs
+  const paragraphs = processedContent.split(/\n\s*\n/);
   
-  // Convert line breaks to proper HTML paragraphs while preserving structure
-  processedContent = processedContent
-    .split(/\n\s*\n/)  // Split on double line breaks (paragraph separators)
+  processedContent = paragraphs
     .filter(para => para.trim().length > 0)
     .map(para => {
-      // Clean up internal spacing but preserve intentional line breaks
-      const cleanPara = para.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
+      // Preserve single line breaks within paragraphs, clean up extra spaces
+      const cleanPara = para
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      
       if (cleanPara.length > 0) {
-        return `<p style="margin-bottom: 1.2em; text-align: justify; line-height: 1.6;">${cleanPara}</p>`;
+        return `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.8;">${cleanPara}</p>`;
       }
       return '';
     })
     .filter(para => para.length > 0)
-    .join('');
+    .join('\n');
   
   // Enhanced math rendering with better fallbacks
   // Block math: $$...$$ and \[...\]

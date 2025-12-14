@@ -135,37 +135,39 @@ async function extractTextFromDOCX(filePath: string): Promise<string> {
   }
 }
 
-// For TXT files - convert to HTML while preserving structure
+// For TXT files - PRESERVE ORIGINAL PARAGRAPH STRUCTURE EXACTLY
 async function extractTextFromTXT(filePath: string): Promise<string> {
   try {
     const content = await fs.readFile(filePath, 'utf-8');
     
-    // Force paragraph breaks every few sentences for TXT files too
-    const sentences = content.trim().match(/[^.!?]*[.!?]+[^.!?]*/g) || [content.trim()];
+    // CRITICAL: Preserve original paragraph breaks exactly as they appear in source
+    // Normalize line endings first
+    const normalizedContent = content
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n');
     
-    // Group sentences into paragraphs (every 3-4 sentences)
-    const paragraphs = [];
-    for (let i = 0; i < sentences.length; i += 3) {
-      const paragraphText = sentences.slice(i, i + 3).join(' ').trim();
-      if (paragraphText.length > 0) {
-        paragraphs.push(paragraphText);
-      }
-    }
+    // Split by double line breaks (paragraph separators) - preserve original structure
+    const paragraphs = normalizedContent.split(/\n\s*\n/);
     
     const htmlContent = paragraphs
       .filter(para => para.trim().length > 0)
       .map(para => {
-        const cleanPara = para.replace(/\s+/g, ' ').trim();
+        // Preserve single line breaks within paragraphs, just clean up extra spaces
+        const cleanPara = para
+          .split('\n')
+          .map(line => line.trim())
+          .filter(line => line.length > 0)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
         
-        // Detect headings (lines that are short and don't end with punctuation)
-        if (cleanPara.length < 100 && !cleanPara.match(/[.!?]$/)) {
-          return `<h2 style="font-size: 1.5em; font-weight: bold; margin: 2em 0 1em 0; display: block;">${cleanPara}</h2>`;
-        }
+        if (cleanPara.length === 0) return '';
         
-        // Regular paragraphs with strong visual separation
-        return `<p style="margin-bottom: 2em; text-indent: 2em; text-align: justify; line-height: 1.6; display: block; clear: both;">${cleanPara}</p>`;
+        // Regular paragraphs with proper formatting - NO artificial restructuring
+        return `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.8; display: block;">${cleanPara}</p>`;
       })
-      .join('');
+      .filter(html => html.length > 0)
+      .join('\n');
     
     return htmlContent;
   } catch (error) {

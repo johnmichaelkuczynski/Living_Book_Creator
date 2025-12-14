@@ -77,6 +77,7 @@ export default function Home() {
   const [dialecticalAnalysisContent, setDialecticalAnalysisContent] = useState('');
   const [showDialecticalAnalysis, setShowDialecticalAnalysis] = useState(false);
   const [isGeneratingDialecticalAnalysis, setIsGeneratingDialecticalAnalysis] = useState(false);
+  const [fontSize, setFontSize] = useState(16); // Font size in pixels
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1245,7 +1246,33 @@ Speaker 1: [dialogue]
                   </CardContent>
                 </Card>
 
-                <div className="flex-1 overflow-auto">
+                {/* Font Size Controls */}
+                <div className="flex items-center justify-end gap-3 mb-3 px-2">
+                  <span className="text-sm text-gray-600">Font Size:</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFontSize(Math.max(12, fontSize - 2))}
+                    disabled={fontSize <= 12}
+                    className="w-8 h-8 p-0"
+                    data-testid="button-font-decrease"
+                  >
+                    A-
+                  </Button>
+                  <span className="text-sm font-medium w-12 text-center">{fontSize}px</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFontSize(Math.min(28, fontSize + 2))}
+                    disabled={fontSize >= 28}
+                    className="w-8 h-8 p-0"
+                    data-testid="button-font-increase"
+                  >
+                    A+
+                  </Button>
+                </div>
+
+                <div className="flex-1 overflow-auto" style={{ fontSize: `${fontSize}px` }}>
                   <TextSelectionHandler
                     onDiscuss={(text) => {
                     // Set the selected text and prepare message
@@ -1420,42 +1447,37 @@ Speaker 1: [dialogue]
         </div>
 
         
-        {/* Chat Interface - Below Document with clear separation */}
-        <div className="mt-8 p-8 bg-gray-100 border-t-4 border-blue-500" ref={chatSectionRef}>
-          <div className="max-w-4xl mx-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-                <MessageSquare className="w-6 h-6 text-blue-600" />
-                Chat with AI
-              </h2>
-              <Select value={selectedProvider} onValueChange={setSelectedProvider}>
-                <SelectTrigger className="w-32">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="openai">ZHI 1</SelectItem>
-                  <SelectItem value="anthropic">ZHI 2</SelectItem>
-                  <SelectItem value="deepseek">ZHI 3</SelectItem>
-                  <SelectItem value="perplexity">ZHI 4</SelectItem>
-                  <SelectItem value="grok">ZHI 5</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            
-            {/* Chat Messages Display */}
-            <Card className="mb-4">
-              <CardContent className="p-4">
+        {/* Chat Interface - BELOW Document with clear separation - NO FLOATING OVERLAY */}
+        {currentDocument && (
+          <div className="mt-8 p-6 bg-white border border-gray-200 rounded-lg shadow-sm" ref={chatSectionRef}>
+            <div className="max-w-4xl mx-auto">
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-100">
+                <h2 className="text-lg font-semibold text-gray-700">AI Chat</h2>
+                <Select value={selectedProvider} onValueChange={setSelectedProvider}>
+                  <SelectTrigger className="w-32">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="openai">ZHI 1</SelectItem>
+                    <SelectItem value="anthropic">ZHI 2</SelectItem>
+                    <SelectItem value="deepseek">ZHI 3</SelectItem>
+                    <SelectItem value="perplexity">ZHI 4</SelectItem>
+                    <SelectItem value="grok">ZHI 5</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              
+              {/* Chat Messages Display */}
+              <div className="mb-4 bg-gray-50 rounded-lg p-4">
                 <ChatInterface 
                   document={currentDocument} 
                   showInputInline={false} 
                   onMessageToDocument={handleMessageToDocument}
                 />
-              </CardContent>
-            </Card>
-            
-            {/* Chat Input Section */}
-            <Card>
-              <CardContent className="p-4">
+              </div>
+              
+              {/* Chat Input Section */}
+              <div className="bg-white rounded-lg border border-gray-200 p-4">
                 <div className="flex space-x-3">
                   <div className="flex-1">
                     <Textarea
@@ -1466,26 +1488,17 @@ Speaker 1: [dialogue]
                       placeholder={
                         selectedText 
                           ? "Ask about the selected text..." 
-                          : currentDocument 
-                            ? "Ask me anything about your document..." 
-                            : "Ask me any question..."
+                          : "Ask me anything about your document..."
                       }
                       className={`w-full h-20 resize-none text-lg ${selectedText ? 'border-green-500 bg-green-50' : ''}`}
                       disabled={sendMessageMutation.isPending}
                       style={{
                         pointerEvents: 'auto',
                         userSelect: 'text',
-                        WebkitUserSelect: 'text',
-                        MozUserSelect: 'text',
-                        msUserSelect: 'text',
-                        position: 'relative',
-                        zIndex: 1,
-                        backgroundColor: selectedText ? '#f0f9ff' : 'white',
-                        touchAction: 'manipulation'
+                        backgroundColor: selectedText ? '#f0f9ff' : 'white'
                       }}
                       autoComplete="off"
                       spellCheck="true"
-                      tabIndex={0}
                     />
                   </div>
                   <div className="flex flex-col justify-end">
@@ -1500,10 +1513,10 @@ Speaker 1: [dialogue]
                     </Button>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
 
