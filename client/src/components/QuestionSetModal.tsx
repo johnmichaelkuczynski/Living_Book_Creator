@@ -62,6 +62,7 @@ export default function QuestionSetModal({
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingSets, setIsLoadingSets] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [streamProgress, setStreamProgress] = useState<{ current: number; total: number; currentQuestion: string } | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -241,6 +242,7 @@ export default function QuestionSetModal({
 
     setIsLoadingAnswers(true);
     setGeneratedAnswers([]);
+    setStreamProgress(null);
     setShowAnswers(true);
 
     try {
@@ -252,7 +254,7 @@ export default function QuestionSetModal({
         headers['Authorization'] = `Bearer ${sessionToken}`;
       }
 
-      const response = await fetch('/api/question-sets/generate', {
+      const response = await fetch('/api/question-sets/generate-stream', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -270,12 +272,50 @@ export default function QuestionSetModal({
         throw new Error(error.error || 'Failed to generate answers');
       }
 
-      const data = await response.json();
-      setGeneratedAnswers(data.answers);
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('No response body');
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              
+              if (data.type === 'start') {
+                setStreamProgress({ current: 0, total: data.total, currentQuestion: '' });
+              } else if (data.type === 'progress') {
+                setStreamProgress({ current: data.current, total: data.total, currentQuestion: data.question });
+              } else if (data.type === 'answer') {
+                setGeneratedAnswers(prev => {
+                  const newAnswers = [...prev];
+                  newAnswers[data.index] = { question: data.question, answer: data.answer };
+                  return newAnswers;
+                });
+              } else if (data.type === 'complete') {
+                setStreamProgress(null);
+              }
+            } catch (e) {
+              console.error('Error parsing SSE data:', e);
+            }
+          }
+        }
+      }
       
       toast({
         title: "Answers generated",
-        description: `Generated ${data.answers.length} answers successfully.`
+        description: `Generated ${questions.length} answers successfully.`
       });
     } catch (error) {
       toast({
@@ -285,6 +325,7 @@ export default function QuestionSetModal({
       });
     } finally {
       setIsLoadingAnswers(false);
+      setStreamProgress(null);
     }
   };
 
@@ -496,19 +537,42 @@ export default function QuestionSetModal({
             </div>
           ) : (
             <ScrollArea className="flex-1 p-4">
-              {isLoadingAnswers ? (
+              {streamProgress && (
+                <div className="mb-4 p-3 bg-blue-50 rounded-lg border border-blue-200">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                    <span className="text-sm font-medium text-blue-700">
+                      Generating answer {streamProgress.current} of {streamProgress.total}
+                    </span>
+                  </div>
+                  {streamProgress.currentQuestion && (
+                    <p className="text-xs text-blue-600 truncate">
+                      Current: {streamProgress.currentQuestion}
+                    </p>
+                  )}
+                  <div className="mt-2 h-2 bg-blue-100 rounded-full overflow-hidden">
+                    <div 
+                      className="h-full bg-blue-500 transition-all duration-300"
+                      style={{ width: `${(streamProgress.current / streamProgress.total) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+              {isLoadingAnswers && generatedAnswers.length === 0 && !streamProgress ? (
                 <div className="flex flex-col items-center justify-center py-12">
                   <Loader2 className="h-8 w-8 animate-spin text-blue-600 mb-4" />
-                  <p className="text-gray-600">Generating answers...</p>
-                  <p className="text-sm text-gray-400 mt-1">This may take a moment</p>
+                  <p className="text-gray-600">Starting generation...</p>
+                  <p className="text-sm text-gray-400 mt-1">Connecting to AI service</p>
                 </div>
               ) : (
                 <div className="space-y-6">
                   {generatedAnswers.map((item, index) => (
-                    <div key={index} className="border rounded-lg p-4">
-                      <h4 className="font-medium text-blue-700 mb-2">Q: {item.question}</h4>
-                      <p className="text-gray-700 whitespace-pre-wrap">{item.answer}</p>
-                    </div>
+                    item && (
+                      <div key={index} className="border rounded-lg p-4 animate-in fade-in duration-300">
+                        <h4 className="font-medium text-blue-700 mb-2">Q: {item.question}</h4>
+                        <p className="text-gray-700 whitespace-pre-wrap">{item.answer}</p>
+                      </div>
+                    )
                   ))}
                 </div>
               )}
@@ -518,7 +582,10 @@ export default function QuestionSetModal({
 
         <div className="p-4 border-t flex justify-between items-center bg-gray-50">
           <div className="text-sm text-gray-500">
-            {getAllQuestions().length} question{getAllQuestions().length !== 1 ? 's' : ''} selected
+            {showAnswers && streamProgress 
+              ? `${generatedAnswers.filter(Boolean).length} of ${streamProgress.total} answers generated`
+              : `${getAllQuestions().length} question${getAllQuestions().length !== 1 ? 's' : ''} selected`
+            }
           </div>
           <div className="flex gap-2">
             {showAnswers && generatedAnswers.length > 0 && (

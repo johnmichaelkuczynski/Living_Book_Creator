@@ -861,6 +861,111 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
+  // Streaming endpoint for question set generation using Server-Sent Events (SSE)
+  app.post("/api/question-sets/generate-stream", async (req, res) => {
+    const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+    const { questions, documentContent, provider, answerLength, depthLevel, sophisticationLevel } = req.body;
+    
+    // Validate input
+    if (!questions || !Array.isArray(questions) || questions.length === 0) {
+      return res.status(400).json({ error: "Questions are required" });
+    }
+    
+    if (!documentContent) {
+      return res.status(400).json({ error: "Document content is required" });
+    }
+    
+    // Set up SSE headers
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    
+    // Build format instructions
+    let lengthInstruction = '';
+    switch (answerLength) {
+      case 'brief': lengthInstruction = 'Provide brief answers of 1-2 sentences.'; break;
+      case 'detailed': lengthInstruction = 'Provide detailed, thorough answers with multiple paragraphs.'; break;
+      default: lengthInstruction = 'Provide moderate-length answers of 1-2 paragraphs.';
+    }
+    
+    let depthInstruction = '';
+    switch (depthLevel) {
+      case 'surface': depthInstruction = 'Keep analysis at a surface level, covering main points.'; break;
+      case 'deep': depthInstruction = 'Provide deep, thorough analysis exploring nuances and implications.'; break;
+      default: depthInstruction = 'Provide balanced analysis with appropriate depth.';
+    }
+    
+    let sophisticationInstruction = '';
+    switch (sophisticationLevel) {
+      case 'academic': sophisticationInstruction = 'Use academic language and scholarly conventions.'; break;
+      case 'expert': sophisticationInstruction = 'Use expert-level language assuming deep subject knowledge.'; break;
+      default: sophisticationInstruction = 'Use clear, accessible language for a general audience.';
+    }
+    
+    const formatInstructions = `${lengthInstruction} ${depthInstruction} ${sophisticationInstruction}`;
+    
+    // Send initial event with total question count
+    res.write(`data: ${JSON.stringify({ type: 'start', total: questions.length })}\n\n`);
+    
+    let totalWords = 0;
+    
+    // Process questions one at a time, streaming each answer
+    for (let i = 0; i < questions.length; i++) {
+      const question = questions[i];
+      
+      // Send progress update
+      res.write(`data: ${JSON.stringify({ type: 'progress', current: i + 1, total: questions.length, question })}\n\n`);
+      
+      const systemPrompt = `You are an expert analyst. Answer the following question about the provided text. ${formatInstructions}`;
+      const userPrompt = `Text to analyze:\n\n${documentContent.substring(0, 50000)}\n\nQuestion: ${question}`;
+      
+      let answer = '';
+      
+      try {
+        switch (provider) {
+          case 'anthropic':
+            answer = await anthropicService.chat(systemPrompt, userPrompt);
+            break;
+          case 'deepseek':
+            answer = await deepseekService.chat(systemPrompt, userPrompt);
+            break;
+          case 'perplexity':
+            answer = await perplexityService.chat(systemPrompt, userPrompt);
+            break;
+          case 'grok':
+            answer = await grokService.chat(systemPrompt, userPrompt);
+            break;
+          default:
+            answer = await openaiService.chat(systemPrompt, userPrompt);
+        }
+      } catch (error) {
+        console.error(`Error generating answer for question: ${question}`, error);
+        answer = 'Failed to generate answer for this question.';
+      }
+      
+      totalWords += answer.split(/\s+/).length;
+      
+      // Send the completed answer
+      res.write(`data: ${JSON.stringify({ type: 'answer', index: i, question, answer })}\n\n`);
+      
+      // Small delay between questions to prevent overwhelming the client
+      if (i < questions.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
+    
+    // Deduct credits if user is logged in
+    if (sessionToken) {
+      await deductCreditsForOperation(sessionToken, totalWords, 'Question set generation (streaming)');
+    }
+    
+    // Send completion event
+    res.write(`data: ${JSON.stringify({ type: 'complete', totalWords })}\n\n`);
+    res.end();
+  });
+  
   // Create document from text content (AI response conversion)
   app.post("/api/documents/create-from-text", async (req, res) => {
     try {
