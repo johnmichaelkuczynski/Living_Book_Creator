@@ -291,62 +291,59 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
   const downloadAsPNG = async () => {
     try {
       const tabIndex = parseInt(activeTab);
-      const ref = mermaidRefs.current[tabIndex];
-      const svgElement = ref?.querySelector('svg');
-      
-      if (!svgElement) {
-        throw new Error('No diagram to export');
-      }
+      const svgElement = mermaidRefs.current[tabIndex]?.querySelector('svg');
+      if (!svgElement) throw new Error('No diagram to export');
 
-      // Get SVG dimensions
-      const svgRect = svgElement.getBoundingClientRect();
-      const width = svgRect.width || 800;
-      const height = svgRect.height || 600;
+      const bbox = (svgElement as SVGSVGElement).getBBox();
+      if (!bbox || bbox.width === 0 || bbox.height === 0) throw new Error('Empty diagram');
 
-      // Create a canvas
+      const padding = 24;
+      const exportWidth = bbox.width + padding * 2;
+      const exportHeight = bbox.height + padding * 2;
+
+      const clonedSvg = svgElement.cloneNode(true) as SVGSVGElement;
+      clonedSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      clonedSvg.setAttribute('viewBox', `${bbox.x - padding} ${bbox.y - padding} ${exportWidth} ${exportHeight}`);
+      clonedSvg.setAttribute('width', `${exportWidth}`);
+      clonedSvg.setAttribute('height', `${exportHeight}`);
+      clonedSvg.style.background = '#ffffff';
+
+      const serializer = new XMLSerializer();
+      const svgString = serializer.serializeToString(clonedSvg);
+      const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+
+      const img = new Image();
+      const scale = window.devicePixelRatio || 2;
       const canvas = document.createElement('canvas');
-      const scale = 2; // Higher resolution
-      canvas.width = width * scale;
-      canvas.height = height * scale;
+      canvas.width = exportWidth * scale;
+      canvas.height = exportHeight * scale;
       const ctx = canvas.getContext('2d');
-      
       if (!ctx) throw new Error('Cannot create canvas context');
 
-      // Fill white background
-      ctx.fillStyle = 'white';
+      ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(scale, scale);
 
-      // Convert SVG to data URL
-      const svgData = new XMLSerializer().serializeToString(svgElement);
-      const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
-      const svgUrl = URL.createObjectURL(svgBlob);
-
-      // Create image from SVG
-      const img = new Image();
       img.onload = () => {
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
         ctx.drawImage(img, 0, 0);
-        URL.revokeObjectURL(svgUrl);
+        URL.revokeObjectURL(url);
 
-        // Download as PNG
         canvas.toBlob((blob) => {
-          if (blob) {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `cognitive-map-${sections[tabIndex]?.title || 'diagram'}-${Date.now()}.png`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-          }
+          if (!blob) return;
+          const downloadUrl = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = downloadUrl;
+          a.download = `cognitive-map-${sections[tabIndex]?.title || 'diagram'}-${Date.now()}.png`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(downloadUrl);
         }, 'image/png');
       };
-      img.src = svgUrl;
-      
+      img.src = url;
     } catch (error) {
       console.error('PNG download error:', error);
-      // Fallback to SVG download
       downloadDiagram();
     }
   };
