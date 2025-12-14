@@ -10,6 +10,15 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+**December 14, 2025**:
+- ✅ **Added 3 New Two-Document Functions**: Enhanced the compare page with three new document comparison tools
+- ✅ **Compare & Contrast**: Generates structured report with summaries of each document, key similarities, key differences, and synthesis
+- ✅ **Compare Mentalities**: Analyzes the underlying worldviews, perspectives, values, and assumptions behind each text
+- ✅ **Create Dialogue**: Generates an engaging dialogue between the two document perspectives as if they were conversing
+- ✅ Created 3 new backend endpoints (/api/compare-contrast, /api/compare-mentalities, /api/create-dialogue) with all 5 AI providers
+- ✅ Added inline modal components with loading states and copy functionality
+- ✅ Added 3 new buttons to the "Both Documents" section in the compare page
+
 **December 6, 2025**:
 - ✅ **Added Dialectical Analysis (9th and final button)**: Extracts tensions, contradictions, hidden assumptions, and conceptual fault lines
 - ✅ Created /api/dialectical-analysis endpoint with all 5 AI providers
