@@ -74,61 +74,67 @@ export async function generateDialogueAudio(dialogue: string): Promise<Buffer> {
   console.log(`📝 Parsing dialogue with ${lines.length} lines`);
   console.log(`📝 First few lines:`, lines.slice(0, 8).map(l => `"${l}"`));
 
+  // Track speakers for author-dialogue mode (alternating voices)
+  const speakerVoiceMap: { [key: string]: string } = {};
+  let speakerCount = 0;
+  
   for (const line of lines) {
+    let speakerNum = '';
+    let text = '';
+    let matched = false;
+    
     // Check for HOST/GUEST format first
-    if (line.match(/^HOST:/i) || line.match(/^GUEST:/i)) {
-      let speakerNum, text;
+    if (line.match(/^HOST:/i)) {
+      speakerNum = '1';
+      text = line.replace(/^HOST:\s*/i, '').trim();
+      matched = true;
+    } else if (line.match(/^GUEST:/i)) {
+      speakerNum = '2';
+      text = line.replace(/^GUEST:\s*/i, '').trim();
+      matched = true;
+    }
+    
+    // Try Speaker 1/2 patterns
+    if (!matched) {
+      const speakerPatterns = [
+        /^\*?\*?Speaker\s+([12])(?:\s*\([^)]*\))?\s*:\*?\*?\s*(.+)$/i,
+        /^Speaker\s+([12]):\s*(.+)$/i,
+        /^\*\*Speaker\s+([12])(?:\s*\([^)]*\))?\*\*:\s*(.+)$/i,
+        /^([12]):\s*(.+)$/,
+      ];
       
-      if (line.match(/^HOST:/i)) {
-        speakerNum = '1';
-        text = line.replace(/^HOST:\s*/i, '').trim();
-      } else {
-        speakerNum = '2';
-        text = line.replace(/^GUEST:\s*/i, '').trim();
-      }
-      
-      // Clean up the text - remove markdown and extra punctuation
-      text = text.replace(/\*\*/g, '').replace(/\*/g, '').trim();
-      
-      if (text.length > 0) {
-        const voice = speakerNum === '1' ? 'en-US-DavisNeural' : 'en-US-JennyNeural';
-        console.log(`🎙️ Processing Speaker ${speakerNum}: "${text.substring(0, 50)}..."`);
-        
-        try {
-          const audioBuffer = await generateSimpleAudio(text, voice);
-          audioBuffers.push(audioBuffer);
-          
-          // Add small pause between speakers
-          const silenceBuffer = Buffer.alloc(1500); // Small pause
-          audioBuffers.push(silenceBuffer);
-        } catch (error) {
-          console.error(`❌ Failed to generate audio for Speaker ${speakerNum}:`, error);
-          // Continue with other speakers instead of failing completely
+      for (const pattern of speakerPatterns) {
+        const match = line.match(pattern);
+        if (match) {
+          speakerNum = match[1];
+          text = match[2]?.trim() || '';
+          matched = true;
+          break;
         }
       }
-      continue;
-    }
-
-    // Try other patterns for Speaker 1/2 format
-    const patterns = [
-      /^\*?\*?Speaker\s+([12])(?:\s*\([^)]*\))?\s*:\*?\*?\s*(.+)$/i,  // **Speaker 1:** text
-      /^Speaker\s+([12]):\s*(.+)$/i,                                   // Speaker 1: text  
-      /^\*\*Speaker\s+([12])(?:\s*\([^)]*\))?\*\*:\s*(.+)$/i,        // **Speaker 1**: text
-      /^([12]):\s*(.+)$/,                                              // 1: text
-    ];
-    
-    let speakerMatch = null;
-    for (const pattern of patterns) {
-      speakerMatch = line.match(pattern);
-      if (speakerMatch) break;
     }
     
-    if (speakerMatch) {
-      const speakerNum = speakerMatch[1];
-      let text = speakerMatch[2] ? speakerMatch[2].trim() : speakerMatch[1].trim();
-      
-      // Clean up the text - remove markdown and extra punctuation
-      text = text.replace(/\*\*/g, '').replace(/\*/g, '').trim();
+    // Generic speaker pattern: "Name:" or "Name (timestamp):" at start of line
+    // This handles author-dialogue format like "Text Input A (11:38:25 AM): ..."
+    if (!matched) {
+      const genericMatch = line.match(/^"?([A-Za-z][A-Za-z0-9\s]*(?:\s*\([^)]+\))?)\s*:\s*(.+)$/);
+      if (genericMatch) {
+        const speakerName = genericMatch[1].trim();
+        text = genericMatch[2].trim();
+        
+        // Assign voice based on speaker name (consistent per speaker)
+        if (!speakerVoiceMap[speakerName]) {
+          speakerCount++;
+          speakerVoiceMap[speakerName] = speakerCount % 2 === 1 ? '1' : '2';
+        }
+        speakerNum = speakerVoiceMap[speakerName];
+        matched = true;
+      }
+    }
+    
+    if (matched && text.length > 0) {
+      // Clean up the text - remove markdown, quotes, and extra punctuation
+      text = text.replace(/\*\*/g, '').replace(/\*/g, '').replace(/^"|"$/g, '').trim();
       
       if (text.length > 0) {
         const voice = speakerNum === '1' ? 'en-US-DavisNeural' : 'en-US-JennyNeural';
@@ -139,11 +145,10 @@ export async function generateDialogueAudio(dialogue: string): Promise<Buffer> {
           audioBuffers.push(audioBuffer);
           
           // Add small pause between speakers
-          const silenceBuffer = Buffer.alloc(1500); // Small pause
+          const silenceBuffer = Buffer.alloc(1500);
           audioBuffers.push(silenceBuffer);
         } catch (error) {
           console.error(`❌ Failed to generate audio for Speaker ${speakerNum}:`, error);
-          // Continue with other speakers instead of failing completely
         }
       }
     }
