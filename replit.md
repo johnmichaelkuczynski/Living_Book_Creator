@@ -19,6 +19,8 @@ Preferred communication style: Simple, everyday language.
 - ✅ **Added Test Download functionality**: Users can now download tests and test results as TXT files
 - ✅ Download Test button on test-taking screen, Download Results button on results screen
 - ✅ **Added Copy and Download for Summary+Thesis**: Users can now copy to clipboard or download as TXT file
+- ✅ **Added Copy buttons to ALL output modals**: Study Guide, Cognitive Map, Dialectical, Positions, Summary+Thesis, Thesis Deep-Dive, Suggested Readings
+- ✅ **Replaced Dialectical Analysis logic**: Now identifies philosophical structure (not errors), uses 6 fixed sections, neutral/analytic tone, no adversarial stance
 
 **December 5, 2025**:
 - ✅ **Added Position Statement Generator (7th button)**: Generates numbered list of core philosophical claims without quotations

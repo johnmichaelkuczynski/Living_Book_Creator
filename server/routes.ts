@@ -1310,45 +1310,51 @@ Output format (use exactly this format with > for blockquotes):
 
       console.log('⚖️ GENERATING DIALECTICAL ANALYSIS - Provider:', provider, 'Text length:', selectedText.length);
 
-      const dialecticalPrompt = `You are an expert philosophical analyst specializing in dialectical criticism. Analyze the following text and identify all tensions, contradictions, hidden assumptions, and conceptual fault lines.
+      const dialecticalPrompt = `You are a philosophical analyst. Your task is to identify how this argument is organized, strained, or problematized on its own terms. This is NOT adversarial critique - assume the author is competent and describe the text's philosophical structure.
 
-Your analysis must be EXHAUSTIVE. Identify:
+CRITICAL RULES:
+- NEVER search for or report contradictions unless the text explicitly asserts both P and not-P without qualification
+- Phrases like "the challenge is," "this complicates," "the task is," "the problem is" indicate dialectical tensions or tasks, NOT flaws
+- Multiple descriptions of the same activity at different abstraction levels are intensional equivalents, NOT equivocations
+- Maintain a descriptive, neutral, analytic tone throughout
+- NO adversarial stance or "gotcha" framing
 
-## KEY CONTRADICTIONS
-Where does the author's reasoning contradict itself, either explicitly or implicitly? List each contradiction with explanation.
-
-## TENSION PAIRS  
-What conceptual oppositions or conflicting commitments does the text contain that are never fully resolved? (e.g., "freedom vs. determinism", "individual vs. collective")
-
-## UNSTATED PREMISES
-What assumptions is the author making without defending them? What does the argument require to be true that is never established?
-
-## SELF-UNDERMINING ARGUMENTS
-Where does the author's method undercut the author's conclusions? Where does the form of argument contradict its content?
-
-## CONCEPTUAL GAPS
-What necessary steps in the reasoning are missing? Where does the author jump from one claim to another without sufficient justification?
-
-## STRUCTURAL ASYMMETRIES
-Where does the author treat similar cases differently without justification? Where is there an unexplained imbalance in the argument's structure?
-
-## "IF X IS TRUE, THEN WHY Y?" POINTS
-What uncomfortable questions does the author's position raise but fail to address?
-
-## WHERE THE AUTHOR CHEATS
-Where does the author use rhetorical sleight of hand, equivocate on key terms, shift definitions mid-argument, or appeal to emotion rather than reason?
-
-## HIDDEN COMMITMENTS
-What controversial philosophical, political, or metaphysical positions is the author committed to (perhaps unwittingly) by virtue of the argument being made?
-
-Be specific. Quote the text where relevant using > blockquote format. This is a critical, adversarial reading - do not be charitable where the text doesn't warrant it.
+FORBIDDEN TERMS (never use these):
+- contradiction (unless explicit P and not-P)
+- equivocation
+- cheating
+- self-undermining
+- inconsistency
+- rhetorical trick
 
 Text from "${documentTitle || 'Document'}":
 """
 ${selectedText}
 """
 
-Provide your dialectical analysis in the structured format above. Be thorough and intellectually rigorous.`;
+Provide your analysis using ONLY these six sections in this exact order. Each section: 2-5 bullet points maximum, each grounded directly in the text's stated aims or structure.
+
+DIALECTICAL TENSIONS IDENTIFIED BY THE AUTHOR
+[List tensions the author explicitly acknowledges or works through]
+
+LEVEL DISTINCTIONS
+[Object-level vs meta-level distinctions, or other hierarchical framings in the argument]
+
+TARGETS OF CRITIQUE
+[What is the author explicitly rejecting, revising, or arguing against?]
+
+UNSTATED ASSUMPTIONS REQUIRED FOR THE ARGUMENT TO WORK
+[What must be true for the argument to succeed, even if not defended?]
+
+CONCEPTUAL TASKS THE TEXT SETS ITSELF BUT DOES NOT COMPLETE
+[What does the text promise or aim to do that remains unfinished?]
+
+OPEN QUESTIONS EXPLICITLY OR IMPLICITLY RAISED
+[What questions does the text raise without fully answering?]
+
+If no explicit logical contradiction (P and not-P) exists, include this statement: "No explicit contradictions detected."
+
+Output only these sections with their content. No other headers or sections.`;
 
       // Select AI service based on provider
       let generateChatResponse;
