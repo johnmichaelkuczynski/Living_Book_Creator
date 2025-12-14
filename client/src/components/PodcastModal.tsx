@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Play, Pause, Volume2, Users, User, Settings, Loader2, Download } from 'lucide-react';
+import { Play, Pause, Volume2, Users, User, Settings, Loader2, Download, Copy, Check } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest } from '@/lib/queryClient';
 
@@ -26,9 +26,28 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
   const [audioUrl, setAudioUrl] = useState('');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentStep, setCurrentStep] = useState<'script' | 'audio' | 'complete'>('script');
+  const [scriptCopied, setScriptCopied] = useState(false);
   
   const audioRef = useRef<HTMLAudioElement>(null);
   const { toast } = useToast();
+
+  const handleCopyScript = async () => {
+    try {
+      await navigator.clipboard.writeText(podcastScript);
+      setScriptCopied(true);
+      toast({
+        title: "Copied!",
+        description: "Script copied to clipboard",
+      });
+      setTimeout(() => setScriptCopied(false), 2000);
+    } catch (err) {
+      toast({
+        title: "Failed to copy",
+        description: "Please try selecting and copying manually",
+        variant: "destructive",
+      });
+    }
+  };
 
   const handleGeneratePodcast = async () => {
     if ((mode === 'custom-single' || mode === 'custom-dialogue') && !customInstructions.trim()) {
@@ -259,8 +278,18 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
           {/* Generated Script */}
           {podcastScript && (
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle className="text-sm">Generated Script</CardTitle>
+                <Button
+                  onClick={handleCopyScript}
+                  variant="outline"
+                  size="sm"
+                  className="flex items-center gap-2"
+                  data-testid="button-copy-script"
+                >
+                  {scriptCopied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                  {scriptCopied ? 'Copied!' : 'Copy Script'}
+                </Button>
               </CardHeader>
               <CardContent>
                 <div className="max-h-40 overflow-y-auto bg-gray-50 p-3 rounded text-sm whitespace-pre-wrap">
