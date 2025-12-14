@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Download, Printer, Quote } from 'lucide-react';
+import { X, Download, Printer, Quote, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface PositionStatementModalProps {
@@ -17,7 +17,16 @@ export default function PositionStatementModal({
   isLoading = false,
   withQuotes = false 
 }: PositionStatementModalProps) {
+  const [copied, setCopied] = useState(false);
+
   if (!isOpen) return null;
+
+  const handleCopy = async () => {
+    if (!content) return;
+    await navigator.clipboard.writeText(content);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   const title = withQuotes ? 'Position Statements with Quotations' : 'Position Statements';
   const filename = withQuotes ? 'position-statements-with-quotes' : 'position-statements';
@@ -240,6 +249,17 @@ export default function PositionStatementModal({
           borderTop: '1px solid #e5e7eb',
           backgroundColor: '#f9fafb'
         }}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCopy}
+            className="flex items-center gap-2"
+            disabled={isLoading || !content}
+            data-testid="button-copy-position"
+          >
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+            {copied ? 'Copied!' : 'Copy'}
+          </Button>
           <Button
             variant="outline"
             size="sm"
