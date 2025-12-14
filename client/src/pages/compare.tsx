@@ -17,6 +17,7 @@ import StudyGuideModal from "@/components/StudyGuideModal";
 import TestMeModal from "@/components/TestMeModal";
 import PodcastModal from "@/components/PodcastModal";
 import { TwoDocumentPodcastModal } from "@/components/TwoDocumentPodcastModal";
+import { TwoDocumentQuestionSetModal } from "@/components/TwoDocumentQuestionSetModal";
 import RewriteModal from "@/components/RewriteModal";
 import CognitiveMapModal from "@/components/CognitiveMapModal";
 import SummaryThesisModal from "@/components/SummaryThesisModal";
@@ -67,6 +68,7 @@ export default function ComparePage() {
   const [showSuggestedReadingsModal, setShowSuggestedReadingsModal] = useState(false);
   const [showSynthesizeModal, setShowSynthesizeModal] = useState(false);
   const [showTwoDocumentPodcastModal, setShowTwoDocumentPodcastModal] = useState(false);
+  const [showTwoDocumentQuestionSetModal, setShowTwoDocumentQuestionSetModal] = useState(false);
   const [cognitiveMapContent, setCognitiveMapContent] = useState('');
   const [isGeneratingDualMap, setIsGeneratingDualMap] = useState(false);
   const [dualMapProgress, setDualMapProgress] = useState(0);
@@ -1328,8 +1330,11 @@ ${metaData.cognitiveMap}`;
                       <Button onClick={handleCompareMentalities} size="sm" variant="outline" className="text-xs h-6" disabled={isGeneratingCompareMentalities}>
                         {isGeneratingCompareMentalities ? 'Analyzing...' : 'Mentalities'}
                       </Button>
-                      <Button onClick={handleCreateDialogue} size="sm" variant="outline" className="text-xs h-6 col-span-2" disabled={isGeneratingCreateDialogue}>
+                      <Button onClick={handleCreateDialogue} size="sm" variant="outline" className="text-xs h-6" disabled={isGeneratingCreateDialogue}>
                         {isGeneratingCreateDialogue ? 'Creating...' : 'Create Dialogue'}
+                      </Button>
+                      <Button onClick={() => setShowTwoDocumentQuestionSetModal(true)} size="sm" variant="outline" className="text-xs h-6" data-testid="button-dual-question-set">
+                        Question Set
                       </Button>
                     </div>
                     <div className="border-t border-gray-200 dark:border-gray-700 pt-2"></div>
@@ -1525,6 +1530,16 @@ ${metaData.cognitiveMap}`;
           documentB={documentB}
           selectedTextA={selectedTextA}
           selectedTextB={selectedTextB}
+        />
+
+        <TwoDocumentQuestionSetModal
+          isOpen={showTwoDocumentQuestionSetModal}
+          onClose={() => setShowTwoDocumentQuestionSetModal(false)}
+          documentA={documentA}
+          documentB={documentB}
+          selectedTextA={selectedTextA}
+          selectedTextB={selectedTextB}
+          provider={provider}
         />
 
         <RewriteModal
