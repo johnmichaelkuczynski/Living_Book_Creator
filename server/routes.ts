@@ -1310,51 +1310,57 @@ Output format (use exactly this format with > for blockquotes):
 
       console.log('⚖️ GENERATING DIALECTICAL ANALYSIS - Provider:', provider, 'Text length:', selectedText.length);
 
-      const dialecticalPrompt = `You are a philosophical analyst. Your task is to identify how this argument is organized, strained, or problematized on its own terms. This is NOT adversarial critique - assume the author is competent and describe the text's philosophical structure.
+      const dialecticalPrompt = `You are a philosophical analyst. Analyze this text by answering the following questions. This is NOT adversarial critique - assume the author is competent and describe the text's philosophical structure.
 
-CRITICAL RULES:
-- NEVER search for or report contradictions unless the text explicitly asserts both P and not-P without qualification
-- Phrases like "the challenge is," "this complicates," "the task is," "the problem is" indicate dialectical tensions or tasks, NOT flaws
-- Multiple descriptions of the same activity at different abstraction levels are intensional equivalents, NOT equivocations
-- Maintain a descriptive, neutral, analytic tone throughout
-- NO adversarial stance or "gotcha" framing
-
-FORBIDDEN TERMS (never use these):
-- contradiction (unless explicit P and not-P)
-- equivocation
-- cheating
-- self-undermining
-- inconsistency
-- rhetorical trick
+HARD CONSTRAINTS:
+- Answer AT LEAST 8 of these 20 questions
+- Answers must be traceable to the text
+- If a question cannot be answered: state "The text does not commit itself on this point."
+- NO contradiction hunting, NO adversarial framing, NO "the author fails" language
+- Maintain a descriptive, neutral, analytic tone
 
 Text from "${documentTitle || 'Document'}":
 """
 ${selectedText}
 """
 
-Provide your analysis using ONLY these six sections in this exact order. Each section: 2-5 bullet points maximum, each grounded directly in the text's stated aims or structure.
+Answer the applicable questions from each section:
 
-DIALECTICAL TENSIONS IDENTIFIED BY THE AUTHOR
-[List tensions the author explicitly acknowledges or works through]
+A. MOTIVATION & PROBLEM-PRESSURE
+1. What problem is the text trying to resolve? (What makes this text necessary rather than optional?)
+2. What default assumption, norm, or background picture is being challenged or revised?
+3. Why is that assumption no longer acceptable on the author's view? (What pressure forces the revision?)
 
-LEVEL DISTINCTIONS
-[Object-level vs meta-level distinctions, or other hierarchical framings in the argument]
+B. COMMITMENTS & DEPENDENCE
+4. What must already be true for the author's central move to make sense? (Implicit commitments about the world, agents, systems, practices)
+5. What does the text treat as non-negotiable or fixed, even while revising other claims?
+6. What distinctions or categories are load-bearing? (Which ones do real explanatory or argumentative work?)
 
-TARGETS OF CRITIQUE
-[What is the author explicitly rejecting, revising, or arguing against?]
+C. STRUCTURAL ROLE & MECHANISM
+7. Where does the argument do its real work? (Which step, if removed, collapses the text into triviality or repetition?)
+8. What kind of move is being made? Choose exactly one: revisionary / deflationary / pluralizing / restrictive / explanatory / diagnostic / reframing / boundary-drawing
+9. What is being reclassified, redescribed, or re-standardized by this move?
 
-UNSTATED ASSUMPTIONS REQUIRED FOR THE ARGUMENT TO WORK
-[What must be true for the argument to succeed, even if not defended?]
+D. SCOPE, LIMITS, AND RISK
+10. What is the intended scope of the claim? (Local, general, universal, domain-specific?)
+11. What is the main risk the author is knowingly taking? (Conceptual overreach, loss of precision, indeterminacy, dilution, etc.)
+12. What would count as failure for the text on its own terms? (Not external criticism—internal standards)
 
-CONCEPTUAL TASKS THE TEXT SETS ITSELF BUT DOES NOT COMPLETE
-[What does the text promise or aim to do that remains unfinished?]
+E. CONSEQUENCES & EXCLUSIONS
+13. If the author is right, what stops being sayable, defensible, or intelligible?
+14. What practices, explanations, or standards are implicitly downgraded or displaced?
+15. What remains unresolved even if the author's move succeeds?
 
-OPEN QUESTIONS EXPLICITLY OR IMPLICITLY RAISED
-[What questions does the text raise without fully answering?]
+F. READER-FACING PRESSURE
+16. What question does the text force the reader to confront? (Even if the text does not answer it)
+17. What kind of understanding does the text aim to replace or supersede?
+18. What kind of understanding does the text aim to secure instead?
 
-If no explicit logical contradiction (P and not-P) exists, include this statement: "No explicit contradictions detected."
+G. SELF-POSITIONING (NON-ADVERSARIAL)
+19. How does the text position itself relative to existing approaches or frameworks? (Extension, correction, rejection, refinement)
+20. What does the text explicitly refuse to do? (Claims, methods, ambitions it disavows)
 
-Output only these sections with their content. No other headers or sections.`;
+Format: Use the section headers (A through G) and number each answered question. Skip questions that cannot be answered from the text, noting "The text does not commit itself on this point" where appropriate.`;
 
       // Select AI service based on provider
       let generateChatResponse;
