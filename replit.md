@@ -11,6 +11,7 @@ Preferred communication style: Simple, everyday language.
 ## Recent Changes
 
 **December 14, 2025**:
+- ✅ **Added Chat Font Size Control**: Users can now adjust AI chat output font size (XS, SM, MD, LG) in compare page
 - ✅ **Added Two-Document Question Set Feature**: New Question Set button in compare page for comparative analysis
 - ✅ Created TwoDocumentQuestionSetModal with 8 preset comparison questions (author agreements/disagreements, assumptions, methodologies, etc.)
 - ✅ Supports custom questions about both documents or individual ones

@@ -89,6 +89,7 @@ export default function ComparePage() {
   // Chat state
   const [message, setMessage] = useState("");
   const [provider, setProvider] = useState("openai");
+  const [chatFontSize, setChatFontSize] = useState<'xs' | 'sm' | 'base' | 'lg'>('sm');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   
   const { toast } = useToast();
@@ -1283,18 +1284,31 @@ ${metaData.cognitiveMap}`;
                     <MessageSquare className="w-3 h-3" />
                     AI Chat & Functions
                   </div>
-                  <Select value={provider} onValueChange={setProvider}>
-                    <SelectTrigger className="w-20 h-6 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="openai">ZHI 1</SelectItem>
-                      <SelectItem value="anthropic">ZHI 2</SelectItem>
-                      <SelectItem value="deepseek">ZHI 3</SelectItem>
-                      <SelectItem value="perplexity">ZHI 4</SelectItem>
-                      <SelectItem value="grok">ZHI 5</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <div className="flex items-center gap-2">
+                    <Select value={chatFontSize} onValueChange={(v) => setChatFontSize(v as any)}>
+                      <SelectTrigger className="w-16 h-6 text-xs" data-testid="select-chat-font-size">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="xs">XS</SelectItem>
+                        <SelectItem value="sm">SM</SelectItem>
+                        <SelectItem value="base">MD</SelectItem>
+                        <SelectItem value="lg">LG</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Select value={provider} onValueChange={setProvider}>
+                      <SelectTrigger className="w-20 h-6 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="openai">ZHI 1</SelectItem>
+                        <SelectItem value="anthropic">ZHI 2</SelectItem>
+                        <SelectItem value="deepseek">ZHI 3</SelectItem>
+                        <SelectItem value="perplexity">ZHI 4</SelectItem>
+                        <SelectItem value="grok">ZHI 5</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </CardTitle>
               </CardHeader>
               <CardContent className="flex-1 flex flex-col p-2 space-y-2">
@@ -1383,7 +1397,7 @@ ${metaData.cognitiveMap}`;
                               ? 'bg-blue-500 text-white' 
                               : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700'
                           }`}>
-                            <p className="text-xs whitespace-pre-wrap">{msg.content}</p>
+                            <p className={`whitespace-pre-wrap ${chatFontSize === 'xs' ? 'text-xs' : chatFontSize === 'sm' ? 'text-sm' : chatFontSize === 'base' ? 'text-base' : 'text-lg'}`}>{msg.content}</p>
                             <p className={`text-xs mt-1 ${
                               msg.role === 'user' ? 'text-blue-100' : 'text-gray-500'
                             }`}>
