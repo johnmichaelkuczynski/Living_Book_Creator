@@ -355,3 +355,10 @@ h1, h2, h3, h4, h5, h6 {
   user-select: none !important;
   pointer-events: auto !important;
 }
+
+/* Vertical writing mode for collapsed chat panel */
+.writing-mode-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  transform: rotate(180deg);
+}

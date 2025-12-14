@@ -5,6 +5,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
@@ -16,9 +17,6 @@ import SmartDocumentViewer from '@/components/SmartDocumentViewer';
 import ChunkedDocumentViewer from '@/components/ChunkedDocumentViewer';
 import ChatInterface from '@/components/ChatInterface';
 import TextSelectionHandler from '@/components/TextSelectionHandler';
-// Removed RewritePanel
-// import TextSelectionPopup from '@/components/TextSelectionPopup'; // REMOVED
-// Removed all text selection - just basic document viewing
 import StudyGuideOutput from '@/components/StudyGuideOutput';
 import SimpleStudyGuide from '@/components/SimpleStudyGuide';
 import StudyGuideModal from '@/components/StudyGuideModal';
@@ -31,7 +29,7 @@ import ThesisDeepDiveModal from '@/components/ThesisDeepDiveModal';
 import SuggestedReadingsModal from '@/components/SuggestedReadingsModal';
 import PositionStatementModal from '@/components/PositionStatementModal';
 import DialecticalAnalysisModal from '@/components/DialecticalAnalysisModal';
-import ChatSidePanel, { ChatPanelTrigger } from '@/components/ChatSidePanel';
+import ResizableChatPanel from '@/components/ResizableChatPanel';
 import QuestionSetModal from '@/components/QuestionSetModal';
 
 import LoadingIndicator from '@/components/LoadingIndicator';
@@ -80,9 +78,8 @@ export default function Home() {
   const [showDialecticalAnalysis, setShowDialecticalAnalysis] = useState(false);
   const [isGeneratingDialecticalAnalysis, setIsGeneratingDialecticalAnalysis] = useState(false);
   const [fontSize, setFontSize] = useState(16); // Font size in pixels
-  const [isChatPanelOpen, setIsChatPanelOpen] = useState(false);
+  const [isChatCollapsed, setIsChatCollapsed] = useState(false);
   const [showQuestionSetModal, setShowQuestionSetModal] = useState(false);
-  const [chatMessageCount, setChatMessageCount] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1126,20 +1123,20 @@ Speaker 1: [dialogue]
         onCreditsAdded={updateCredits}
       />
 
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto space-y-6 pb-32">
-        {/* Document Area - Full Width */}
-        <div className="flex flex-col p-8">
-          {/* Hidden file input */}
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileInput}
-            accept=".pdf,.doc,.docx,.txt"
-            className="hidden"
-          />
-          
-          <div className="flex-1 relative" style={{ minHeight: '600px', maxHeight: '80vh' }}>
+      {/* Hidden file input */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileInput}
+        accept=".pdf,.doc,.docx,.txt"
+        className="hidden"
+      />
+
+      {/* Main Content with Resizable Panels */}
+      <ResizablePanelGroup direction="horizontal" className="min-h-[calc(100vh-64px)]">
+        {/* Document Panel */}
+        <ResizablePanel defaultSize={70} minSize={40}>
+          <div className="h-full overflow-auto p-6">
             {currentDocument ? (
               <div className="h-full flex flex-col">
                 {/* Standing Whole-Document Action Buttons */}
@@ -1458,10 +1455,27 @@ Speaker 1: [dialogue]
               </Card>
             )}
           </div>
-        </div>
+        </ResizablePanel>
 
-      </div>
+        {/* Resize Handle */}
+        <ResizableHandle withHandle />
 
+        {/* Chat Panel */}
+        <ResizablePanel 
+          defaultSize={30} 
+          minSize={isChatCollapsed ? 3 : 20}
+          maxSize={isChatCollapsed ? 3 : 50}
+          collapsible={true}
+          collapsedSize={3}
+        >
+          <ResizableChatPanel
+            documentContent={currentDocument?.content || null}
+            documentTitle={currentDocument?.originalName || 'Document'}
+            isCollapsed={isChatCollapsed}
+            onCollapsedChange={setIsChatCollapsed}
+          />
+        </ResizablePanel>
+      </ResizablePanelGroup>
 
       {/* Podcast Modal */}
       <PodcastModal
@@ -1545,21 +1559,6 @@ Speaker 1: [dialogue]
         onClose={() => setShowDialecticalAnalysis(false)}
         content={dialecticalAnalysisContent}
         isLoading={isGeneratingDialecticalAnalysis}
-      />
-
-      {/* Chat Side Panel */}
-      <ChatSidePanel
-        documentContent={currentDocument?.content || null}
-        documentTitle={currentDocument?.originalName}
-        isOpen={isChatPanelOpen}
-        onOpenChange={setIsChatPanelOpen}
-      />
-
-      {/* Floating Chat Button */}
-      <ChatPanelTrigger
-        onClick={() => setIsChatPanelOpen(true)}
-        hasDocument={!!currentDocument}
-        messageCount={chatMessageCount}
       />
 
       {/* Question Set Modal */}
