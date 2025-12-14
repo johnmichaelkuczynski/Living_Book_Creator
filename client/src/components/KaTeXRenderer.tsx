@@ -139,23 +139,16 @@ function renderMathContent(content: string): string {
 
 function KaTeXRenderer({ content, className = '', isChunked = false }: KaTeXRendererProps) {
   // Check if content is HTML (contains tags) or plain text
-  const isHtml = content.includes('<') && content.includes('>');
-  
-  // Removed console logging to prevent re-render spam
+  const isHtml = content.includes('<p') || content.includes('<h') || content.includes('<div');
   
   if (isHtml) {
     // Sanitize HTML content to prevent XSS while preserving formatting
     const sanitizedContent = content
-      // Remove any invalid characters that could cause parsing errors
       .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
-      // Remove potentially dangerous tags but keep formatting
       .replace(/<script[^>]*>.*?<\/script>/gi, '')
       .replace(/<iframe[^>]*>.*?<\/iframe>/gi, '')
       .replace(/javascript:/gi, '');
     
-    // Removed console logging to prevent spam
-    
-    // Use dangerouslySetInnerHTML to force HTML rendering
     return (
       <div 
         className={`prose prose-lg max-w-none ${className}`}
@@ -169,30 +162,23 @@ function KaTeXRenderer({ content, className = '', isChunked = false }: KaTeXRend
     );
   }
   
-  // Fallback for plain text - use legacy renderer
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!containerRef.current) return;
-
-    // Process content with enhanced math rendering
-    const processedContent = renderMathContent(content);
-    
-    // Set the content
-    containerRef.current.innerHTML = processedContent;
-    
-  }, [content]);
-
+  // Plain text - use <pre> with white-space: pre-wrap to preserve ALL formatting
   return (
-    <div 
-      ref={containerRef} 
+    <pre 
       className={`prose prose-lg max-w-none ${className}`}
       style={{ 
-        wordWrap: 'break-word',
-        overflowWrap: 'break-word',
-        fontFamily: 'Georgia, "Times New Roman", serif'
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
+        fontFamily: 'Georgia, "Times New Roman", serif',
+        margin: 0,
+        padding: 0,
+        background: 'transparent',
+        fontSize: 'inherit',
+        lineHeight: '1.8'
       }}
-    />
+    >
+      {content}
+    </pre>
   );
 }
 
