@@ -207,16 +207,32 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
 
           {/* Custom Instructions */}
           {(mode === 'custom-single' || mode === 'custom-dialogue') && (
-            <div className="space-y-2">
-              <Label htmlFor="custom-instructions">Custom Instructions</Label>
-              <Textarea
-                id="custom-instructions"
-                placeholder="Describe how you want the podcast to be structured and presented..."
-                value={customInstructions}
-                onChange={(e) => setCustomInstructions(e.target.value)}
-                className="min-h-[100px]"
-              />
-            </div>
+            <Card className="border-2 border-primary bg-blue-50">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Settings className="w-4 h-4" />
+                  Your Custom Instructions
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Textarea
+                  id="custom-instructions"
+                  placeholder="Examples:
+• Focus on the ethical implications and debate both sides
+• Make it humorous and entertaining like a comedy podcast
+• Explain it as if teaching to high school students
+• Create a debate between a skeptic and a believer
+• Summarize the key points in under 2 minutes
+• Add historical context and compare to modern ideas"
+                  value={customInstructions}
+                  onChange={(e) => setCustomInstructions(e.target.value)}
+                  className="min-h-[150px] bg-white"
+                />
+                <p className="text-xs text-gray-500 mt-2">
+                  Tell the AI how you want your podcast to sound, what tone to use, or what aspects to focus on.
+                </p>
+              </CardContent>
+            </Card>
           )}
 
           {/* Generation Progress */}
