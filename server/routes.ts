@@ -626,6 +626,241 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
+  // Question Set Routes
+  
+  // Get user's question sets
+  app.get("/api/question-sets", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const questionSets = await storage.getQuestionSetsByUserId(session.userId);
+      res.json(questionSets);
+      
+    } catch (error) {
+      console.error("Get question sets error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to get question sets" 
+      });
+    }
+  });
+  
+  // Create question set
+  app.post("/api/question-sets", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
+      
+      if (!name || !questions || !Array.isArray(questions) || questions.length === 0) {
+        return res.status(400).json({ error: "Name and questions are required" });
+      }
+      
+      const questionSet = await storage.createQuestionSet({
+        userId: session.userId,
+        name,
+        questions,
+        answerLength: answerLength || 'medium',
+        depthLevel: depthLevel || 'moderate',
+        sophisticationLevel: sophisticationLevel || 'general'
+      });
+      
+      res.json(questionSet);
+      
+    } catch (error) {
+      console.error("Create question set error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to create question set" 
+      });
+    }
+  });
+  
+  // Update question set
+  app.put("/api/question-sets/:id", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const setId = parseInt(req.params.id);
+      const existingSet = await storage.getQuestionSet(setId);
+      
+      if (!existingSet) {
+        return res.status(404).json({ error: "Question set not found" });
+      }
+      
+      if (existingSet.userId !== session.userId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      
+      const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
+      
+      const updatedSet = await storage.updateQuestionSet(setId, {
+        name: name || existingSet.name,
+        questions: questions || existingSet.questions,
+        answerLength: answerLength || existingSet.answerLength,
+        depthLevel: depthLevel || existingSet.depthLevel,
+        sophisticationLevel: sophisticationLevel || existingSet.sophisticationLevel
+      });
+      
+      res.json(updatedSet);
+      
+    } catch (error) {
+      console.error("Update question set error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to update question set" 
+      });
+    }
+  });
+  
+  // Delete question set
+  app.delete("/api/question-sets/:id", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const setId = parseInt(req.params.id);
+      const existingSet = await storage.getQuestionSet(setId);
+      
+      if (!existingSet) {
+        return res.status(404).json({ error: "Question set not found" });
+      }
+      
+      if (existingSet.userId !== session.userId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      
+      await storage.deleteQuestionSet(setId);
+      res.json({ success: true });
+      
+    } catch (error) {
+      console.error("Delete question set error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to delete question set" 
+      });
+    }
+  });
+  
+  // Generate answers for question set
+  app.post("/api/question-sets/generate", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      const { questions, documentContent, provider, answerLength, depthLevel, sophisticationLevel } = req.body;
+      
+      if (!questions || !Array.isArray(questions) || questions.length === 0) {
+        return res.status(400).json({ error: "Questions are required" });
+      }
+      
+      if (!documentContent) {
+        return res.status(400).json({ error: "Document content is required" });
+      }
+      
+      // Build format instructions
+      let lengthInstruction = '';
+      switch (answerLength) {
+        case 'brief': lengthInstruction = 'Provide brief answers of 1-2 sentences.'; break;
+        case 'detailed': lengthInstruction = 'Provide detailed, thorough answers with multiple paragraphs.'; break;
+        default: lengthInstruction = 'Provide moderate-length answers of 1-2 paragraphs.';
+      }
+      
+      let depthInstruction = '';
+      switch (depthLevel) {
+        case 'surface': depthInstruction = 'Keep analysis at a surface level, covering main points.'; break;
+        case 'deep': depthInstruction = 'Provide deep, thorough analysis exploring nuances and implications.'; break;
+        default: depthInstruction = 'Provide balanced analysis with appropriate depth.';
+      }
+      
+      let sophisticationInstruction = '';
+      switch (sophisticationLevel) {
+        case 'academic': sophisticationInstruction = 'Use academic language and scholarly conventions.'; break;
+        case 'expert': sophisticationInstruction = 'Use expert-level language assuming deep subject knowledge.'; break;
+        default: sophisticationInstruction = 'Use clear, accessible language for a general audience.';
+      }
+      
+      const formatInstructions = `${lengthInstruction} ${depthInstruction} ${sophisticationInstruction}`;
+      
+      // Generate answers for all questions
+      const answers: { question: string; answer: string }[] = [];
+      
+      for (const question of questions) {
+        const systemPrompt = `You are an expert analyst. Answer the following question about the provided text. ${formatInstructions}`;
+        const userPrompt = `Text to analyze:\n\n${documentContent.substring(0, 50000)}\n\nQuestion: ${question}`;
+        
+        let answer = '';
+        
+        try {
+          switch (provider) {
+            case 'anthropic':
+              answer = await anthropicService.chat(systemPrompt, userPrompt);
+              break;
+            case 'deepseek':
+              answer = await deepseekService.chat(systemPrompt, userPrompt);
+              break;
+            case 'perplexity':
+              answer = await perplexityService.chat(systemPrompt, userPrompt);
+              break;
+            case 'grok':
+              answer = await grokService.chat(systemPrompt, userPrompt);
+              break;
+            default:
+              answer = await openaiService.chat(systemPrompt, userPrompt);
+          }
+        } catch (error) {
+          console.error(`Error generating answer for question: ${question}`, error);
+          answer = 'Failed to generate answer for this question.';
+        }
+        
+        answers.push({ question, answer });
+      }
+      
+      // Deduct credits if user is logged in
+      if (sessionToken) {
+        const totalWords = answers.reduce((sum, a) => sum + a.answer.split(/\s+/).length, 0);
+        await deductCreditsForOperation(sessionToken, totalWords, 'Question set generation');
+      }
+      
+      res.json({ answers });
+      
+    } catch (error) {
+      console.error("Generate question set answers error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to generate answers" 
+      });
+    }
+  });
+  
   // Create document from text content (AI response conversion)
   app.post("/api/documents/create-from-text", async (req, res) => {
     try {

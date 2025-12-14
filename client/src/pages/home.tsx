@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle } from 'lucide-react';
+import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -32,6 +32,7 @@ import SuggestedReadingsModal from '@/components/SuggestedReadingsModal';
 import PositionStatementModal from '@/components/PositionStatementModal';
 import DialecticalAnalysisModal from '@/components/DialecticalAnalysisModal';
 import ChatSidePanel, { ChatPanelTrigger } from '@/components/ChatSidePanel';
+import QuestionSetModal from '@/components/QuestionSetModal';
 
 import LoadingIndicator from '@/components/LoadingIndicator';
 // Import chunkDocument function - we'll implement a client-side version
@@ -80,6 +81,7 @@ export default function Home() {
   const [isGeneratingDialecticalAnalysis, setIsGeneratingDialecticalAnalysis] = useState(false);
   const [fontSize, setFontSize] = useState(16); // Font size in pixels
   const [isChatPanelOpen, setIsChatPanelOpen] = useState(false);
+  const [showQuestionSetModal, setShowQuestionSetModal] = useState(false);
   const [chatMessageCount, setChatMessageCount] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1244,6 +1246,16 @@ Speaker 1: [dialogue]
                         <Scale className="w-4 h-4" />
                         Dialectical
                       </Button>
+                      <Button 
+                        onClick={() => setShowQuestionSetModal(true)}
+                        variant="outline"
+                        size="sm"
+                        className="flex items-center gap-2 border-blue-300 text-blue-700 hover:bg-blue-50"
+                        data-testid="button-questionset-whole-doc"
+                      >
+                        <BookOpen className="w-4 h-4" />
+                        Question Set
+                      </Button>
                     </div>
                     <p className="text-xs text-gray-500 mt-2">Or select specific text below for targeted analysis</p>
                   </CardContent>
@@ -1550,6 +1562,16 @@ Speaker 1: [dialogue]
         hasDocument={!!currentDocument}
         messageCount={chatMessageCount}
       />
+
+      {/* Question Set Modal */}
+      {currentDocument && (
+        <QuestionSetModal
+          isOpen={showQuestionSetModal}
+          onClose={() => setShowQuestionSetModal(false)}
+          documentContent={currentDocument.content}
+          provider={selectedProvider}
+        />
+      )}
 
     </div>
   );
