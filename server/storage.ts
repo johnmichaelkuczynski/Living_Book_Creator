@@ -1,4 +1,6 @@
 import { documents, chatSessions, chatMessages, comparisonSessions, comparisonMessages, users, userSessions, creditTransactions, questionSets, type Document, type ChatSession, type ChatMessage, type ComparisonSession, type ComparisonMessage, type User, type UserSession, type CreditTransaction, type QuestionSet, type InsertDocument, type InsertChatSession, type InsertChatMessage, type InsertComparisonSession, type InsertComparisonMessage, type InsertUser, type InsertUserSession, type InsertCreditTransaction, type InsertQuestionSet } from "@shared/schema";
+import { db } from "./db";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -59,7 +61,6 @@ export class MemStorage implements IStorage {
   private chatMessages: Map<number, ChatMessage>;
   private comparisonSessions: Map<number, ComparisonSession>;
   private comparisonMessages: Map<number, ComparisonMessage>;
-  private questionSets: Map<number, QuestionSet>;
   private currentUserId: number;
   private currentUserSessionId: number;
   private currentCreditTransactionId: number;
@@ -68,7 +69,6 @@ export class MemStorage implements IStorage {
   private currentMessageId: number;
   private currentComparisonSessionId: number;
   private currentComparisonMessageId: number;
-  private currentQuestionSetId: number;
 
   constructor() {
     this.users = new Map();
@@ -79,7 +79,6 @@ export class MemStorage implements IStorage {
     this.chatMessages = new Map();
     this.comparisonSessions = new Map();
     this.comparisonMessages = new Map();
-    this.questionSets = new Map();
     this.currentUserId = 1;
     this.currentUserSessionId = 1;
     this.currentCreditTransactionId = 1;
@@ -88,7 +87,6 @@ export class MemStorage implements IStorage {
     this.currentMessageId = 1;
     this.currentComparisonSessionId = 1;
     this.currentComparisonMessageId = 1;
-    this.currentQuestionSetId = 1;
     
     // Add debug user for development/testing
     this.addDebugUser();
@@ -362,44 +360,34 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
   }
 
   async createQuestionSet(insertQuestionSet: InsertQuestionSet): Promise<QuestionSet> {
-    const id = this.currentQuestionSetId++;
-    const now = new Date();
-    const questionSet: QuestionSet = {
-      ...insertQuestionSet,
-      id,
-      createdAt: now,
-      updatedAt: now
-    };
-    this.questionSets.set(id, questionSet);
+    const [questionSet] = await db.insert(questionSets).values(insertQuestionSet).returning();
     return questionSet;
   }
 
   async getQuestionSet(id: number): Promise<QuestionSet | undefined> {
-    return this.questionSets.get(id);
+    const [questionSet] = await db.select().from(questionSets).where(eq(questionSets.id, id));
+    return questionSet;
   }
 
   async getQuestionSetsByUserId(userId: number): Promise<QuestionSet[]> {
-    return Array.from(this.questionSets.values())
-      .filter((qs) => qs.userId === userId)
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return await db.select().from(questionSets)
+      .where(eq(questionSets.userId, userId))
+      .orderBy(desc(questionSets.createdAt));
   }
 
   async updateQuestionSet(id: number, updates: Partial<QuestionSet>): Promise<QuestionSet> {
-    const existingSet = this.questionSets.get(id);
-    if (!existingSet) {
+    const [updatedSet] = await db.update(questionSets)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(questionSets.id, id))
+      .returning();
+    if (!updatedSet) {
       throw new Error(`Question set with id ${id} not found`);
     }
-    const updatedSet: QuestionSet = { 
-      ...existingSet, 
-      ...updates, 
-      updatedAt: new Date() 
-    };
-    this.questionSets.set(id, updatedSet);
     return updatedSet;
   }
 
   async deleteQuestionSet(id: number): Promise<void> {
-    this.questionSets.delete(id);
+    await db.delete(questionSets).where(eq(questionSets.id, id));
   }
 }
 
