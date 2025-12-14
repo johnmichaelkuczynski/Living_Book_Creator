@@ -1,0 +1,101 @@
+1. REMOVE THE FLOATING “CHAT WITH AI” OVERLAY
+
+Problem:
+A floating “Chat with AI” element is overlaying document text and obscuring content.
+
+Instruction to agent:
+
+REMOVE (NOT HIDE) the floating “Chat with AI” overlay from the document reading view.
+
+The chat entry point must be:
+
+either in a fixed sidebar
+
+or below the document
+
+or behind an explicit button
+
+It must never float on top of document text or intercept scroll/click events.
+
+Acceptance test:
+
+No element overlaps document text at any scroll position.
+
+No absolute/fixed-position element renders above the document body.
+
+2. REMOVE THE BLUE HORIZONTAL LINE (TEXT SELECTION / FOCUS ARTIFACT)
+
+Problem:
+A persistent blue horizontal line appears across the document, likely caused by focus, selection, or debug styling.
+
+Instruction to agent:
+
+IDENTIFY AND REMOVE the source of the blue horizontal line rendered across the document.
+
+This includes:
+
+outline
+
+border
+
+box-shadow
+
+selection/focus styles
+
+debug rulers or layout guides
+
+The document viewer must render with zero horizontal rules unless explicitly present in the source text.
+
+Acceptance test:
+
+No blue (or any) horizontal line appears unless the original document contains one.
+
+Clicking, focusing, or scrolling does not introduce lines.
+
+3. PRESERVE PARAGRAPH STRUCTURE (CRITICAL)
+
+Problem (most serious):
+The app collapses entire documents—including long, carefully formatted books—into a single paragraph.
+
+Instruction to agent (non-negotiable):
+
+PRESERVE ORIGINAL PARAGRAPH BREAKS EXACTLY AS PROVIDED IN THE SOURCE TEXT.
+
+Rules:
+
+Every double line break in the source must render as a paragraph break.
+
+Single line breaks must be preserved when present.
+
+Do not normalize, reflow, wrap, or collapse whitespace.
+
+Do not convert newlines into spaces.
+
+Do not “clean up” formatting.
+
+The document viewer must be format-preserving, not “readability-enhancing.”
+
+Implementation hint (if needed, optional):
+
+Render text as:
+
+pre-wrapped blocks, or
+
+paragraph-aware components, or
+
+markdown/plaintext with newline fidelity
+
+Do not pipe through any summarizer, sanitizer, or HTML minifier.
+
+Acceptance test:
+
+A 200-page book with intentional paragraphing renders with identical paragraph boundaries.
+
+No paragraph merging occurs anywhere.
+
+4. GLOBAL RENDERING RULE (ADD THIS)
+
+THE DOCUMENT VIEWER IS A PASSIVE RENDERER.
+It must never reinterpret structure, meaning, spacing, or layout.
+
+This rule prevents future regressions.
