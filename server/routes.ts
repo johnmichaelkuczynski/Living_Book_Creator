@@ -1771,6 +1771,99 @@ Please provide a helpful response based on the selected text. Keep your response
     }
   });
 
+  // Contextual chat with document content passed directly (for side panel chat)
+  app.post("/api/chat/contextual", async (req, res) => {
+    try {
+      const { message, documentContent, documentTitle, conversationHistory = [], provider = 'openai' } = req.body;
+      
+      if (!message) {
+        return res.status(400).json({ error: "Message is required" });
+      }
+      
+      if (!documentContent) {
+        return res.status(400).json({ error: "Document content is required" });
+      }
+
+      // Build system prompt with document context
+      const systemPrompt = `You are a helpful AI assistant analyzing a document titled "${documentTitle || 'Document'}". 
+
+The user will ask questions about this document. Use the document content below to provide accurate, helpful answers.
+
+DOCUMENT CONTENT:
+${documentContent.substring(0, 50000)}
+
+${documentContent.length > 50000 ? '[Document truncated due to length...]' : ''}
+
+Remember previous messages in our conversation and maintain continuity. Be concise but thorough in your responses.`;
+
+      // Select AI service based on provider
+      let generateChatResponse;
+      switch (provider.toLowerCase()) {
+        case 'openai':
+          generateChatResponse = openaiService.generateChatResponse;
+          break;
+        case 'anthropic':
+          generateChatResponse = anthropicService.generateChatResponse;
+          break;
+        case 'perplexity':
+          generateChatResponse = perplexityService.generateChatResponse;
+          break;
+        case 'grok':
+        case 'zhi5':
+          generateChatResponse = grokService.generateChatResponse;
+          break;
+        case 'deepseek':
+        default:
+          generateChatResponse = deepseekService.generateChatResponse;
+          break;
+      }
+      
+      // Generate AI response with full document context
+      const aiResponse = await generateChatResponse(
+        message,
+        systemPrompt,
+        conversationHistory
+      );
+      
+      if (aiResponse.error) {
+        return res.status(500).json({ error: aiResponse.error });
+      }
+
+      // Clean AI response of markup symbols
+      const cleanedResponse = removeMarkupSymbols(aiResponse.message);
+      
+      // Calculate word count for credit deduction
+      const wordCount = cleanedResponse.split(/\s+/).filter(word => word.length > 0).length;
+      
+      // Deduct credits for logged-in users
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      const creditResult = await deductCreditsForOperation(
+        sessionToken,
+        wordCount,
+        `Contextual chat (${wordCount} words)`
+      );
+      
+      if (!creditResult.success) {
+        return res.status(402).json({ 
+          error: creditResult.error,
+          insufficientCredits: true
+        });
+      }
+      
+      res.json({
+        response: cleanedResponse,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
+      });
+      
+    } catch (error) {
+      console.error("Contextual chat error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to process contextual chat" 
+      });
+    }
+  });
+
   // Send chat message without document
   app.post("/api/chat/message", async (req, res) => {
     try {

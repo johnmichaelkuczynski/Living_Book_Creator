@@ -131,6 +131,27 @@ export const userSessions = pgTable("user_sessions", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const questionSets = pgTable("question_sets", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  name: text("name").notNull(),
+  questions: text("questions").array().notNull(),
+  answerLength: text("answer_length").default('medium').notNull(), // 'brief', 'medium', 'detailed'
+  depthLevel: text("depth_level").default('moderate').notNull(), // 'surface', 'moderate', 'deep'
+  sophisticationLevel: text("sophistication_level").default('general').notNull(), // 'general', 'academic', 'expert'
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertQuestionSetSchema = createInsertSchema(questionSets).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertQuestionSet = z.infer<typeof insertQuestionSetSchema>;
+export type QuestionSet = typeof questionSets.$inferSelect;
+
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
   credits: true,
