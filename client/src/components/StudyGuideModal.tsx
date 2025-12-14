@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Download, Printer } from 'lucide-react';
+import { X, Download, Printer, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface StudyGuideModalProps {
@@ -10,7 +10,16 @@ interface StudyGuideModalProps {
 }
 
 export default function StudyGuideModal({ isOpen, onClose, content, isLoading = false }: StudyGuideModalProps) {
+  const [copied, setCopied] = useState(false);
+
   if (!isOpen) return null;
+
+  const handleCopy = async () => {
+    if (!content) return;
+    await navigator.clipboard.writeText(content);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   const handleDownloadTXT = () => {
     const blob = new Blob([content], { type: 'text/plain' });
@@ -188,6 +197,16 @@ export default function StudyGuideModal({ isOpen, onClose, content, isLoading = 
           borderTop: '1px solid #e5e7eb',
           backgroundColor: '#f9fafb'
         }}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCopy}
+            className="flex items-center gap-2"
+            disabled={isLoading || !content}
+          >
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+            {copied ? 'Copied!' : 'Copy'}
+          </Button>
           <Button
             variant="outline"
             size="sm"

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Download, Printer, Scale } from 'lucide-react';
+import { X, Download, Printer, Scale, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface DialecticalAnalysisModalProps {
@@ -15,7 +15,17 @@ export default function DialecticalAnalysisModal({
   content, 
   isLoading = false
 }: DialecticalAnalysisModalProps) {
+  const [copied, setCopied] = useState(false);
+
   if (!isOpen) return null;
+
+  const handleCopy = async () => {
+    if (!content) return;
+    const cleanContent = content.split('\n').map(line => removeMarkdown(line)).join('\n');
+    await navigator.clipboard.writeText(cleanContent);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   const removeMarkdown = (text: string): string => {
     return text
@@ -260,6 +270,17 @@ export default function DialecticalAnalysisModal({
           borderTop: '1px solid #e5e7eb',
           backgroundColor: '#f9fafb'
         }}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCopy}
+            className="flex items-center gap-2"
+            disabled={isLoading || !content}
+            data-testid="button-copy-dialectical"
+          >
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+            {copied ? 'Copied!' : 'Copy'}
+          </Button>
           <Button
             variant="outline"
             size="sm"

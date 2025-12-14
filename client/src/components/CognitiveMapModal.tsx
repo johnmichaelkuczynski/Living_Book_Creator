@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Eye, FileText, Download } from 'lucide-react';
+import { X, Eye, FileText, Download, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import mermaid from 'mermaid';
@@ -19,6 +19,15 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
     mermaidCode: ''
   });
   const mermaidRef = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    const textToCopy = parsedContent.textStructure || content;
+    if (!textToCopy) return;
+    await navigator.clipboard.writeText(textToCopy);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   // Initialize Mermaid
   useEffect(() => {
@@ -311,6 +320,15 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
               >
                 <Download className="w-4 h-4" />
                 <span>TXT</span>
+              </Button>
+              <Button
+                onClick={handleCopy}
+                variant="outline"
+                size="sm"
+                className="flex items-center space-x-1"
+              >
+                {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{copied ? 'Copied!' : 'Copy'}</span>
               </Button>
               {viewMode === 'visual' && parsedContent.mermaidCode && (
                 <Button
