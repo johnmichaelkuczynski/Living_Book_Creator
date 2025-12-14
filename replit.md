@@ -15,6 +15,9 @@ Preferred communication style: Simple, everyday language.
 - ✅ Created /api/dialectical-analysis endpoint with all 5 AI providers
 - ✅ Created DialecticalAnalysisModal component with purple theming and structured output
 - ✅ Output includes: Key contradictions, Tension pairs, Unstated premises, Self-undermining arguments, Conceptual gaps, Structural asymmetries, "If X then why Y?" points, Where the author cheats, Hidden commitments
+- ✅ Removed markdown formatting (### and **) from dialectical analysis display
+- ✅ **Added Test Download functionality**: Users can now download tests and test results as TXT files
+- ✅ Download Test button on test-taking screen, Download Results button on results screen
 
 **December 5, 2025**:
 - ✅ **Added Position Statement Generator (7th button)**: Generates numbered list of core philosophical claims without quotations

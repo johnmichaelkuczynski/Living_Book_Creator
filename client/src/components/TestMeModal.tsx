@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import { X, Download } from 'lucide-react';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group';
@@ -157,6 +157,73 @@ export default function TestMeModal({ isOpen, onClose, selectedText, isGeneratin
     handleGenerateTest();
   };
 
+  const downloadTest = () => {
+    if (!testData) return;
+    
+    let content = `TEST - ${getDifficultyLabel(difficulty[0])} Level\n`;
+    content += `${'='.repeat(50)}\n\n`;
+    
+    const mcQuestions = testData.questions.filter(q => q.type === 'multiple_choice');
+    const saQuestions = testData.questions.filter(q => q.type === 'short_answer');
+    
+    content += `MULTIPLE CHOICE QUESTIONS\n`;
+    content += `${'-'.repeat(30)}\n\n`;
+    mcQuestions.forEach((q, i) => {
+      content += `${i + 1}. ${q.question}\n`;
+      q.options?.forEach((opt, j) => {
+        content += `   ${String.fromCharCode(65 + j)}) ${opt}\n`;
+      });
+      content += `\n`;
+    });
+    
+    content += `\nSHORT ANSWER QUESTIONS\n`;
+    content += `${'-'.repeat(30)}\n\n`;
+    saQuestions.forEach((q, i) => {
+      content += `${mcQuestions.length + i + 1}. ${q.question}\n\n`;
+    });
+
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'test-questions.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadResults = () => {
+    if (!testData || !results) return;
+    
+    let content = `TEST RESULTS - ${getDifficultyLabel(difficulty[0])} Level\n`;
+    content += `${'='.repeat(50)}\n\n`;
+    content += `SCORE: ${results.score}/${results.totalQuestions} (${Math.round((results.score / results.totalQuestions) * 100)}%)\n\n`;
+    content += `${'='.repeat(50)}\n\n`;
+    
+    results.feedback?.forEach((item: any, index: number) => {
+      const question = testData.questions.find(q => q.id === item.questionId);
+      if (!question) return;
+      
+      content += `QUESTION ${index + 1}: ${question.question}\n`;
+      content += `${'-'.repeat(40)}\n`;
+      content += `Your Answer: ${item.userAnswer || 'No answer provided'}\n`;
+      content += `Correct Answer: ${item.correctAnswer}\n`;
+      content += `Result: ${item.isCorrect ? 'CORRECT' : 'INCORRECT'}\n`;
+      content += `Explanation: ${item.explanation}\n\n`;
+    });
+
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'test-results.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const renderGenerateStep = () => (
     <div className="flex flex-col items-center justify-center py-8 space-y-6">
       <h3 className="text-lg font-semibold">Generate Test</h3>
@@ -212,9 +279,15 @@ export default function TestMeModal({ isOpen, onClose, selectedText, isGeneratin
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">Take Test</h3>
-          <Button onClick={resetTest} variant="outline" size="sm">
-            Generate New Test
-          </Button>
+          <div className="flex gap-2">
+            <Button onClick={downloadTest} variant="outline" size="sm" className="flex items-center gap-1">
+              <Download className="h-4 w-4" />
+              Download Test
+            </Button>
+            <Button onClick={resetTest} variant="outline" size="sm">
+              Generate New Test
+            </Button>
+          </div>
         </div>
 
         <ScrollArea className="h-96">
@@ -293,9 +366,15 @@ export default function TestMeModal({ isOpen, onClose, selectedText, isGeneratin
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">Test Results</h3>
-          <Button onClick={resetTest} variant="outline" size="sm">
-            Take New Test
-          </Button>
+          <div className="flex gap-2">
+            <Button onClick={downloadResults} variant="outline" size="sm" className="flex items-center gap-1">
+              <Download className="h-4 w-4" />
+              Download Results
+            </Button>
+            <Button onClick={resetTest} variant="outline" size="sm">
+              Take New Test
+            </Button>
+          </div>
         </div>
 
         {/* Score Overview */}
