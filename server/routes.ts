@@ -28,6 +28,11 @@ import { generateSummaryThesis } from "./services/summaryThesisService";
 import { generateTest, gradeTest } from "./services/testMeService";
 import { synthesizeDocuments } from "./services/synthesizeService";
 import { generateTwoDocumentPodcast } from "./services/twoDocumentPodcastService";
+import { compareDocuments } from "./services/twoDocCompareService";
+import { compareMentalities } from "./services/twoDocMentalitiesService";
+import { generateTwoDocQuestionSet } from "./services/twoDocQuestionSetService";
+import { createTwoDocDialogue } from "./services/twoDocDialogueService";
+import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -2469,64 +2474,20 @@ Instructions: ${instructions}
   // Compare & Contrast two documents
   app.post("/api/compare-contrast", async (req, res) => {
     try {
-      const { documentA, documentB, titleA = "Document A", titleB = "Document B", provider = 'openai' } = req.body;
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
       
       if (!documentA || !documentB) {
         return res.status(400).json({ error: "Both documents are required" });
       }
 
-      const prompt = `Analyze these two documents and provide a comprehensive Compare & Contrast report.
+      console.log(`📊 COMPARE & CONTRAST - ${titleA} vs ${titleB}`);
 
-DOCUMENT A: "${titleA}"
-${documentA}
+      const result = await compareDocuments(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      
+      console.log(`✅ COMPARISON COMPLETE - Length: ${cleanedResult.length} chars`);
 
-DOCUMENT B: "${titleB}"
-${documentB}
-
-Please provide a structured comparison report with the following sections:
-
-1. SUMMARY OF DOCUMENT A
-Provide a concise summary of the main ideas, arguments, and themes in Document A.
-
-2. SUMMARY OF DOCUMENT B
-Provide a concise summary of the main ideas, arguments, and themes in Document B.
-
-3. KEY SIMILARITIES
-Identify and explain the major points of agreement, shared themes, overlapping ideas, or common perspectives between the two documents.
-
-4. KEY DIFFERENCES
-Identify and explain the major points of disagreement, contrasting perspectives, opposing arguments, or different approaches between the two documents.
-
-5. SYNTHESIS
-Offer insight into how these two documents relate to each other and what we can learn from considering them together.
-
-Be thorough and analytical. Use specific examples from the texts to support your analysis.`;
-
-      let generateResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateResponse = perplexityService.generateChatResponse;
-          break;
-        case 'grok':
-          generateResponse = grokService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateResponse = deepseekService.generateChatResponse;
-          break;
-      }
-
-      const response = await generateResponse(prompt, '', []);
-      const result = typeof response === 'string' ? response : response.message;
-      const cleanedResult = removeMarkupSymbols(result || 'No comparison generated');
-
-      res.json({ result: cleanedResult, provider, timestamp: new Date().toISOString() });
+      res.json({ result: cleanedResult, timestamp: new Date().toISOString() });
 
     } catch (error) {
       console.error("Compare & Contrast error:", error);
@@ -2537,71 +2498,20 @@ Be thorough and analytical. Use specific examples from the texts to support your
   // Compare Mentalities between two documents
   app.post("/api/compare-mentalities", async (req, res) => {
     try {
-      const { documentA, documentB, titleA = "Document A", titleB = "Document B", provider = 'openai' } = req.body;
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
       
       if (!documentA || !documentB) {
         return res.status(400).json({ error: "Both documents are required" });
       }
 
-      const prompt = `Analyze the underlying mentalities, worldviews, and perspectives represented in these two documents.
+      console.log(`🧠 COMPARE MENTALITIES - ${titleA} vs ${titleB}`);
 
-DOCUMENT A: "${titleA}"
-${documentA}
+      const result = await compareMentalities(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      
+      console.log(`✅ MENTALITIES ANALYSIS COMPLETE - Length: ${cleanedResult.length} chars`);
 
-DOCUMENT B: "${titleB}"
-${documentB}
-
-Provide a deep analysis of the MENTALITIES behind each text:
-
-1. MENTALITY OF DOCUMENT A
-- What worldview or perspective does this author embody?
-- What values, assumptions, and beliefs underlie the text?
-- What is their approach to thinking, reasoning, or argumentation?
-- What kind of person or mindset produced this text?
-
-2. MENTALITY OF DOCUMENT B
-- What worldview or perspective does this author embody?
-- What values, assumptions, and beliefs underlie the text?
-- What is their approach to thinking, reasoning, or argumentation?
-- What kind of person or mindset produced this text?
-
-3. COMPARATIVE ANALYSIS OF MENTALITIES
-- How do these two mentalities differ fundamentally?
-- What assumptions does each make that the other rejects?
-- How would each author likely respond to the other's perspective?
-- What can we learn about human thought by comparing these mentalities?
-
-4. DEEPER INSIGHTS
-- What does comparing these mentalities reveal about different ways of seeing the world?
-- Are there ways these perspectives might complement or illuminate each other?
-
-Focus on the underlying psychology, philosophy, and intellectual character of each text rather than just surface content.`;
-
-      let generateResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateResponse = perplexityService.generateChatResponse;
-          break;
-        case 'grok':
-          generateResponse = grokService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateResponse = deepseekService.generateChatResponse;
-          break;
-      }
-
-      const response = await generateResponse(prompt, '', []);
-      const result = typeof response === 'string' ? response : response.message;
-      const cleanedResult = removeMarkupSymbols(result || 'No mentality analysis generated');
-
-      res.json({ result: cleanedResult, provider, timestamp: new Date().toISOString() });
+      res.json({ result: cleanedResult, timestamp: new Date().toISOString() });
 
     } catch (error) {
       console.error("Compare Mentalities error:", error);
@@ -2612,66 +2522,72 @@ Focus on the underlying psychology, philosophy, and intellectual character of ea
   // Create Dialogue between two documents
   app.post("/api/create-dialogue", async (req, res) => {
     try {
-      const { documentA, documentB, titleA = "Document A", titleB = "Document B", provider = 'openai' } = req.body;
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
       
       if (!documentA || !documentB) {
         return res.status(400).json({ error: "Both documents are required" });
       }
 
-      const prompt = `Create an engaging dialogue between the authors or perspectives represented in these two documents, as if they could converse with each other.
+      console.log(`🎭 CREATE DIALOGUE - ${titleA} vs ${titleB}`);
 
-DOCUMENT A: "${titleA}"
-${documentA}
+      const result = await createTwoDocDialogue(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      
+      console.log(`✅ DIALOGUE COMPLETE - Length: ${cleanedResult.length} chars`);
 
-DOCUMENT B: "${titleB}"
-${documentB}
-
-Write a natural, flowing dialogue where the two perspectives engage with each other directly. Guidelines:
-
-1. Give each speaker a voice that authentically represents their text's perspective
-2. Have them discuss, debate, question, and respond to each other's ideas
-3. Include moments of agreement, disagreement, clarification, and insight
-4. Let them build on each other's ideas or challenge each other's assumptions
-5. Make the dialogue feel like a genuine intellectual exchange
-6. Include occasional moments of humor, surprise, or insight
-7. End with something meaningful - either a synthesis, a deeper question, or a revealing contrast
-
-Format the dialogue with clear speaker labels like:
-
-SPEAKER A (representing "${titleA}"): ...
-SPEAKER B (representing "${titleB}"): ...
-
-Create a substantial dialogue that allows both perspectives to fully engage with each other. The dialogue should illuminate both texts in new ways and show what happens when these ideas meet.`;
-
-      let generateResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateResponse = perplexityService.generateChatResponse;
-          break;
-        case 'grok':
-          generateResponse = grokService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateResponse = deepseekService.generateChatResponse;
-          break;
-      }
-
-      const response = await generateResponse(prompt, '', []);
-      const result = typeof response === 'string' ? response : response.message;
-      const cleanedResult = removeMarkupSymbols(result || 'No dialogue generated');
-
-      res.json({ result: cleanedResult, provider, timestamp: new Date().toISOString() });
+      res.json({ result: cleanedResult, timestamp: new Date().toISOString() });
 
     } catch (error) {
       console.error("Create Dialogue error:", error);
       res.status(500).json({ error: error instanceof Error ? error.message : "Failed to create dialogue" });
+    }
+  });
+
+  // Two-Document Question Set
+  app.post("/api/two-doc-question-set", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
+      
+      if (!documentA || !documentB) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+
+      console.log(`📝 TWO-DOC QUESTION SET - ${titleA} + ${titleB}`);
+
+      const result = await generateTwoDocQuestionSet(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      
+      console.log(`✅ QUESTION SET COMPLETE - Length: ${cleanedResult.length} chars`);
+
+      res.json({ result: cleanedResult, timestamp: new Date().toISOString() });
+
+    } catch (error) {
+      console.error("Two-Doc Question Set error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to generate question set" });
+    }
+  });
+
+  // Two-Document Mind Map
+  app.post("/api/two-doc-mind-map", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
+      
+      if (!documentA || !documentB) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+
+      console.log(`🗺️ TWO-DOC MIND MAP - ${titleA} + ${titleB}`);
+
+      const result = await generateTwoDocMindMap(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      
+      console.log(`✅ MIND MAP COMPLETE - Length: ${cleanedResult.length} chars`);
+
+      res.json({ result: cleanedResult, timestamp: new Date().toISOString() });
+
+    } catch (error) {
+      console.error("Two-Doc Mind Map error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to generate mind map" });
     }
   });
 

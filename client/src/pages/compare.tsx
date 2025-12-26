@@ -671,145 +671,33 @@ export default function ComparePage() {
     }
   };
 
-  // Handle dual document mind map generation with progress tracking
+  // Handle dual document mind map generation with comprehensive outline-aware service
   const handleDualDocumentMindMap = async (textA: string, textB: string) => {
     setIsGeneratingDualMap(true);
     setDualMapProgress(0);
     setShowCognitiveMapModal(true);
 
     try {
-      // Step 1: Generate mind map for Document A
-      setDualMapStatus('Generating mind map for Document A...');
-      setDualMapProgress(10);
+      setDualMapStatus('Generating comprehensive two-document mind map...');
+      setDualMapProgress(20);
       
-      const responseA = await fetch('/api/generate-cognitive-map', {
+      const response = await fetch('/api/two-doc-mind-map', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          selectedText: textA,
-          provider: provider,
-          documentTitle: documentA?.title || 'Document A'
+          documentA: textA,
+          documentB: textB,
+          titleA: documentA?.title || documentA?.originalName || 'Document A',
+          titleB: documentB?.title || documentB?.originalName || 'Document B'
         }),
       });
 
-      if (!responseA.ok) throw new Error('Failed to generate mind map for Document A');
-      const dataA = await responseA.json();
-      
-      setDualMapProgress(40);
-
-      // Step 2: Generate mind map for Document B
-      setDualMapStatus('Generating mind map for Document B...');
-      
-      const responseB = await fetch('/api/generate-cognitive-map', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          selectedText: textB,
-          provider: provider,
-          documentTitle: documentB?.title || 'Document B'
-        }),
-      });
-
-      if (!responseB.ok) throw new Error('Failed to generate mind map for Document B');
-      const dataB = await responseB.json();
-      
-      setDualMapProgress(70);
-
-      // Step 3: Generate meta-map showing what we learn from comparing the two mind maps
-      setDualMapStatus('Generating comparative analysis of both mind maps...');
-      
-      const metaPrompt = `You have been given two mind maps from two different documents. Your job is to analyze what we can LEARN from comparing these two mind maps - their similarities, differences, and the insights that emerge from seeing them side by side.
-
-MIND MAP A (${documentA?.title || 'Document A'}):
-${dataA.cognitiveMap}
-
-MIND MAP B (${documentB?.title || 'Document B'}):
-${dataB.cognitiveMap}
-
-Create a comprehensive comparative analysis with these sections:
-
-LOGICAL STRUCTURE:
-Main Insight: [What is the most important thing we learn from comparing these two documents?]
-├── KEY SIMILARITIES:
-│   ├── [Shared concept, theme, or approach #1]
-│   ├── [Shared concept, theme, or approach #2]
-│   └── [Additional similarities...]
-├── KEY DIFFERENCES:
-│   ├── [Fundamental difference in perspective or approach #1]
-│   ├── [Fundamental difference in perspective or approach #2]
-│   └── [Additional differences...]
-├── WHAT WE LEARN FROM THE COMPARISON:
-│   ├── [Insight that only emerges from seeing both documents together]
-│   ├── [How each document illuminates the other]
-│   └── [Complementary perspectives or potential synthesis]
-└── TENSIONS & CONTRADICTIONS:
-    ├── [Where the documents conflict]
-    └── [Unresolved questions between them]
-
-MERMAID DIAGRAM:
-Create a Mermaid diagram that visually shows the relationships between concepts from both documents, highlighting which are shared (similarities) and which diverge (differences).
-
-graph TD
-    subgraph DocA["${documentA?.title || 'Document A'}"]
-        A1["Key concept from A"]
-        A2["Another concept from A"]
-    end
-    subgraph DocB["${documentB?.title || 'Document B'}"]
-        B1["Key concept from B"]
-        B2["Another concept from B"]
-    end
-    subgraph Shared["SIMILARITIES"]
-        S1["Shared theme/concept"]
-    end
-    subgraph Diff["DIFFERENCES"]
-        D1["Contrasting approach"]
-    end
-    A1 --> S1
-    B1 --> S1
-    A2 --> D1
-    B2 --> D1
-
-CRITICAL: Use only simple node labels with <br/> for line breaks. No markdown, no lists, no special characters in the Mermaid code.`;
-
-      const metaResponse = await fetch('/api/generate-cognitive-map', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          selectedText: metaPrompt,
-          provider: provider,
-          documentTitle: 'Meta-Analysis: Analogies & Similarities'
-        }),
-      });
-
-      if (!metaResponse.ok) throw new Error('Failed to generate meta-map');
-      const metaData = await metaResponse.json();
+      if (!response.ok) throw new Error('Failed to generate two-document mind map');
+      const data = await response.json();
       
       setDualMapProgress(100);
-
-      // Combine all three maps into comprehensive analysis
-      const combinedAnalysis = `TWO-DOCUMENT MIND MAP ANALYSIS
-
-════════════════════════════════════════════════════════════════════════════════
-                         MIND MAP 1: ${documentA?.title || 'Document A'}
-════════════════════════════════════════════════════════════════════════════════
-
-${dataA.cognitiveMap}
-
-════════════════════════════════════════════════════════════════════════════════
-                         MIND MAP 2: ${documentB?.title || 'Document B'}
-════════════════════════════════════════════════════════════════════════════════
-
-${dataB.cognitiveMap}
-
-════════════════════════════════════════════════════════════════════════════════
-         MIND MAP 3: WHAT WE LEARN FROM COMPARING THE TWO DOCUMENTS
-════════════════════════════════════════════════════════════════════════════════
-Comparative Analysis: Similarities, Differences & Insights
-
-${metaData.cognitiveMap}`;
-
-      setCognitiveMapContent(combinedAnalysis);
-      setDualMapStatus('Complete! Generated mind maps for both documents and meta-analysis.');
+      setCognitiveMapContent(data.result);
+      setDualMapStatus('Complete! Generated comprehensive two-document mind map.');
       
     } catch (error) {
       console.error('Dual mind map generation error:', error);
