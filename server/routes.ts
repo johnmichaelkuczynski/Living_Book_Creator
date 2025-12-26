@@ -22,6 +22,7 @@ import { rewriteText } from "./services/rewriteService";
 import { generatePodcast } from "./services/podcastService";
 import { generateStudyGuide } from "./services/studyGuideService";
 import { generatePositions } from "./services/positionsService";
+import { generatePositionsWithQuotes } from "./services/positionsQuotesService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1495,89 +1496,19 @@ ${selectedText}`;
   // Generate position statement with quotations (core claims with supporting quotes)
   app.post("/api/position-statement-quotes", async (req, res) => {
     try {
-      const { selectedText, documentTitle, provider = 'openai' } = req.body;
+      const { selectedText } = req.body;
       
       if (!selectedText) {
         return res.status(400).json({ error: "Selected text is required" });
       }
 
-      console.log('📋 GENERATING POSITION STATEMENT WITH QUOTES - Provider:', provider, 'Text length:', selectedText.length);
+      console.log(`📋 GENERATING POSITIONS WITH QUOTES - Text length: ${selectedText.length} chars`);
 
-      const positionQuotesPrompt = `Analyze the following text and identify ALL core philosophical claims or positions being made. For each position, provide a direct quotation from the text that supports it.
+      // Use new positionsQuotesService - outline-aware generation
+      const positionStatementQuotes = await generatePositionsWithQuotes(selectedText);
+      console.log(`✅ POSITIONS WITH QUOTES GENERATED - Length: ${positionStatementQuotes.length} chars`);
 
-IDENTIFICATION CRITERIA (apply these strictly):
-- Include every explicit assertion, definition, or argued claim
-- Include implicit premises that support the main arguments
-- Include conclusions and their supporting reasons
-- Include any normative claims (what should/ought to be)
-- Include any descriptive claims about reality or human nature
-
-RULES:
-1. Each position should be stated clearly and succinctly in your own words
-2. Each entry MUST include a blockquote with exact text from the document
-3. Quotations can be partial sentences or key phrases - they don't need to be complete sentences
-4. If a position has no direct quote, use the closest relevant passage
-5. Present positions in logical order as they build upon each other
-6. Be EXHAUSTIVE - identify every substantive claim, even minor supporting ones
-7. Do NOT skip positions just because finding a quote is difficult
-
-Text from "${documentTitle || 'Document'}":
-"""
-${selectedText}
-"""
-
-Output format (use exactly this format with > for blockquotes):
-
-1. [First position statement]
-
-> "[Quotation from text - can be partial phrase]"
-
-2. [Second position statement]
-
-> "[Quotation from text - can be partial phrase]"
-
-3. [Third position statement]
-
-> "[Quotation from text - can be partial phrase]"
-
-...and so on for ALL positions identified`;
-
-      // Select AI service based on provider
-      let generateChatResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateChatResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateChatResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateChatResponse = perplexityService.generateChatResponse;
-          break;
-        case 'grok':
-        case 'zhi5':
-          generateChatResponse = grokService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateChatResponse = deepseekService.generateChatResponse;
-          break;
-      }
-      
-      // Generate position statement with quotes
-      const aiResponse = await generateChatResponse(
-        positionQuotesPrompt,
-        selectedText,
-        []
-      );
-      
-      if (aiResponse.error) {
-        return res.status(500).json({ error: aiResponse.error });
-      }
-
-      console.log('✅ POSITION STATEMENT WITH QUOTES GENERATED - Provider:', provider, 'Length:', aiResponse.message.length, 'chars');
-      
-      res.json({ positionStatementQuotes: aiResponse.message });
+      res.json({ positionStatementQuotes });
     } catch (error) {
       console.error('❌ POSITION STATEMENT WITH QUOTES ERROR:', error);
       res.status(500).json({ 
