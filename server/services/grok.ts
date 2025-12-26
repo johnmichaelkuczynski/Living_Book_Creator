@@ -5,10 +5,20 @@ export interface ChatResponse {
   error?: string;
 }
 
-const openai = new OpenAI({ 
-  baseURL: "https://api.x.ai/v1", 
-  apiKey: process.env.XAI_API_KEY 
-});
+let openaiClient: OpenAI | null = null;
+
+function getOpenAIClient(): OpenAI {
+  if (!openaiClient) {
+    if (!process.env.XAI_API_KEY) {
+      throw new Error("XAI_API_KEY environment variable is not set");
+    }
+    openaiClient = new OpenAI({ 
+      baseURL: "https://api.x.ai/v1", 
+      apiKey: process.env.XAI_API_KEY
+    });
+  }
+  return openaiClient;
+}
 
 export async function generateChatResponse(
   userMessage: string,
@@ -75,7 +85,7 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
       { role: "user", content: userMessage }
     ];
 
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAIClient().chat.completions.create({
       model: "grok-2-1212",
       messages,
       max_tokens: 4000,
@@ -101,7 +111,7 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
 
 export async function chat(systemPrompt: string, userPrompt: string): Promise<string> {
   try {
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAIClient().chat.completions.create({
       model: "grok-2-1212",
       messages: [
         { role: "system", content: systemPrompt },

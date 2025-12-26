@@ -1,11 +1,20 @@
 import Anthropic from '@anthropic-ai/sdk';
 
-// The newest Anthropic model is "claude-sonnet-4-20250514", not "claude-3-7-sonnet-20250219", "claude-3-5-sonnet-20241022" nor "claude-3-sonnet-20240229"
 const DEFAULT_MODEL_STR = "claude-sonnet-4-20250514";
 
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
+let anthropicClient: Anthropic | null = null;
+
+function getAnthropicClient(): Anthropic {
+  if (!anthropicClient) {
+    if (!process.env.ANTHROPIC_API_KEY) {
+      throw new Error("ANTHROPIC_API_KEY environment variable is not set");
+    }
+    anthropicClient = new Anthropic({
+      apiKey: process.env.ANTHROPIC_API_KEY,
+    });
+  }
+  return anthropicClient;
+}
 
 export interface ChatResponse {
   message: string;
@@ -71,7 +80,7 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
       { role: 'user', content: userMessage }
     ];
 
-    const response = await anthropic.messages.create({
+    const response = await getAnthropicClient().messages.create({
       model: DEFAULT_MODEL_STR,
       system: systemPrompt,
       max_tokens: 4000,
@@ -97,7 +106,7 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
 
 export async function chat(systemPrompt: string, userPrompt: string): Promise<string> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await getAnthropicClient().messages.create({
       model: DEFAULT_MODEL_STR,
       system: systemPrompt,
       max_tokens: 4000,
