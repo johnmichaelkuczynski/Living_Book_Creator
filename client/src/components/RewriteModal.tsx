@@ -195,7 +195,7 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
                 </p>
                 <Button
                   onClick={handleGenerateRewrite}
-                  disabled={!instructions.trim() || isGenerating}
+                  disabled={isGenerating}
                   className="flex items-center gap-2"
                 >
                   {isGenerating ? (
@@ -273,7 +273,7 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
           </Button>
           <Button 
             onClick={handleGenerateRewrite}
-            disabled={!instructions.trim() || isGenerating}
+            disabled={isGenerating}
             className="flex items-center gap-2"
           >
             {isGenerating ? (

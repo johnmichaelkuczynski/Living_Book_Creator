@@ -3858,10 +3858,6 @@ Follow the custom instructions provided while creating an engaging conversation 
     try {
       const { documentId, selectedText, instructions } = req.body;
       
-      if (!instructions || !instructions.trim()) {
-        return res.status(400).json({ error: "Rewrite instructions are required" });
-      }
-      
       // Determine content to rewrite
       let contentToRewrite = '';
       
