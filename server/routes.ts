@@ -25,6 +25,7 @@ import { generatePositions } from "./services/positionsService";
 import { generatePositionsWithQuotes } from "./services/positionsQuotesService";
 import { generateDialecticalAnalysis } from "./services/dialecticalService";
 import { generateSummaryThesis } from "./services/summaryThesisService";
+import { generateTest, gradeTest } from "./services/testMeService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -3534,148 +3535,18 @@ Follow the custom instructions provided while creating an engaging conversation 
   // Generate Test Me questions
   app.post("/api/generate-test", async (req, res) => {
     try {
-      const { selectedText, provider = 'openai', difficulty = 5 } = req.body;
+      const { selectedText, difficulty = 5 } = req.body;
 
       if (!selectedText?.trim()) {
         return res.status(400).json({ error: 'Selected text is required' });
       }
 
-      console.log(`📝 GENERATING TEST - Provider: ${provider}, Difficulty: ${difficulty}/10, Text length: ${selectedText.length}`);
+      console.log(`📝 GENERATING TEST - Difficulty: ${difficulty}/10, Text length: ${selectedText.length} chars`);
 
-      // Create difficulty-aware test generation prompt
-      const getDifficultyInstruction = (level: number) => {
-        switch (level) {
-          case 1:
-          case 2: return "Create EXTREMELY BASIC questions for complete beginners. Use the simplest possible language, ask only about obvious facts directly stated in the text. Questions should be answerable by someone with minimal reading comprehension. Focus on 'what', 'who', 'when' questions with answers literally spelled out in the passage.";
-          case 3:
-          case 4: return "Create ELEMENTARY to INTERMEDIATE level questions that test basic understanding and simple applications of concepts.";
-          case 5: return "Create STANDARD level questions that test comprehension, analysis, and application of key concepts.";
-          case 6:
-          case 7: return "Create ADVANCED level questions requiring deeper analysis, synthesis, and critical thinking about complex relationships.";
-          case 8:
-          case 9: return "Create GRADUATE level questions that demand sophisticated analysis, evaluation, and synthesis of advanced concepts.";
-          case 10: return "Create EXPERT-LEVEL questions that would challenge PhD scholars and research specialists. Require deep theoretical understanding, synthesis across multiple domains, critical evaluation of methodological assumptions, analysis of implicit philosophical frameworks, and original scholarly reasoning. Questions should demand expertise in advanced academic concepts, theoretical foundations, and sophisticated intellectual frameworks that go far beyond the basic text.";
-          default: return "Create STANDARD level questions that test comprehension, analysis, and application of key concepts.";
-        }
-      };
-
-      const testPrompt = `Create exactly 5 questions based on the following text. The test must follow this strict format:
-- Exactly 3 multiple choice questions (with 4 options each, labeled A, B, C, D)  
-- Exactly 2 short answer questions
-
-DIFFICULTY LEVEL: ${difficulty}/10 - ${getDifficultyInstruction(difficulty)}
-
-For each question, provide:
-1. The question text
-2. For multiple choice: the four options and correct answer
-3. For short answer: the correct/expected answer
-4. A brief explanation
-
-Return the response as valid JSON with this structure:
-{
-  "questions": [
-    {
-      "id": 1,
-      "type": "multiple_choice",
-      "question": "Question text here?",
-      "options": ["A. Option 1", "B. Option 2", "C. Option 3", "D. Option 4"],
-      "correct_answer": "A. Option 1",
-      "explanation": "Brief explanation"
-    },
-    {
-      "id": 4,
-      "type": "short_answer", 
-      "question": "Question text here?",
-      "correct_answer": "Expected answer here",
-      "explanation": "Brief explanation"
-    }
-  ]
-}
-
-Text to create test from:
-"""
-${selectedText}
-"""
-
-IMPORTANT: Return only valid JSON. No additional text.`;
-
-      let testResponse;
-      switch (provider) {
-        case 'openai':
-          testResponse = await openaiService.generateChatResponse(testPrompt, selectedText, []);
-          break;
-        case 'deepseek':
-          testResponse = await deepseekService.generateChatResponse(testPrompt, selectedText, []);
-          break;
-        case 'anthropic':
-          testResponse = await anthropicService.generateChatResponse(testPrompt, selectedText, []);
-          break;
-        case 'perplexity':
-          testResponse = await perplexityService.generateChatResponse(testPrompt, selectedText, []);
-          break;
-        case 'grok':
-        case 'zhi5':
-          testResponse = await grokService.generateChatResponse(testPrompt, selectedText, []);
-          break;
-        default:
-          testResponse = await openaiService.generateChatResponse(testPrompt, selectedText, []);
-      }
-
-      if (testResponse.error) {
-        return res.status(500).json({ error: testResponse.error });
-      }
-
-      // Parse the JSON response with robust handling
-      let testData;
-      try {
-        let cleanResponse = testResponse.message.trim();
-        console.log('Raw AI response length:', cleanResponse.length);
-        console.log('Raw AI response sample:', cleanResponse.substring(0, 200));
-        
-        // Remove any markdown code blocks if present
-        const jsonMatch = cleanResponse.match(/```json\n?([\s\S]*?)\n?```/);
-        if (jsonMatch) {
-          cleanResponse = jsonMatch[1];
-        }
-        
-        // Try to fix common JSON issues
-        cleanResponse = cleanResponse
-          .replace(/^\s*[\r\n]+/gm, '') // Remove empty lines
-          .replace(/,\s*}/g, '}')       // Remove trailing commas before }
-          .replace(/,\s*]/g, ']')       // Remove trailing commas before ]
-          .trim();
-          
-        // If response seems truncated, try to close it
-        if (!cleanResponse.endsWith('}') && !cleanResponse.endsWith(']')) {
-          // Count open braces/brackets and try to close them
-          const openBraces = (cleanResponse.match(/{/g) || []).length;
-          const closeBraces = (cleanResponse.match(/}/g) || []).length;
-          const openBrackets = (cleanResponse.match(/\[/g) || []).length;
-          const closeBrackets = (cleanResponse.match(/]/g) || []).length;
-          
-          // Add missing closing brackets/braces
-          for (let i = 0; i < openBrackets - closeBrackets; i++) {
-            cleanResponse += ']';
-          }
-          for (let i = 0; i < openBraces - closeBraces; i++) {
-            cleanResponse += '}';
-          }
-        }
-        
-        testData = JSON.parse(cleanResponse);
-        
-        // Validate the structure
-        if (!testData.questions || !Array.isArray(testData.questions) || testData.questions.length !== 5) {
-          throw new Error('Invalid test structure - must have exactly 5 questions');
-        }
-        
-      } catch (parseError) {
-        console.error('Failed to parse test JSON:', parseError);
-        console.error('Attempted to parse:', testResponse.message?.substring(0, 500));
-        return res.status(500).json({ error: 'Failed to generate valid test format. Please try again.' });
-      }
-
+      // Use new testMeService - outline-aware generation
+      const testData = await generateTest(selectedText, difficulty);
       console.log(`✅ TEST GENERATED - ${testData.questions?.length} questions`);
+
       res.json(testData);
 
     } catch (error) {
@@ -3687,90 +3558,18 @@ IMPORTANT: Return only valid JSON. No additional text.`;
   // Grade Test Me answers
   app.post("/api/grade-test", async (req, res) => {
     try {
-      const { questions, userAnswers, selectedText, provider = 'openai' } = req.body;
+      const { questions, userAnswers, selectedText } = req.body;
 
       if (!questions || !userAnswers) {
         return res.status(400).json({ error: 'Questions and user answers are required' });
       }
 
-      console.log(`🔍 GRADING TEST - Provider: ${provider}, ${questions.length} questions`);
+      console.log(`🔍 GRADING TEST - ${questions.length} questions`);
 
-      // Create grading prompt
-      const gradingPrompt = `Grade this test based on the original text. For each question, determine if the user's answer is correct and provide feedback.
-
-Original text:
-"""
-${selectedText}
-"""
-
-Questions and User Answers:
-${questions.map((q: any, i: number) => {
-  const userAnswer = userAnswers[q.id] || 'No answer provided';
-  return `
-Question ${i + 1} (${q.type}): ${q.question}
-${q.type === 'multiple_choice' ? `Options: ${q.options?.join(', ')}` : ''}
-Correct Answer: ${q.correct_answer}
-User Answer: ${userAnswer}
-`;
-}).join('\n')}
-
-Provide grading results as JSON:
-{
-  "score": number (total correct answers),
-  "totalQuestions": ${questions.length},
-  "feedback": [
-    {
-      "questionId": 1,
-      "isCorrect": true/false,
-      "userAnswer": "user's answer",
-      "correctAnswer": "correct answer", 
-      "explanation": "detailed explanation of why correct/incorrect"
-    }
-  ]
-}
-
-IMPORTANT: Return only valid JSON. No additional text.`;
-
-      let gradingResponse;
-      switch (provider) {
-        case 'openai':
-          gradingResponse = await openaiService.generateChatResponse(gradingPrompt, selectedText, []);
-          break;
-        case 'deepseek':
-          gradingResponse = await deepseekService.generateChatResponse(gradingPrompt, selectedText, []);
-          break;
-        case 'anthropic':
-          gradingResponse = await anthropicService.generateChatResponse(gradingPrompt, selectedText, []);
-          break;
-        case 'perplexity':
-          gradingResponse = await perplexityService.generateChatResponse(gradingPrompt, selectedText, []);
-          break;
-        case 'grok':
-        case 'zhi5':
-          gradingResponse = await grokService.generateChatResponse(gradingPrompt, selectedText, []);
-          break;
-        default:
-          gradingResponse = await openaiService.generateChatResponse(gradingPrompt, selectedText, []);
-      }
-
-      if (gradingResponse.error) {
-        return res.status(500).json({ error: gradingResponse.error });
-      }
-
-      // Parse the JSON response
-      let gradingData;
-      try {
-        const cleanResponse = gradingResponse.message.trim();
-        // Remove any markdown code blocks if present
-        const jsonMatch = cleanResponse.match(/```json\n?([\s\S]*?)\n?```/);
-        const jsonString = jsonMatch ? jsonMatch[1] : cleanResponse;
-        gradingData = JSON.parse(jsonString);
-      } catch (parseError) {
-        console.error('Failed to parse grading JSON:', parseError);
-        return res.status(500).json({ error: 'Failed to generate valid grading results' });
-      }
-
+      // Use new testMeService - grading
+      const gradingData = await gradeTest(questions, userAnswers, selectedText);
       console.log(`✅ TEST GRADED - Score: ${gradingData.score}/${gradingData.totalQuestions}`);
+
       res.json(gradingData);
 
     } catch (error) {
