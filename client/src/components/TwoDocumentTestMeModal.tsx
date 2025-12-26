@@ -371,8 +371,8 @@ export default function TwoDocumentTestMeModal({
           )}
 
           {currentStep === 'take' && testData && (
-            <div className="flex-1 flex flex-col overflow-hidden">
-              <div className="mb-4 space-y-2">
+            <div className="flex flex-col h-full min-h-0">
+              <div className="mb-4 space-y-2 flex-shrink-0">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">
                     Progress: {answeredCount}/{totalQuestions} answered
@@ -389,8 +389,8 @@ export default function TwoDocumentTestMeModal({
                 <Progress value={(answeredCount / totalQuestions) * 100} className="h-2" />
               </div>
               
-              <ScrollArea className="flex-1">
-                <div className="space-y-6 pr-4">
+              <div className="flex-1 min-h-0 overflow-y-auto">
+                <div className="space-y-6 pr-2">
                   {testData.questions.map((question, idx) => (
                     <div key={question.id} className="border rounded-lg p-4 space-y-3">
                       <div className="flex items-start justify-between gap-2">
@@ -439,12 +439,12 @@ export default function TwoDocumentTestMeModal({
                     </div>
                   ))}
                 </div>
-              </ScrollArea>
+              </div>
             </div>
           )}
 
           {currentStep === 'results' && results && testData && (
-            <div className="flex-1 flex flex-col overflow-hidden">
+            <div className="flex flex-col h-full min-h-0">
               <div className="mb-4 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
