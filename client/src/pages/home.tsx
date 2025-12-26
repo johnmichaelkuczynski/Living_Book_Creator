@@ -1,9 +1,11 @@
 import { useState, useRef } from 'react';
-import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen } from 'lucide-react';
+import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -80,6 +82,13 @@ export default function Home() {
   const [fontSize, setFontSize] = useState(16); // Font size in pixels
   const [isChatCollapsed, setIsChatCollapsed] = useState(false);
   const [showQuestionSetModal, setShowQuestionSetModal] = useState(false);
+  const [strictOutline, setStrictOutline] = useState<any>(null);
+  const [fullDocOutput, setFullDocOutput] = useState<string>("");
+  const [customInstructions, setCustomInstructions] = useState<string>("");
+  const [showOutlineFirst, setShowOutlineFirst] = useState<boolean>(true);
+  const [isGeneratingOutline, setIsGeneratingOutline] = useState(false);
+  const [isGeneratingFullDoc, setIsGeneratingFullDoc] = useState(false);
+  const [showFullDocModal, setShowFullDocModal] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -519,6 +528,158 @@ export default function Home() {
       setShowTestModal(false);
     } finally {
       setIsGeneratingTest(false);
+    }
+  };
+
+  const handleStrictOutline = async () => {
+    const textToUse = currentDocument?.content || '';
+    if (!textToUse.trim()) {
+      toast({
+        title: "No document content",
+        description: "Please upload a document first.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsGeneratingOutline(true);
+    setStrictOutline(null);
+    setFullDocOutput('');
+
+    try {
+      const response = await fetch('/api/generate-strict-outline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: textToUse }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to generate outline');
+      }
+
+      const outline = await response.json();
+      setStrictOutline(outline);
+      setFullDocOutput(JSON.stringify(outline, null, 2));
+      setShowFullDocModal(true);
+
+      toast({
+        title: "Strict Outline Generated",
+        description: `${outline.sections?.length || 0} sections identified.`,
+      });
+    } catch (error) {
+      console.error('Strict outline error:', error);
+      toast({
+        title: "Failed to generate outline",
+        description: "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsGeneratingOutline(false);
+    }
+  };
+
+  const handleFullDocument = async () => {
+    const textToUse = currentDocument?.content || '';
+    if (!textToUse.trim()) {
+      toast({
+        title: "No document content",
+        description: "Please upload a document first.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsGeneratingFullDoc(true);
+    setShowFullDocModal(true);
+
+    try {
+      if (showOutlineFirst) {
+        const response = await fetch('/api/generate-full-document', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ 
+            text: textToUse, 
+            customInstructions: customInstructions || undefined,
+            showOutlineFirst: true 
+          }),
+        });
+
+        if (!response.ok) throw new Error('Failed to generate outline');
+        const data = await response.json();
+        setStrictOutline(data.outline);
+        setFullDocOutput(JSON.stringify(data.outline, null, 2));
+
+        toast({
+          title: "Outline Ready",
+          description: "Review the outline, then click 'Continue to Full Document'.",
+        });
+      } else {
+        const response = await fetch('/api/generate-full-document', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ 
+            text: textToUse, 
+            customInstructions: customInstructions || undefined,
+            showOutlineFirst: false 
+          }),
+        });
+
+        if (!response.ok) throw new Error('Failed to generate document');
+        const data = await response.json();
+        setStrictOutline(data.outline);
+        setFullDocOutput(data.document);
+
+        toast({
+          title: "Full Document Generated",
+          description: "Your restructured document is ready.",
+        });
+      }
+    } catch (error) {
+      console.error('Full document error:', error);
+      toast({
+        title: "Failed to generate document",
+        description: "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsGeneratingFullDoc(false);
+    }
+  };
+
+  const handleContinueFromOutline = async () => {
+    if (!strictOutline) return;
+    
+    const textToUse = currentDocument?.content || '';
+    setIsGeneratingFullDoc(true);
+
+    try {
+      const response = await fetch('/api/generate-full-document-from-outline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          text: textToUse, 
+          customInstructions: customInstructions || undefined,
+          outline: strictOutline 
+        }),
+      });
+
+      if (!response.ok) throw new Error('Failed to generate document');
+      const data = await response.json();
+      setFullDocOutput(data.document);
+
+      toast({
+        title: "Full Document Generated",
+        description: "Your restructured document is ready.",
+      });
+    } catch (error) {
+      console.error('Full document from outline error:', error);
+      toast({
+        title: "Failed to generate document",
+        description: "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsGeneratingFullDoc(false);
     }
   };
 
@@ -1252,6 +1413,51 @@ Speaker 1: [dialogue]
                         <BookOpen className="w-4 h-4" />
                         Question Set
                       </Button>
+                      <Button 
+                        onClick={handleStrictOutline}
+                        variant="outline"
+                        size="sm"
+                        className="flex items-center gap-2 border-green-300 text-green-700 hover:bg-green-50"
+                        disabled={isGeneratingOutline}
+                        data-testid="button-strict-outline-whole-doc"
+                      >
+                        {isGeneratingOutline ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListTree className="w-4 h-4" />}
+                        Strict Outline
+                      </Button>
+                      <Button 
+                        onClick={handleFullDocument}
+                        variant="outline"
+                        size="sm"
+                        className="flex items-center gap-2 border-orange-300 text-orange-700 hover:bg-orange-50"
+                        disabled={isGeneratingFullDoc}
+                        data-testid="button-full-document-whole-doc"
+                      >
+                        {isGeneratingFullDoc ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileOutput className="w-4 h-4" />}
+                        Full Document
+                      </Button>
+                    </div>
+                    <div className="mt-3 space-y-2">
+                      <Textarea
+                        placeholder="Custom instructions for document generation (optional)"
+                        value={customInstructions}
+                        onChange={(e) => setCustomInstructions(e.target.value)}
+                        className="text-sm"
+                        rows={2}
+                        data-testid="textarea-custom-instructions"
+                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          id="showOutlineFirst"
+                          checked={showOutlineFirst}
+                          onChange={(e) => setShowOutlineFirst(e.target.checked)}
+                          className="rounded border-gray-300"
+                          data-testid="checkbox-show-outline-first"
+                        />
+                        <label htmlFor="showOutlineFirst" className="text-xs text-gray-600">
+                          Show outline before generation
+                        </label>
+                      </div>
                     </div>
                     <p className="text-xs text-gray-500 mt-2">Or select specific text below for targeted analysis</p>
                   </CardContent>
@@ -1570,6 +1776,76 @@ Speaker 1: [dialogue]
           provider={selectedProvider}
         />
       )}
+
+      {/* Full Document / Strict Outline Modal */}
+      <Dialog open={showFullDocModal} onOpenChange={setShowFullDocModal}>
+        <DialogContent className="max-w-4xl max-h-[90vh]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {strictOutline && !fullDocOutput.startsWith('{') ? (
+                <>
+                  <FileOutput className="w-5 h-5" />
+                  Generated Document
+                </>
+              ) : (
+                <>
+                  <ListTree className="w-5 h-5" />
+                  Strict Outline
+                </>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+          <ScrollArea className="max-h-[60vh]">
+            {isGeneratingOutline || isGeneratingFullDoc ? (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                <span className="ml-3 text-muted-foreground">
+                  {isGeneratingOutline ? 'Generating outline...' : 'Generating document...'}
+                </span>
+              </div>
+            ) : (
+              <pre className="whitespace-pre-wrap text-sm p-4 bg-muted rounded-md" data-testid="output-full-document">
+                {fullDocOutput}
+              </pre>
+            )}
+          </ScrollArea>
+          <DialogFooter className="gap-2">
+            {strictOutline && fullDocOutput.startsWith('{') && showOutlineFirst && (
+              <Button 
+                onClick={handleContinueFromOutline}
+                disabled={isGeneratingFullDoc}
+                data-testid="button-continue-from-outline"
+              >
+                {isGeneratingFullDoc ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                    Generating...
+                  </>
+                ) : (
+                  'Continue to Full Document'
+                )}
+              </Button>
+            )}
+            <Button 
+              variant="outline" 
+              onClick={() => {
+                navigator.clipboard.writeText(fullDocOutput);
+                toast({ title: "Copied", description: "Content copied to clipboard." });
+              }}
+              data-testid="button-copy-output"
+            >
+              Copy
+            </Button>
+            <Button 
+              variant="ghost" 
+              onClick={() => setShowFullDocModal(false)}
+              data-testid="button-close-full-doc-modal"
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

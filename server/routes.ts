@@ -16,6 +16,8 @@ import * as emailService from "./services/email";
 import * as azureSpeechService from "./services/azureSpeech";
 
 import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertUserSchema } from "@shared/schema";
+import { generateStrictOutline, StrictOutline } from "./services/strictOutlineService";
+import { generateFullDocument } from "./services/fullDocumentService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -4175,6 +4177,83 @@ IMPORTANT: Return only valid JSON. No additional text.`;
     } catch (error) {
       console.error('Error grading test:', error);
       res.status(500).json({ error: 'Failed to grade test' });
+    }
+  });
+
+  // Generate Strict Outline
+  app.post("/api/generate-strict-outline", async (req, res) => {
+    try {
+      const { text } = req.body;
+
+      if (!text?.trim()) {
+        return res.status(400).json({ error: 'Text is required' });
+      }
+
+      console.log(`📋 GENERATING STRICT OUTLINE - Text length: ${text.length}`);
+
+      const outline = await generateStrictOutline(text);
+
+      console.log(`✅ STRICT OUTLINE GENERATED - ${outline.sections.length} sections`);
+      res.json(outline);
+
+    } catch (error) {
+      console.error('Error generating strict outline:', error);
+      res.status(500).json({ error: 'Failed to generate strict outline' });
+    }
+  });
+
+  // Generate Full Document
+  app.post("/api/generate-full-document", async (req, res) => {
+    try {
+      const { text, customInstructions, showOutlineFirst } = req.body;
+
+      if (!text?.trim()) {
+        return res.status(400).json({ error: 'Text is required' });
+      }
+
+      console.log(`📄 GENERATING FULL DOCUMENT - Text length: ${text.length}, Show outline first: ${showOutlineFirst}`);
+
+      if (showOutlineFirst) {
+        // First generate and return just the outline
+        const outline = await generateStrictOutline(text);
+        console.log(`✅ OUTLINE GENERATED FIRST - ${outline.sections.length} sections`);
+        res.json({ outline, document: null, stage: 'outline' });
+      } else {
+        // Generate full document directly
+        const result = await generateFullDocument(text, customInstructions);
+        console.log(`✅ FULL DOCUMENT GENERATED - ${result.document.length} chars`);
+        res.json({ outline: result.outline, document: result.document, stage: 'complete' });
+      }
+
+    } catch (error) {
+      console.error('Error generating full document:', error);
+      res.status(500).json({ error: 'Failed to generate full document' });
+    }
+  });
+
+  // Generate Full Document from existing outline
+  app.post("/api/generate-full-document-from-outline", async (req, res) => {
+    try {
+      const { text, customInstructions, outline } = req.body;
+
+      if (!text?.trim()) {
+        return res.status(400).json({ error: 'Text is required' });
+      }
+
+      if (!outline) {
+        return res.status(400).json({ error: 'Outline is required' });
+      }
+
+      console.log(`📄 GENERATING FULL DOCUMENT FROM OUTLINE - Text length: ${text.length}`);
+
+      const result = await generateFullDocument(text, customInstructions, outline);
+
+      console.log(`✅ FULL DOCUMENT GENERATED - ${result.document.length} chars`);
+      res.json({ outline: result.outline, document: result.document, stage: 'complete' });
+
+    } catch (error) {
+      console.error('Error generating full document from outline:', error);
+      res.status(500).json({ error: 'Failed to generate full document' });
     }
   });
 
