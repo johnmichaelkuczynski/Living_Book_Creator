@@ -132,9 +132,7 @@ export async function generateCognitiveMap(text: string): Promise<string> {
         : `MAIN ARGUMENTS - PART ${i}`;
     
     mapSections.push(`
-════════════════════════════════════════════════════════
-${sectionTitle}
-════════════════════════════════════════════════════════
+--- SECTION ${i + 1}: ${sectionTitle} ---
 
 ${section}
 `);
