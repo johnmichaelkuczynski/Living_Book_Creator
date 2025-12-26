@@ -27,6 +27,7 @@ import { generateDialecticalAnalysis } from "./services/dialecticalService";
 import { generateSummaryThesis } from "./services/summaryThesisService";
 import { generateTest, gradeTest } from "./services/testMeService";
 import { synthesizeDocuments } from "./services/synthesizeService";
+import { generateTwoDocumentPodcast } from "./services/twoDocumentPodcastService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1534,20 +1535,51 @@ Please rewrite the text according to the instructions. Return only the rewritten
   // Complete podcast generation endpoint - generates dialogue AND audio in one call
   app.post("/api/generate-podcast", async (req, res) => {
     try {
-      const { selectedText, type = 'single', prompt } = req.body;
+      const { selectedText, type = 'single', prompt, titleA, titleB } = req.body;
 
       if (!selectedText?.trim()) {
         return res.status(400).json({ error: 'Selected text is required' });
       }
 
-      // Map frontend type to podcastService mode
-      const mode: 'single' | 'two' = type.includes('dialogue') ? 'two' : 'single';
+      // Check if this is a two-document podcast (contains DOCUMENT A: and DOCUMENT B: markers)
+      const isTwoDocument = selectedText.includes('DOCUMENT A:') && selectedText.includes('DOCUMENT B:');
       
-      console.log(`🎙️ GENERATING COMPLETE PODCAST - Mode: ${mode}, Custom instructions: ${prompt ? 'Yes' : 'No'}`);
-
-      // Use new podcastService - outline-aware generation
-      const dialogue = await generatePodcast(selectedText, mode, prompt || '');
-      console.log(`✅ PODCAST DIALOGUE GENERATED - Mode: ${mode}, Length: ${dialogue.length} chars`);
+      let dialogue: string;
+      
+      if (isTwoDocument) {
+        // Parse out the two documents
+        const docAMatch = selectedText.match(/DOCUMENT A:[^\n]*\n([\s\S]*?)(?=(?:\n[-─]+\n|\nDOCUMENT B:))/);
+        const docBMatch = selectedText.match(/DOCUMENT B:[^\n]*\n([\s\S]*?)$/);
+        
+        const documentA = docAMatch ? docAMatch[1].trim() : '';
+        const documentB = docBMatch ? docBMatch[1].trim() : '';
+        
+        // Determine mode for two-document podcast
+        let twoDocMode: 'single' | 'dialogue' | 'author-dialogue' = 'dialogue';
+        if (type === 'author-dialogue') {
+          twoDocMode = 'author-dialogue';
+        } else if (type === 'single' || type === 'normal-single' || type === 'custom-single') {
+          twoDocMode = 'single';
+        }
+        
+        console.log(`🎙️ GENERATING TWO-DOCUMENT PODCAST - Mode: ${twoDocMode}, Titles: ${titleA || 'Doc A'} + ${titleB || 'Doc B'}`);
+        
+        // Use new twoDocumentPodcastService - comprehensive multi-segment generation
+        dialogue = await generateTwoDocumentPodcast(
+          documentA,
+          documentB,
+          titleA || 'Document A',
+          titleB || 'Document B',
+          twoDocMode,
+          prompt || ''
+        );
+      } else {
+        // Single document podcast - use existing service
+        const mode: 'single' | 'two' = type.includes('dialogue') ? 'two' : 'single';
+        console.log(`🎙️ GENERATING SINGLE-DOC PODCAST - Mode: ${mode}, Custom instructions: ${prompt ? 'Yes' : 'No'}`);
+        dialogue = await generatePodcast(selectedText, mode, prompt || '');
+      }
+      console.log(`✅ PODCAST DIALOGUE GENERATED - Type: ${type}, Length: ${dialogue.length} chars`);
 
       // Step 2: Generate audio using Azure Speech Services
       console.log(`🎤 GENERATING REAL PODCAST AUDIO - Type: ${type}`);
