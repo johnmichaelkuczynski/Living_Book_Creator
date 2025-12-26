@@ -97,7 +97,7 @@ export default function SummaryThesisModal({ isOpen, onClose, selectedText }: Su
         </div>
 
         {/* Content */}
-        <div className="flex-1 p-6 overflow-hidden">
+        <div className="flex-1 p-6 overflow-y-auto min-h-0">
           {isGenerating && (
             <div className="flex flex-col items-center justify-center py-8 space-y-4">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
@@ -118,13 +118,11 @@ export default function SummaryThesisModal({ isOpen, onClose, selectedText }: Su
           )}
 
           {summaryThesis && !isGenerating && (
-            <ScrollArea className="h-full">
-              <div className="prose prose-gray max-w-none">
-                <div className="whitespace-pre-wrap text-gray-800 leading-relaxed">
-                  {summaryThesis}
-                </div>
+            <div className="prose prose-gray max-w-none">
+              <div className="whitespace-pre-wrap text-gray-800 leading-relaxed">
+                {summaryThesis}
               </div>
-            </ScrollArea>
+            </div>
           )}
         </div>
 
