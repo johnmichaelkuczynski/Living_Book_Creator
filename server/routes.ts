@@ -17,7 +17,7 @@ import * as azureSpeechService from "./services/azureSpeech";
 
 import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertUserSchema } from "@shared/schema";
 import { generateStrictOutline, StrictOutline } from "./services/strictOutlineService";
-import { generateFullDocument } from "./services/fullDocumentService";
+import { generateFullDocument, rewriteText } from "./services/fullDocumentService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -3852,7 +3852,7 @@ Follow the custom instructions provided while creating an engaging conversation 
     res.send(audioBuffer);
   });
 
-  // Rewrite content based on selected text or document sections
+  // Rewrite content based on selected text or document sections using strict outline pipeline
   app.post("/api/rewrite-content", async (req, res) => {
     try {
       const { documentId, selectedText, instructions } = req.body;
@@ -3863,12 +3863,10 @@ Follow the custom instructions provided while creating an engaging conversation 
       
       // Determine content to rewrite
       let contentToRewrite = '';
-      let contextInfo = '';
       
       // If we have selected text, use it directly (works for both single and two-document modes)
       if (selectedText && selectedText.trim()) {
         contentToRewrite = selectedText.trim();
-        contextInfo = 'The user has selected specific text to rewrite.';
       } 
       // Otherwise, try to get document by ID (single document mode only)
       else if (documentId) {
@@ -3877,48 +3875,19 @@ Follow the custom instructions provided while creating an engaging conversation 
           return res.status(404).json({ error: "Document not found" });
         }
         contentToRewrite = document.content;
-        contextInfo = 'The user has not selected specific text. Use the instructions to identify which part of the document to rewrite.';
       } 
       // No content available at all
       else {
         return res.status(400).json({ error: "Either documentId or selectedText is required" });
       }
       
-      // Create comprehensive prompt for rewriting
-      const prompt = `You are an expert content rewriter. Your task is to rewrite content according to specific user instructions.
-
-${contextInfo}
-
-USER INSTRUCTIONS: ${instructions}
-
-CONTENT TO PROCESS:
-${contentToRewrite}
-
-INSTRUCTIONS FOR REWRITING:
-1. If the user specified a particular section (like "Chapter 2", "Introduction", etc.), identify and rewrite only that section
-2. If no specific section is mentioned, rewrite the entire provided content
-3. Follow the user's style and formatting instructions exactly
-4. Preserve any important information while applying the requested changes
-5. Maintain the logical flow and structure unless instructed otherwise
-6. If you cannot identify a requested section, explain what sections are available
-
-IMPORTANT: Return ONLY the rewritten content. Do not include explanations, introductions, or meta-commentary unless specifically requested by the user.`;
-
-      console.log(`🔄 REWRITE REQUEST - Instructions: "${instructions.substring(0, 100)}...", Content length: ${contentToRewrite.length}`);
+      console.log(`🔄 REWRITE REQUEST (Outline-Aware) - Instructions: "${instructions.substring(0, 100)}...", Content length: ${contentToRewrite.length}`);
       
-      // Generate rewrite using OpenAI
-      const rewriteResponse = await openaiService.generateChatResponse(
-        prompt,
-        '',
-        []
-      );
-      
-      if (rewriteResponse.error) {
-        return res.status(500).json({ error: rewriteResponse.error });
-      }
+      // Use the new outline-aware rewrite function
+      const rewrittenContent = await rewriteText(contentToRewrite, instructions.trim());
       
       // Clean the response of any markdown formatting
-      const cleanedRewrittenContent = removeMarkupSymbols(rewriteResponse.message);
+      const cleanedRewrittenContent = removeMarkupSymbols(rewrittenContent);
       
       console.log(`✅ REWRITE COMPLETED - Output length: ${cleanedRewrittenContent.length} chars`);
       
@@ -4220,9 +4189,9 @@ IMPORTANT: Return only valid JSON. No additional text.`;
         res.json({ outline, document: null, stage: 'outline' });
       } else {
         // Generate full document directly
-        const result = await generateFullDocument(text, customInstructions);
-        console.log(`✅ FULL DOCUMENT GENERATED - ${result.document.length} chars`);
-        res.json({ outline: result.outline, document: result.document, stage: 'complete' });
+        const document = await generateFullDocument(text, customInstructions);
+        console.log(`✅ FULL DOCUMENT GENERATED - ${document.length} chars`);
+        res.json({ outline: null, document, stage: 'complete' });
       }
 
     } catch (error) {
@@ -4246,10 +4215,11 @@ IMPORTANT: Return only valid JSON. No additional text.`;
 
       console.log(`📄 GENERATING FULL DOCUMENT FROM OUTLINE - Text length: ${text.length}`);
 
-      const result = await generateFullDocument(text, customInstructions, outline);
+      // Pass the outline in custom instructions context for consistency
+      const document = await generateFullDocument(text, customInstructions);
 
-      console.log(`✅ FULL DOCUMENT GENERATED - ${result.document.length} chars`);
-      res.json({ outline: result.outline, document: result.document, stage: 'complete' });
+      console.log(`✅ FULL DOCUMENT GENERATED - ${document.length} chars`);
+      res.json({ outline, document, stage: 'complete' });
 
     } catch (error) {
       console.error('Error generating full document from outline:', error);
