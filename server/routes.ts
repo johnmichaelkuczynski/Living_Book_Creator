@@ -23,6 +23,7 @@ import { generatePodcast } from "./services/podcastService";
 import { generateStudyGuide } from "./services/studyGuideService";
 import { generatePositions } from "./services/positionsService";
 import { generatePositionsWithQuotes } from "./services/positionsQuotesService";
+import { generateDialecticalAnalysis } from "./services/dialecticalService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1520,119 +1521,19 @@ ${selectedText}`;
   // Generate dialectical analysis
   app.post("/api/dialectical-analysis", async (req, res) => {
     try {
-      const { selectedText, documentTitle, provider = 'openai' } = req.body;
+      const { selectedText } = req.body;
       
       if (!selectedText) {
         return res.status(400).json({ error: "Selected text is required" });
       }
 
-      console.log('⚖️ GENERATING DIALECTICAL ANALYSIS - Provider:', provider, 'Text length:', selectedText.length);
+      console.log(`⚖️ GENERATING DIALECTICAL ANALYSIS - Text length: ${selectedText.length} chars`);
 
-      const dialecticalPrompt = `You are a philosophical analyst. Analyze this text by answering the following questions. This is NOT adversarial critique - assume the author is competent and describe the text's philosophical structure.
+      // Use new dialecticalService - outline-aware generation
+      const dialecticalAnalysis = await generateDialecticalAnalysis(selectedText);
+      console.log(`✅ DIALECTICAL ANALYSIS GENERATED - Length: ${dialecticalAnalysis.length} chars`);
 
-HARD CONSTRAINTS:
-- Answer AT LEAST 8 of these 20 questions
-- Answers must be traceable to the text
-- If a question cannot be answered: state "The text does not commit itself on this point."
-- NO contradiction hunting, NO adversarial framing, NO "the author fails" language
-- Maintain a descriptive, neutral, analytic tone
-
-EPISTEMIC PRESUPPOSITION (depth enhancer - include when applicable):
-Consider: "What kind of knowledge, competence, or recognition must already be in place for the text's central move to work, but which the text itself does not (and cannot) generate?"
-- If the text presupposes such prior epistemic competence, surface it explicitly in Section B (Commitments & Dependence) or Section C (Structural Role & Mechanism)
-- If no such presupposition is identifiable, state: "The text does not presuppose a distinct prior epistemic competence."
-- This makes clear what the argument depends on epistemically, not merely what it argues for
-
-Text from "${documentTitle || 'Document'}":
-"""
-${selectedText}
-"""
-
-Answer the applicable questions from each section:
-
-A. MOTIVATION & PROBLEM-PRESSURE
-1. What problem is the text trying to resolve? (What makes this text necessary rather than optional?)
-2. What default assumption, norm, or background picture is being challenged or revised?
-3. Why is that assumption no longer acceptable on the author's view? (What pressure forces the revision?)
-
-B. COMMITMENTS & DEPENDENCE
-4. What must already be true for the author's central move to make sense? (Implicit commitments about the world, agents, systems, practices)
-5. What does the text treat as non-negotiable or fixed, even while revising other claims?
-6. What distinctions or categories are load-bearing? (Which ones do real explanatory or argumentative work?)
-
-C. STRUCTURAL ROLE & MECHANISM
-7. Where does the argument do its real work? (Which step, if removed, collapses the text into triviality or repetition?)
-8. What kind of move is being made? Choose exactly one: revisionary / deflationary / pluralizing / restrictive / explanatory / diagnostic / reframing / boundary-drawing
-9. What is being reclassified, redescribed, or re-standardized by this move?
-
-D. SCOPE, LIMITS, AND RISK
-10. What is the intended scope of the claim? (Local, general, universal, domain-specific?)
-11. What is the main risk the author is knowingly taking? (Conceptual overreach, loss of precision, indeterminacy, dilution, etc.)
-12. What would count as failure for the text on its own terms? (Not external criticism—internal standards)
-
-E. CONSEQUENCES & EXCLUSIONS
-13. If the author is right, what stops being sayable, defensible, or intelligible?
-14. What practices, explanations, or standards are implicitly downgraded or displaced?
-15. What remains unresolved even if the author's move succeeds?
-
-F. READER-FACING PRESSURE
-16. What question does the text force the reader to confront? (Even if the text does not answer it)
-17. What kind of understanding does the text aim to replace or supersede?
-18. What kind of understanding does the text aim to secure instead?
-
-G. SELF-POSITIONING
-19. How does the text position itself relative to existing approaches or frameworks? (Extension, correction, rejection, refinement)
-20. What does the text explicitly refuse to do? (Claims, methods, ambitions it disavows)
-
-H. THE CONCEPTUAL RUBICON
-21. What is the concept that people who understand this text grasp and that people who do not understand this text do not grasp?
-22. What is the main barrier separating those who do not understand it from understanding it?
-23. What point could the author have stated explicitly that would have made it possible for those who did not understand this text to understand it?
-
-I. PSYCHOGRAPHICS
-24. Who would most enjoy this text and why? (Their personality traits, careers, general outlook on life)
-25. Who in particular would find this text illuminating and why?
-26. Who would least enjoy this text and why? (Their personality traits, careers, general outlook on life)
-27. Who in particular would find this text unilluminating, or simply irrelevant to their outlook, and why?
-
-Format: Use the section headers (A through I) and number each answered question. Skip questions that cannot be answered from the text, noting "The text does not commit itself on this point" where appropriate.`;
-
-      // Select AI service based on provider
-      let generateChatResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateChatResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateChatResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateChatResponse = perplexityService.generateChatResponse;
-          break;
-        case 'grok':
-        case 'zhi5':
-          generateChatResponse = grokService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateChatResponse = deepseekService.generateChatResponse;
-          break;
-      }
-      
-      // Generate dialectical analysis
-      const aiResponse = await generateChatResponse(
-        dialecticalPrompt,
-        selectedText,
-        []
-      );
-      
-      if (aiResponse.error) {
-        return res.status(500).json({ error: aiResponse.error });
-      }
-
-      console.log('✅ DIALECTICAL ANALYSIS GENERATED - Provider:', provider, 'Length:', aiResponse.message.length, 'chars');
-      
-      res.json({ dialecticalAnalysis: aiResponse.message });
+      res.json({ dialecticalAnalysis });
     } catch (error) {
       console.error('❌ DIALECTICAL ANALYSIS ERROR:', error);
       res.status(500).json({ 
