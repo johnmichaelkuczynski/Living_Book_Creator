@@ -98,7 +98,11 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
   }
 }
 
-export async function chat(systemPrompt: string, userPrompt: string): Promise<string> {
+export async function chat(
+  systemPrompt: string, 
+  userPrompt: string, 
+  options?: { temperature?: number; max_tokens?: number }
+): Promise<string> {
   try {
     const response = await openai.chat.completions.create({
       model: "gpt-4o",
@@ -106,8 +110,8 @@ export async function chat(systemPrompt: string, userPrompt: string): Promise<st
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
       ],
-      max_tokens: 4000,
-      temperature: 0.7,
+      max_tokens: options?.max_tokens ?? 4000,
+      temperature: options?.temperature ?? 0.7,
     });
 
     const content = response.choices[0]?.message?.content;

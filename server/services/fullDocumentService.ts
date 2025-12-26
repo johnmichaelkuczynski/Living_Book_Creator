@@ -5,10 +5,7 @@ const defaultInstructions = `Precisely restructure and summarize the provided te
 
 const defaultRewriteInstructions = "Rewrite the provided text in a new style or format, preserving all key ideas and meaning.";
 
-// Outline-aware rewrite function for selected text or full document
-export async function rewriteText(text: string, customInstructions?: string): Promise<string> {
-  const instructions = customInstructions || defaultRewriteInstructions;
-
+async function normalRewrite(text: string, userInstructions: string): Promise<string> {
   const outline = await generateStrictOutline(text);
 
   const sectionPromises = outline.sections.map(async (section) => {
@@ -19,7 +16,7 @@ Full text: ${text}
 
 Strict outline: ${JSON.stringify(outline)}
 
-User instructions: ${instructions}
+User instructions: ${userInstructions}
 
 Rewrite ONLY this section: 
 Title: ${section.title}
@@ -33,8 +30,41 @@ Output pure prose, no titles or markers.
   });
 
   const rewrittenSections = await Promise.all(sectionPromises);
-
   return rewrittenSections.join("\n\n");
+}
+
+export async function rewriteText(text: string, userInstructions: string): Promise<string> {
+  if (!userInstructions.toLowerCase().includes("dialogue") && !userInstructions.toLowerCase().includes("dialog")) {
+    return await normalRewrite(text, userInstructions);
+  }
+
+  const outline = await generateStrictOutline(text);
+
+  const characters = "Alice (a sharp Kant scholar) and Bob (a sharp Hume scholar)";
+
+  const system = `You are an expert philosophical playwright. Turn the entire document into a real, natural, back-and-forth dialogue between exactly two characters: ${characters}. 
+They debate the ideas in the text. 
+Use natural spoken language. 
+Alice defends Kantian or anti-Humean positions, Bob defends Humean or anti-Kantian positions. 
+They interrupt, challenge, concede, build on each other. 
+NO narration, NO summaries, NO "Alice explained", NO bullet points. 
+Only spoken lines with speaker names. 
+Example:
+Alice: But surely...
+Bob: Hold on — Hume would say...`;
+
+  const globalPrompt = `
+Full original text: ${text}
+Strict outline (use for structure and coverage): ${JSON.stringify(outline)}
+
+Task: Turn the ENTIRE document into a single continuous, natural, dramatic dialogue between ${characters} only.
+Cover every major idea and section from the outline.
+Do not break into sections — output one flowing conversation.
+Start directly with dialogue, no introduction.`;
+
+  const raw = await chat(system, globalPrompt, { temperature: 0.8, max_tokens: 8000 });
+
+  return raw.trim();
 }
 
 export async function generateFullDocument(text: string, customInstructions?: string): Promise<string> {
