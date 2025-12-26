@@ -62,18 +62,26 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
     if (!content) return;
 
     try {
-      // Check if this is a two-document analysis (has section dividers)
+      // Check if this is a two-document analysis (has two-doc section dividers)
       const isTwoDocumentAnalysis = content.includes('════════════════') || 
                                     content.includes('MIND MAP 1:') ||
                                     content.includes('DOCUMENT A MIND MAP');
+
+      // Check if this is a multi-section single-document analysis
+      const isMultiSectionSingleDoc = content.includes('--- SECTION') && !isTwoDocumentAnalysis;
 
       if (isTwoDocumentAnalysis) {
         // Parse three sections for two-document mode
         const parsedSections = parseTwoDocumentContent(content);
         setSections(parsedSections);
         setActiveTab('0');
+      } else if (isMultiSectionSingleDoc) {
+        // Parse multi-section single document
+        const parsedSections = parseMultiSectionContent(content);
+        setSections(parsedSections);
+        setActiveTab('0');
       } else {
-        // Single document mode - parse as before
+        // Single document, single section mode
         const singleSection = parseSingleContent(content);
         setSections([singleSection]);
         setActiveTab('0');
@@ -87,6 +95,42 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
       }]);
     }
   }, [content]);
+
+  // Parse multi-section single-document content
+  const parseMultiSectionContent = (text: string): ParsedSection[] => {
+    const sectionPattern = /--- SECTION \d+:\s*([^-]+)\s*---/gi;
+    
+    // Find all section markers and their positions
+    const markers: { title: string; index: number; length: number }[] = [];
+    let match;
+    while ((match = sectionPattern.exec(text)) !== null) {
+      markers.push({
+        title: match[1].trim(),
+        index: match.index,
+        length: match[0].length
+      });
+    }
+    
+    if (markers.length === 0) {
+      return [parseSingleContent(text)];
+    }
+
+    const parsedSections: ParsedSection[] = [];
+    
+    for (let i = 0; i < markers.length; i++) {
+      const marker = markers[i];
+      const startIndex = marker.index + marker.length;
+      const endIndex = markers[i + 1]?.index || text.length;
+      const sectionContent = text.slice(startIndex, endIndex).trim();
+      
+      parsedSections.push({
+        title: marker.title,
+        ...extractStructureAndMermaid(sectionContent)
+      });
+    }
+    
+    return parsedSections;
+  };
 
   // Parse two-document content into three sections
   const parseTwoDocumentContent = (text: string): ParsedSection[] => {
@@ -152,12 +196,15 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
 
   // Extract text structure and mermaid code from a section
   const extractStructureAndMermaid = (text: string): { textStructure: string; mermaidCode: string } => {
-    const textMatch = text.match(/LOGICAL STRUCTURE:([\s\S]*?)(?:MERMAID DIAGRAM:|$)/i);
-    const mermaidMatch = text.match(/MERMAID DIAGRAM:([\s\S]*?)(?:═{10,}|$)/i) || 
-                         text.match(/(?:graph\s+(?:TD|LR|TB|BT)[\s\S]*?)(?:═{10,}|$)/i);
+    // Remove section markers if present
+    let cleanText = text.replace(/--- SECTION \d+:.*?---/gi, '').trim();
+    
+    const textMatch = cleanText.match(/LOGICAL STRUCTURE[:\s]*([\s\S]*?)(?:MERMAID DIAGRAM|graph\s+(?:TD|LR|TB|BT)|$)/i);
+    const mermaidMatch = cleanText.match(/MERMAID DIAGRAM[:\s]*([\s\S]*?)$/i) || 
+                         cleanText.match(/(graph\s+(?:TD|LR|TB|BT)[\s\S]*?)$/i);
 
     let mermaidCode = '';
-    let textStructure = text;
+    let textStructure = cleanText;
 
     if (textMatch) {
       textStructure = textMatch[1].trim();
@@ -171,6 +218,7 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
         .replace(/\*\*/g, '')
         .replace(/\*/g, '')
         .replace(/#{1,6}\s?/g, '')
+        .replace(/--- SECTION.*?---/gi, '')
         .trim();
     }
 
