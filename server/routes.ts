@@ -20,6 +20,7 @@ import { generateStrictOutline, StrictOutline } from "./services/strictOutlineSe
 import { generateFullDocument } from "./services/fullDocumentService";
 import { rewriteText } from "./services/rewriteService";
 import { generatePodcast } from "./services/podcastService";
+import { generateStudyGuide } from "./services/studyGuideService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1770,65 +1771,19 @@ Format: Use the section headers (A through I) and number each answered question.
   // Generate study guide for selected text
   app.post("/api/study-guide", async (req, res) => {
     try {
-      const { selectedText, documentTitle, provider = 'openai' } = req.body;
+      const { selectedText } = req.body;
       
       if (!selectedText) {
         return res.status(400).json({ error: "Selected text is required" });
       }
 
-      const studyGuidePrompt = `Generate a study guide based on the selected passage. The study guide should include:
+      console.log(`📚 GENERATING STUDY GUIDE - Text length: ${selectedText.length} chars`);
 
-A short summary of the main ideas.
+      // Use new studyGuideService - outline-aware generation
+      const studyGuide = await generateStudyGuide(selectedText);
+      console.log(`✅ STUDY GUIDE GENERATED - Length: ${studyGuide.length} chars`);
 
-Key terms and definitions.
-
-Important questions a student should be able to answer after reading.
-
-Any relevant examples or analogies that help explain the content.
-
-Keep it clear, concise, and pedagogically useful.
-
-Selected passage from "${documentTitle}":
-"""
-${selectedText}
-"""`;
-
-      // Select AI service based on provider
-      let generateChatResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateChatResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateChatResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateChatResponse = perplexityService.generateChatResponse;
-          break;
-        case 'grok':
-        case 'zhi5':
-          generateChatResponse = grokService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateChatResponse = deepseekService.generateChatResponse;
-          break;
-      }
-      
-      // Generate study guide
-      const aiResponse = await generateChatResponse(
-        studyGuidePrompt,
-        selectedText,
-        []
-      );
-      
-      if (aiResponse.error) {
-        return res.status(500).json({ error: aiResponse.error });
-      }
-
-      res.json({
-        studyGuide: aiResponse.message
-      });
+      res.json({ studyGuide });
       
     } catch (error) {
       console.error("Study guide generation error:", error);
