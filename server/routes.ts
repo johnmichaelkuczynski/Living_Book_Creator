@@ -17,7 +17,8 @@ import * as azureSpeechService from "./services/azureSpeech";
 
 import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertUserSchema } from "@shared/schema";
 import { generateStrictOutline, StrictOutline } from "./services/strictOutlineService";
-import { generateFullDocument, rewriteText } from "./services/fullDocumentService";
+import { generateFullDocument } from "./services/fullDocumentService";
+import { rewriteText } from "./services/rewriteService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
