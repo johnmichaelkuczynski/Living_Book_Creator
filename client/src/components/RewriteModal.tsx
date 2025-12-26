@@ -30,15 +30,6 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
   };
 
   const handleGenerateRewrite = async () => {
-    if (!instructions.trim()) {
-      toast({
-        title: "Instructions Required",
-        description: "Please provide instructions for how you want the content rewritten.",
-        variant: "destructive",
-      });
-      return;
-    }
-
     if (!document) {
       toast({
         title: "No Document",
@@ -60,7 +51,7 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
         body: JSON.stringify({
           documentId: document.id,
           selectedText: selectedText || '',
-          instructions: instructions.trim(),
+          instructions: instructions.trim(), // Empty string triggers default summary behavior
         }),
       });
 
@@ -72,15 +63,18 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
       const data = await response.json();
       setRewrittenContent(data.rewrittenContent);
 
+      const hasCustomInstructions = instructions.trim().length > 0;
       toast({
-        title: "Content Rewritten",
-        description: "Your content has been successfully rewritten according to your instructions.",
+        title: hasCustomInstructions ? "Content Rewritten" : "Summary Generated",
+        description: hasCustomInstructions 
+          ? "Your content has been rewritten according to your instructions."
+          : "A thorough summary covering all sections has been generated.",
       });
     } catch (error) {
       console.error('Rewrite error:', error);
       toast({
         title: "Rewrite Failed",
-        description: error instanceof Error ? error.message : "Failed to rewrite content. Please try again.",
+        description: error instanceof Error ? error.message : "Failed to process content. Please try again.",
         variant: "destructive",
       });
     } finally {
