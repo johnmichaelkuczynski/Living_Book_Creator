@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2 } from 'lucide-react';
+import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -1306,6 +1306,19 @@ Speaker 1: [dialogue]
                   </CardHeader>
                   <CardContent>
                     <div className="grid grid-cols-3 gap-2">
+                      <Button 
+                        onClick={() => {
+                          setSelectedText(currentDocument.content);
+                          setShowRewriteModal(true);
+                        }}
+                        variant="outline"
+                        size="sm"
+                        className="flex items-center gap-2 border-green-300 text-green-700 hover:bg-green-50"
+                        data-testid="button-rewrite-whole-doc"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                        Rewrite
+                      </Button>
                       <Button 
                         onClick={() => {
                           setSelectedText(currentDocument.content);
