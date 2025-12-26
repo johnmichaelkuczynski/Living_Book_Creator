@@ -8,6 +8,14 @@ Living Book Creator is a web application for streamlined document processing and
 
 Preferred communication style: Simple, everyday language.
 
+## Recent Changes
+
+**December 26, 2025**:
+- Overhauled single-document Test Me: proportional question counts (10-30 based on text length), 5 categories, scrollable interface
+- Overhauled two-document Test Me: ~32 questions across 6 categories with retry/fallback logic
+- Fixed single-document Podcast: multi-section generation (3-5 sections), proportional length (20-90 exchanges based on text), fixed download button bug
+- All test interfaces now show all questions at once with scrollable view
+
 ## System Architecture
 
 ### Frontend

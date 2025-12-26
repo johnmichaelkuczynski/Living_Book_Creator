@@ -321,12 +321,13 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
                   
                   <Button
                     onClick={() => {
-                      const link = document.createElement('a');
+                      if (typeof window === 'undefined') return;
+                      const link = window.document.createElement('a');
                       link.href = audioUrl;
                       link.download = `podcast-${Date.now()}.mp3`;
-                      document.body.appendChild(link);
+                      window.document.body.appendChild(link);
                       link.click();
-                      document.body.removeChild(link);
+                      window.document.body.removeChild(link);
                     }}
                     variant="outline"
                     size="default"
