@@ -26,6 +26,7 @@ import { generatePositionsWithQuotes } from "./services/positionsQuotesService";
 import { generateDialecticalAnalysis } from "./services/dialecticalService";
 import { generateSummaryThesis } from "./services/summaryThesisService";
 import { generateTest, gradeTest } from "./services/testMeService";
+import { synthesizeDocuments } from "./services/synthesizeService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -2405,71 +2406,22 @@ Instructions: ${instructions}
   // Synthesize two documents into a unified analysis
   app.post("/api/synthesize-documents", async (req, res) => {
     try {
-      const { documentA, documentB, titleA = "Document A", titleB = "Document B", customInstructions, provider = 'deepseek' } = req.body;
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B", customInstructions } = req.body;
       
       if (!documentA || !documentB) {
         return res.status(400).json({ error: "Both documents are required" });
       }
 
-      // Create synthesis prompt for CREATIVE synthesis (not analytical comparison)
-      let prompt = `You are a creative writer tasked with synthesizing two documents into a NEW, ORIGINAL work that combines their themes, concepts, styles, or ideas.
+      console.log(`🔗 SYNTHESIZING DOCUMENTS - A: ${titleA}, B: ${titleB}, Custom instructions: ${customInstructions ? 'Yes' : 'No'}`);
 
-DOCUMENT A: ${titleA}
-${documentA}
-
-DOCUMENT B: ${titleB}  
-${documentB}
-
-DO NOT write an analytical comparison or book report. DO NOT simply summarize or analyze these documents.
-
-INSTEAD, create an ORIGINAL creative work that:
-1. Blends the themes, ideas, characters, or concepts from both documents
-2. Creates something NEW that wouldn't exist from reading either document alone
-3. Integrates elements from both sources into a unified creative piece
-4. Can be an essay, narrative, dialogue, philosophical treatise, or any form that naturally emerges from combining these works
-5. Should feel like a genuine synthesis where both documents have been merged into something original
-
-Think of this like creating a mashup or fusion: if the documents are "A Christmas Carol" and "The Republic", you might create a Platonic dialogue about the moral education of Scrooge, or a philosophical treatise on justice using Dickensian characters and themes.
-
-`;
-
-      if (customInstructions) {
-        prompt += `\nSpecial Creative Instructions: ${customInstructions}\n\n`;
-      }
-
-      prompt += `Write a substantial, creative synthesis that is a NEW WORK combining both documents. Be original and creative. This should NOT be an analysis - it should be a fresh creation inspired by both sources.`;
-
-      // Select AI service based on provider
-      let generateResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateResponse = perplexityService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateResponse = deepseekService.generateChatResponse;
-          break;
-      }
-
-      let synthesis: string;
-      if (provider.toLowerCase() === 'deepseek') {
-        const response = await generateResponse(prompt, '', []);
-        synthesis = typeof response === 'string' ? response : response.message;
-      } else {
-        const response = await generateResponse(prompt, '', []);
-        synthesis = typeof response === 'string' ? response : response.message;
-      }
-      const cleanedSynthesis = removeMarkupSymbols(synthesis || 'No synthesis generated');
+      // Use new synthesizeService - outline-aware generation
+      const synthesis = await synthesizeDocuments(documentA, documentB, titleA, titleB, customInstructions || '');
+      const cleanedSynthesis = removeMarkupSymbols(synthesis);
+      
+      console.log(`✅ SYNTHESIS COMPLETED - Length: ${cleanedSynthesis.length} chars`);
 
       res.json({
         synthesis: cleanedSynthesis,
-        provider: provider,
         timestamp: new Date().toISOString()
       });
 
