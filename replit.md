@@ -14,6 +14,7 @@ Preferred communication style: Simple, everyday language.
 - Overhauled single-document Test Me: proportional question counts (10-30 based on text length), 5 categories, scrollable interface
 - Overhauled two-document Test Me: ~32 questions across 6 categories with retry/fallback logic
 - Fixed single-document Podcast: multi-section generation (3-5 sections), proportional length (20-90 exchanges based on text), fixed download button bug
+- Fixed single-document Cognitive Map: multi-section generation (1-5 sections), proportional complexity (8-16 nodes per section), comprehensive outline-based analysis
 - All test interfaces now show all questions at once with scrollable view
 
 ## System Architecture

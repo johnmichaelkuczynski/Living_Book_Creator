@@ -275,16 +275,17 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
   };
 
   const downloadAsText = () => {
+    if (typeof window === 'undefined') return;
     const textContent = `COGNITIVE MAP ANALYSIS\n\nSelected Text:\n${selectedText}\n\n${content}`;
     
     const blob = new Blob([textContent], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = window.document.createElement('a');
     a.href = url;
     a.download = `cognitive-map-${Date.now()}.txt`;
-    document.body.appendChild(a);
+    window.document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
+    window.document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
@@ -330,14 +331,14 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
         URL.revokeObjectURL(url);
 
         canvas.toBlob((blob) => {
-          if (!blob) return;
+          if (!blob || typeof window === 'undefined') return;
           const downloadUrl = URL.createObjectURL(blob);
-          const a = document.createElement('a');
+          const a = window.document.createElement('a');
           a.href = downloadUrl;
           a.download = `cognitive-map-${sections[tabIndex]?.title || 'diagram'}-${Date.now()}.png`;
-          document.body.appendChild(a);
+          window.document.body.appendChild(a);
           a.click();
-          document.body.removeChild(a);
+          window.document.body.removeChild(a);
           URL.revokeObjectURL(downloadUrl);
         }, 'image/png');
       };
@@ -349,6 +350,7 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
   };
 
   const downloadDiagram = () => {
+    if (typeof window === 'undefined') return;
     try {
       const tabIndex = parseInt(activeTab);
       const ref = mermaidRefs.current[tabIndex];
@@ -357,12 +359,12 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
         const svgData = new XMLSerializer().serializeToString(svgElement);
         const blob = new Blob([svgData], { type: 'image/svg+xml' });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
+        const a = window.document.createElement('a');
         a.href = url;
         a.download = `cognitive-map-${sections[tabIndex]?.title || 'diagram'}-${Date.now()}.svg`;
-        document.body.appendChild(a);
+        window.document.body.appendChild(a);
         a.click();
-        document.body.removeChild(a);
+        window.document.body.removeChild(a);
         URL.revokeObjectURL(url);
       }
     } catch (error) {

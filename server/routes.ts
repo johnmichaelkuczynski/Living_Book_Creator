@@ -34,6 +34,7 @@ import { compareMentalities } from "./services/twoDocMentalitiesService";
 import { generateTwoDocQuestionSet } from "./services/twoDocQuestionSetService";
 import { createTwoDocDialogue } from "./services/twoDocDialogueService";
 import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
+import { generateCognitiveMap } from "./services/cognitiveMapService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -2763,82 +2764,15 @@ Instructions: ${instructions}
         return res.status(400).json({ error: 'Selected text is required' });
       }
 
-      console.log(`🧠 GENERATING COGNITIVE MAP - Provider: ${provider}, Text length: ${selectedText.length}`);
+      console.log(`🧠 GENERATING COGNITIVE MAP - Text length: ${selectedText.length}`);
 
-      const prompt = `Analyze the selected text and create a structured cognitive map. Identify the main thesis, key claims, logical dependencies, and conceptual relationships.
+      const cognitiveMap = await generateCognitiveMap(selectedText);
 
-Selected passage:
-"""
-${selectedText}
-"""
-
-Provide your analysis in EXACTLY this format:
-
-LOGICAL STRUCTURE:
-Main Thesis: [state the central argument in one clear sentence]
-├── Key Claim 1: [first supporting argument]
-│   ├── Sub-claim 1a: [specific detail or evidence]
-│   └── Sub-claim 1b: [specific detail or evidence]
-├── Key Claim 2: [second supporting argument]
-│   ├── Evidence: [supporting detail]
-│   └── Example: [specific instance]
-├── Definitions: [key terms that need defining]
-└── Assumptions: [underlying premises]
-
-MERMAID DIAGRAM:
-graph TD
-    THESIS["Main Thesis:<br/>Brief statement"]
-    CLAIM1["Key Claim 1:<br/>Brief description"]
-    CLAIM2["Key Claim 2:<br/>Brief description"]
-    SUB1A["Sub-claim 1a:<br/>Detail"]
-    SUB1B["Sub-claim 1b:<br/>Detail"]
-    EVIDENCE["Evidence:<br/>Supporting detail"]
-    DEFS["Definitions:<br/>Key terms"]
-    ASSUME["Assumptions:<br/>Premises"]
-    
-    THESIS --> CLAIM1
-    THESIS --> CLAIM2
-    CLAIM1 --> SUB1A
-    CLAIM1 --> SUB1B
-    CLAIM2 --> EVIDENCE
-    DEFS --> THESIS
-    ASSUME --> THESIS
-
-CRITICAL: Use only simple node labels with <br/> for line breaks. No markdown, no lists, no special characters in the Mermaid code.`;
-
-      // Select AI service based on provider
-      let generateChatResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateChatResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateChatResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateChatResponse = perplexityService.generateChatResponse;
-          break;
-        case 'grok':
-        case 'zhi5':
-          generateChatResponse = grokService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateChatResponse = deepseekService.generateChatResponse;
-          break;
-      }
-
-      const response = await generateChatResponse(prompt, selectedText, []);
-
-      if (response.error) {
-        return res.status(500).json({ error: response.error });
-      }
-
-      console.log(`✅ COGNITIVE MAP GENERATED - Provider: ${provider}, Length: ${response.message.length} chars`);
+      console.log(`✅ COGNITIVE MAP GENERATED - Length: ${cognitiveMap.length} chars`);
 
       res.json({
-        cognitiveMap: response.message,
-        provider: provider
+        cognitiveMap: cognitiveMap,
+        provider: 'grok'
       });
 
     } catch (error) {
