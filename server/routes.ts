@@ -26,6 +26,7 @@ import { generatePositionsWithQuotes } from "./services/positionsQuotesService";
 import { generateDialecticalAnalysis } from "./services/dialecticalService";
 import { generateSummaryThesis } from "./services/summaryThesisService";
 import { generateTest, gradeTest } from "./services/testMeService";
+import { generateTwoDocTest, gradeTwoDocTest } from "./services/twoDocTestService";
 import { synthesizeDocuments } from "./services/synthesizeService";
 import { generateTwoDocumentPodcast } from "./services/twoDocumentPodcastService";
 import { compareDocuments } from "./services/twoDocCompareService";
@@ -3476,6 +3477,53 @@ Follow the custom instructions provided while creating an engaging conversation 
     } catch (error) {
       console.error('Error grading test:', error);
       res.status(500).json({ error: 'Failed to grade test' });
+    }
+  });
+
+  // Two-Document Test Generation - Comprehensive multi-stage test
+  app.post("/api/two-doc-test", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA, titleB, difficulty = 5 } = req.body;
+
+      if (!documentA?.trim() || !documentB?.trim()) {
+        return res.status(400).json({ error: 'Both documents are required' });
+      }
+
+      console.log(`📝 GENERATING TWO-DOCUMENT TEST`);
+      console.log(`   Document A: "${titleA}" (${documentA.length} chars)`);
+      console.log(`   Document B: "${titleB}" (${documentB.length} chars)`);
+      console.log(`   Difficulty: ${difficulty}/10`);
+
+      const testData = await generateTwoDocTest(documentA, documentB, titleA, titleB, difficulty);
+      console.log(`✅ TWO-DOC TEST GENERATED - ${testData.questions.length} questions`);
+
+      res.json(testData);
+
+    } catch (error) {
+      console.error('Error generating two-document test:', error);
+      res.status(500).json({ error: 'Failed to generate two-document test' });
+    }
+  });
+
+  // Two-Document Test Grading
+  app.post("/api/two-doc-test/grade", async (req, res) => {
+    try {
+      const { questions, userAnswers } = req.body;
+
+      if (!questions || !userAnswers) {
+        return res.status(400).json({ error: 'Questions and user answers are required' });
+      }
+
+      console.log(`🔍 GRADING TWO-DOCUMENT TEST - ${questions.length} questions`);
+
+      const gradingData = await gradeTwoDocTest(questions, userAnswers);
+      console.log(`✅ TWO-DOC TEST GRADED - Score: ${gradingData.score}/${gradingData.totalQuestions}`);
+
+      res.json(gradingData);
+
+    } catch (error) {
+      console.error('Error grading two-document test:', error);
+      res.status(500).json({ error: 'Failed to grade two-document test' });
     }
   });
 

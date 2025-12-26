@@ -18,6 +18,7 @@ import TestMeModal from "@/components/TestMeModal";
 import PodcastModal from "@/components/PodcastModal";
 import { TwoDocumentPodcastModal } from "@/components/TwoDocumentPodcastModal";
 import { TwoDocumentQuestionSetModal } from "@/components/TwoDocumentQuestionSetModal";
+import TwoDocumentTestMeModal from "@/components/TwoDocumentTestMeModal";
 import RewriteModal from "@/components/RewriteModal";
 import CognitiveMapModal from "@/components/CognitiveMapModal";
 import SummaryThesisModal from "@/components/SummaryThesisModal";
@@ -73,6 +74,7 @@ export default function ComparePage() {
   const [showSynthesizeModal, setShowSynthesizeModal] = useState(false);
   const [showTwoDocumentPodcastModal, setShowTwoDocumentPodcastModal] = useState(false);
   const [showTwoDocumentQuestionSetModal, setShowTwoDocumentQuestionSetModal] = useState(false);
+  const [showTwoDocTestModal, setShowTwoDocTestModal] = useState(false);
   const [cognitiveMapContent, setCognitiveMapContent] = useState('');
   const [isGeneratingDualMap, setIsGeneratingDualMap] = useState(false);
   const [dualMapProgress, setDualMapProgress] = useState(0);
@@ -574,32 +576,7 @@ export default function ComparePage() {
 
   const handleDualTestMe = () => {
     if (!documentA || !documentB) return;
-    
-    // Use auto-complete logic for short documents
-    const isDocumentAShort = !documentA?.isChunked || documentA?.chunkCount <= 1;
-    const isDocumentBShort = !documentB?.isChunked || documentB?.chunkCount <= 1;
-    
-    let textA = selectedTextA;
-    let textB = selectedTextB;
-    
-    // Auto-complete for short documents with no selection
-    if (!selectedTextA && isDocumentAShort && documentA?.content) {
-      textA = cleanHtmlText(documentA.content);
-    }
-    
-    if (!selectedTextB && isDocumentBShort && documentB?.content) {
-      textB = cleanHtmlText(documentB.content);
-    }
-    
-    // If still no content, use full documents as fallback
-    if (!textA) textA = cleanHtmlText(documentA.content);
-    if (!textB) textB = cleanHtmlText(documentB.content);
-    
-    const combinedContent = `From ${documentA?.title || 'Document A'}:\n${textA}\n\nFrom ${documentB?.title || 'Document B'}:\n${textB}`;
-    
-    setSelectedText(combinedContent);
-    setSelectionDocument("Both Documents (Auto-Complete)");
-    setShowTestModal(true);
+    setShowTwoDocTestModal(true);
   };
 
   // Utility function to clean HTML and extract text
@@ -1465,6 +1442,15 @@ export default function ComparePage() {
           selectedTextA={selectedTextA}
           selectedTextB={selectedTextB}
           provider={provider}
+        />
+
+        <TwoDocumentTestMeModal
+          isOpen={showTwoDocTestModal}
+          onClose={() => setShowTwoDocTestModal(false)}
+          documentA={documentA}
+          documentB={documentB}
+          selectedTextA={selectedTextA}
+          selectedTextB={selectedTextB}
         />
 
         <RewriteModal

@@ -10,6 +10,21 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+**December 26, 2025**:
+- ✅ **Comprehensive Two-Document Test Me**: Complete overhaul of Test Me for two-document mode
+- ✅ Created twoDocTestService.ts with multi-stage pipeline: outlines → 6 question categories → ~32 questions total
+- ✅ Categories: Document A Comprehension, Document B Comprehension, Comparative Analysis, Critical Evaluation, Synthesis & Integration, Application & Implications
+- ✅ Created TwoDocumentTestMeModal with difficulty slider (1-10), category breakdown, and detailed results
+- ✅ Added /api/two-doc-test and /api/two-doc-test/grade endpoints
+- ✅ Includes retry logic and fallback questions for robust generation
+- ✅ Results display with category scores, copy to clipboard, and download as TXT
+- ✅ **Comprehensive Two-Document Services**: All two-doc functions now use multi-stage outline-aware pipelines:
+  - Compare & Contrast: 10+ analytical sections
+  - Mentalities: 8+ psychological/philosophical dimensions  
+  - Question Set: 30-40+ questions across categories
+  - Dialogue: 8+ scenes with 15-20 exchanges each
+  - Mind Map: Hierarchical cross-document knowledge mapping
+
 **December 14, 2025**:
 - ✅ **Added Chat Font Size Control**: Users can now adjust AI chat output font size (XS, SM, MD, LG) in compare page
 - ✅ **Added Two-Document Question Set Feature**: New Question Set button in compare page for comparative analysis
