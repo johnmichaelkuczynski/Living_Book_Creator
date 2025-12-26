@@ -24,6 +24,7 @@ import { generateStudyGuide } from "./services/studyGuideService";
 import { generatePositions } from "./services/positionsService";
 import { generatePositionsWithQuotes } from "./services/positionsQuotesService";
 import { generateDialecticalAnalysis } from "./services/dialecticalService";
+import { generateSummaryThesis } from "./services/summaryThesisService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1411,59 +1412,19 @@ Please rewrite the text according to the instructions. Return only the rewritten
   // Generate summary + thesis for selected text
   app.post("/api/summary-thesis", async (req, res) => {
     try {
-      const { selectedText, provider = 'openai' } = req.body;
+      const { selectedText } = req.body;
       
       if (!selectedText) {
         return res.status(400).json({ error: "Selected text is required" });
       }
 
-      console.log('📋 GENERATING SUMMARY+THESIS - Provider:', provider, 'Text length:', selectedText.length);
+      console.log(`📋 GENERATING SUMMARY+THESIS - Text length: ${selectedText.length} chars`);
 
-      const summaryThesisPrompt = `Analyze the following text and provide:
+      // Use new summaryThesisService - outline-aware generation
+      const summaryThesis = await generateSummaryThesis(selectedText);
+      console.log(`✅ SUMMARY+THESIS GENERATED - Length: ${summaryThesis.length} chars`);
 
-1. ONE sentence that captures the main thesis or central argument
-2. ONE paragraph explanation that elaborates on this thesis
-
-Format your response exactly as follows:
-THESIS: [One clear sentence stating the main thesis]
-
-EXPLANATION: [One paragraph explaining and supporting the thesis]
-
-Here is the text to analyze:
-
-${selectedText}`;
-
-      let response;
-      switch (provider) {
-        case 'openai':
-          const openaiResponse = await openaiService.generateChatResponse(summaryThesisPrompt, selectedText, []);
-          response = openaiResponse.error ? openaiResponse.error : openaiResponse.message;
-          break;
-        case 'deepseek':
-          const deepseekResponse = await deepseekService.generateChatResponse(summaryThesisPrompt, selectedText, []);
-          response = deepseekResponse.error ? deepseekResponse.error : deepseekResponse.message;
-          break;
-        case 'anthropic':
-          const anthropicResponse = await anthropicService.generateChatResponse(summaryThesisPrompt, selectedText, []);
-          response = anthropicResponse.error ? anthropicResponse.error : anthropicResponse.message;
-          break;
-        case 'perplexity':
-          const perplexityResponse = await perplexityService.generateChatResponse(summaryThesisPrompt, selectedText, []);
-          response = perplexityResponse.error ? perplexityResponse.error : perplexityResponse.message;
-          break;
-        case 'grok':
-        case 'zhi5':
-          const grokResponse = await grokService.generateChatResponse(summaryThesisPrompt, selectedText, []);
-          response = grokResponse.error ? grokResponse.error : grokResponse.message;
-          break;
-        default:
-          const defaultResponse = await openaiService.generateChatResponse(summaryThesisPrompt, selectedText, []);
-          response = defaultResponse.error ? defaultResponse.error : defaultResponse.message;
-      }
-      
-      console.log('✅ SUMMARY+THESIS GENERATED - Provider:', provider, 'Length:', response.length, 'chars');
-      
-      res.json({ summaryThesis: response });
+      res.json({ summaryThesis });
     } catch (error) {
       console.error('❌ SUMMARY+THESIS ERROR:', error);
       res.status(500).json({ error: "Failed to generate summary and thesis" });
