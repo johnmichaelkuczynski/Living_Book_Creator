@@ -21,6 +21,7 @@ import { generateFullDocument } from "./services/fullDocumentService";
 import { rewriteText } from "./services/rewriteService";
 import { generatePodcast } from "./services/podcastService";
 import { generateStudyGuide } from "./services/studyGuideService";
+import { generatePositions } from "./services/positionsService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1467,81 +1468,22 @@ ${selectedText}`;
     }
   });
 
-  // Generate position statement (core claims without quotes)
+  // Generate position statement (core claims with quotes)
   app.post("/api/position-statement", async (req, res) => {
     try {
-      const { selectedText, documentTitle, provider = 'openai' } = req.body;
+      const { selectedText } = req.body;
       
       if (!selectedText) {
         return res.status(400).json({ error: "Selected text is required" });
       }
 
-      console.log('📋 GENERATING POSITION STATEMENT - Provider:', provider, 'Text length:', selectedText.length);
+      console.log(`📋 GENERATING POSITIONS - Text length: ${selectedText.length} chars`);
 
-      const positionPrompt = `Analyze the following text and identify ALL core philosophical claims or positions being made.
+      // Use new positionsService - outline-aware generation
+      const positionStatement = await generatePositions(selectedText);
+      console.log(`✅ POSITIONS GENERATED - Length: ${positionStatement.length} chars`);
 
-IDENTIFICATION CRITERIA (apply these strictly):
-- Include every explicit assertion, definition, or argued claim
-- Include implicit premises that support the main arguments
-- Include conclusions and their supporting reasons
-- Include any normative claims (what should/ought to be)
-- Include any descriptive claims about reality or human nature
-
-RULES:
-1. Each position should be stated clearly and succinctly in your own words
-2. Do NOT include any quotations or citations - just the positions themselves
-3. Each statement should capture a distinct philosophical claim or argument
-4. Present positions in logical order as they build upon each other
-5. Be EXHAUSTIVE - identify every substantive claim, even minor supporting ones
-6. Aim for completeness over brevity
-
-Text from "${documentTitle || 'Document'}":
-"""
-${selectedText}
-"""
-
-Output format (numbered list only, no quotes):
-1. [First position statement]
-2. [Second position statement]
-3. [Third position statement]
-...and so on for ALL positions identified`;
-
-      // Select AI service based on provider
-      let generateChatResponse;
-      switch (provider.toLowerCase()) {
-        case 'openai':
-          generateChatResponse = openaiService.generateChatResponse;
-          break;
-        case 'anthropic':
-          generateChatResponse = anthropicService.generateChatResponse;
-          break;
-        case 'perplexity':
-          generateChatResponse = perplexityService.generateChatResponse;
-          break;
-        case 'grok':
-        case 'zhi5':
-          generateChatResponse = grokService.generateChatResponse;
-          break;
-        case 'deepseek':
-        default:
-          generateChatResponse = deepseekService.generateChatResponse;
-          break;
-      }
-      
-      // Generate position statement
-      const aiResponse = await generateChatResponse(
-        positionPrompt,
-        selectedText,
-        []
-      );
-      
-      if (aiResponse.error) {
-        return res.status(500).json({ error: aiResponse.error });
-      }
-
-      console.log('✅ POSITION STATEMENT GENERATED - Provider:', provider, 'Length:', aiResponse.message.length, 'chars');
-      
-      res.json({ positionStatement: aiResponse.message });
+      res.json({ positionStatement });
     } catch (error) {
       console.error('❌ POSITION STATEMENT ERROR:', error);
       res.status(500).json({ 
