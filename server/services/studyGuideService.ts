@@ -4,38 +4,41 @@ import { chat } from "./openai";
 export async function generateStudyGuide(text: string): Promise<string> {
   const outline = await generateStrictOutline(text);
 
-  const system = "You are an expert academic study guide creator. Produce a structured study guide with Overview, Key Concepts (numbered list with definitions), Important Questions (numbered), Relevant Examples and Analogies (numbered). Use academic tone. Cover all sections thoroughly.";
+  const system = "You are an expert academic study guide creator. Produce a detailed, comprehensive study guide covering EVERY major idea in the text. Use the exact format: Overview (paragraph), Key Concepts (numbered list with bold term and definition), Important Questions (numbered), Relevant Examples and Analogies (numbered with bold label). End with the exact sentence: 'This study guide provides a comprehensive framework...'. Academic tone, thorough coverage.";
 
   const prompt = `
 Full original text:
 ${text}
 
-Strict outline for structure:
+Strict outline (use to ensure complete coverage of all sections):
 ${JSON.stringify(outline)}
 
-Generate a complete study guide in this exact format:
+Generate the study guide in this exact format:
 
 Overview
-[paragraph overview]
+[2-3 paragraph detailed overview]
 
 Key Concepts
-1. **Concept**: definition/explanation
-2. ...
+1. **Term**: full definition/explanation
+2. **Term**: full definition/explanation
+... (cover ALL major concepts from every section)
 
 Important Questions
-1. Question?
-2. ...
+1. Question covering key idea?
+2. Question?
+... (10-20 questions total, covering all sections)
 
 Relevant Examples and Analogies
-1. **Example**: description
-2. ...
+1. **Label**: detailed example or analogy from text
+2. **Label**: detailed example or analogy
+... (cover examples from all sections)
 
-End with: This study guide provides a comprehensive framework...
+This study guide provides a comprehensive framework for understanding the nuanced discussions surrounding [main topic], equipping students with the ability to critically engage with these philosophical concepts.
 
-Output only the study guide, no extra text.
+Output ONLY the study guide, nothing else.
 `;
 
-  const result = await chat(system, prompt, { temperature: 0.6, max_tokens: 16000 });
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 16000 });
 
   return result.trim();
 }
