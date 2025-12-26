@@ -1,7 +1,7 @@
 import { generateStrictOutline } from "./strictOutlineService";
 import { chat } from "./openai";
 
-function calculateMapComplexity(textLength: number): { sections: number; nodesPerSection: number; description: string } {
+function calculateComplexity(textLength: number): { sections: number; nodesPerSection: number; description: string } {
   if (textLength < 5000) {
     return { sections: 1, nodesPerSection: 8, description: "compact" };
   } else if (textLength < 15000) {
@@ -15,91 +15,101 @@ function calculateMapComplexity(textLength: number): { sections: number; nodesPe
   }
 }
 
+function divideTextBySections(text: string, numSections: number): string[] {
+  const chunkSize = Math.ceil(text.length / numSections);
+  const textChunks: string[] = [];
+  
+  for (let i = 0; i < numSections; i++) {
+    const start = i * chunkSize;
+    const end = Math.min((i + 1) * chunkSize, text.length);
+    textChunks.push(text.slice(start, end));
+  }
+  
+  return textChunks;
+}
+
 async function generateMapSection(
   outline: any,
-  text: string,
+  sectionText: string,
+  fullText: string,
   sectionIndex: number,
   totalSections: number,
   nodesPerSection: number
 ): Promise<string> {
-  const sectionFocus = totalSections === 1 
-    ? "the entire document" 
-    : sectionIndex === 0 
-      ? "the introduction and foundational concepts"
-      : sectionIndex === totalSections - 1
-        ? "conclusions, implications, and synthesis"
-        : `section ${sectionIndex + 1} of the main arguments`;
+  const system = "You are an expert at creating structured cognitive maps that reveal the logical architecture of academic arguments. Produce clear, well-organized analysis with valid Mermaid diagrams.";
 
-  const system = "You are an expert at creating detailed cognitive maps that reveal the logical structure, relationships, and conceptual dependencies within academic texts. Generate comprehensive structural analysis.";
+  const isIntro = sectionIndex === 0;
+  const isConclusion = sectionIndex === totalSections - 1;
+  
+  const sectionFocus = isIntro 
+    ? "Focus on: foundational concepts, main thesis, key definitions, and underlying assumptions"
+    : isConclusion 
+      ? "Focus on: conclusions, implications, synthesis of arguments, and final takeaways"
+      : `Focus on: main arguments, evidence, reasoning chains, and logical connections in this portion`;
 
   const prompt = `
-DOCUMENT TEXT:
-${text.slice(0, 25000)}
+FULL DOCUMENT OUTLINE (for context):
+${JSON.stringify(outline, null, 2)}
 
-DOCUMENT OUTLINE:
-${JSON.stringify(outline)}
+TEXT SECTION TO ANALYZE (Section ${sectionIndex + 1} of ${totalSections}):
+"""
+${sectionText.slice(0, 20000)}
+"""
 
-FOCUS: Analyze ${sectionFocus} (Part ${sectionIndex + 1} of ${totalSections})
+${sectionFocus}
 
-Generate a detailed cognitive map section with:
-1. LOGICAL STRUCTURE (text-based hierarchy with ${nodesPerSection}+ nodes)
-2. MERMAID DIAGRAM (visual flowchart)
+Create a cognitive map with approximately ${nodesPerSection} nodes for this section.
 
-LOGICAL STRUCTURE FORMAT:
-Main Thesis: [central argument]
+REQUIREMENTS:
+1. LOGICAL STRUCTURE section with:
+   - Main Thesis/Claims for this section
+   - Key supporting arguments with sub-claims
+   - Evidence and examples
+   - Definitions of key terms
+   - Underlying assumptions
+
+2. MERMAID DIAGRAM section with:
+   - Valid graph TD syntax
+   - Node IDs using UPPERCASE_SNAKE_CASE (e.g., MAIN_THESIS, CLAIM_1)
+   - Labels using double quotes with <br/> for line breaks
+   - Approximately ${nodesPerSection} nodes
+   - Clear hierarchical relationships
+
+FORMAT YOUR RESPONSE EXACTLY AS:
+
+LOGICAL STRUCTURE
+
+Main Thesis: [state the central argument]
 ├── Key Claim 1: [supporting argument]
-│   ├── Sub-claim 1a: [evidence/detail]
-│   ├── Sub-claim 1b: [evidence/detail]
-│   └── Implications: [what follows from this]
+│   ├── Sub-claim 1a: [detail]
+│   └── Sub-claim 1b: [detail]
 ├── Key Claim 2: [supporting argument]
-│   ├── Evidence: [data/examples]
-│   ├── Reasoning: [logical steps]
-│   └── Counter-arguments: [potential objections addressed]
-├── Key Claim 3: [supporting argument]
-│   ├── Definition: [key term defined]
-│   └── Application: [how it's used]
-├── Conceptual Dependencies: [what concepts rely on others]
-├── Unstated Assumptions: [implicit premises]
-└── Logical Connectives: [how arguments link together]
+│   ├── Evidence: [detail]
+│   └── Reasoning: [detail]
+├── Definitions: [key terms]
+└── Assumptions: [underlying premises]
 
-Include AT LEAST ${nodesPerSection} nodes in the hierarchy.
+MERMAID DIAGRAM
 
-MERMAID DIAGRAM FORMAT:
-\`\`\`mermaid
 graph TD
     THESIS["Main Thesis:<br/>Brief statement"]
     CLAIM1["Key Claim 1:<br/>Description"]
     CLAIM2["Key Claim 2:<br/>Description"]
-    CLAIM3["Key Claim 3:<br/>Description"]
     SUB1A["Sub-claim 1a:<br/>Detail"]
-    SUB1B["Sub-claim 1b:<br/>Detail"]
-    SUB2A["Evidence:<br/>Detail"]
-    SUB2B["Reasoning:<br/>Detail"]
-    DEF["Definition:<br/>Key term"]
-    ASSUME["Assumption:<br/>Implicit premise"]
-    IMPL["Implication:<br/>What follows"]
+    EVIDENCE["Evidence:<br/>Supporting detail"]
     
     THESIS --> CLAIM1
     THESIS --> CLAIM2
-    THESIS --> CLAIM3
     CLAIM1 --> SUB1A
-    CLAIM1 --> SUB1B
-    CLAIM2 --> SUB2A
-    CLAIM2 --> SUB2B
-    CLAIM3 --> DEF
-    SUB1A --> IMPL
-    THESIS -.-> ASSUME
-\`\`\`
+    CLAIM2 --> EVIDENCE
 
-Include AT LEAST ${nodesPerSection} nodes in the diagram with meaningful connections.
-Use --> for direct logical dependencies
-Use -.-> for implicit/assumed connections
-Use ==> for strong causal relationships
-
-Output ONLY the LOGICAL STRUCTURE section followed by the MERMAID DIAGRAM section.
+CRITICAL: 
+- Use ONLY simple node labels with <br/> for line breaks
+- NO markdown, NO special characters, NO bullet points in Mermaid
+- Each node label should be concise (under 50 characters)
 `;
 
-  const result = await chat(system, prompt, { temperature: 0.6, max_tokens: 6000 });
+  const result = await chat(system, prompt, { temperature: 0.7, max_tokens: 4000 });
   return result.trim();
 }
 
@@ -109,21 +119,31 @@ export async function generateCognitiveMap(text: string): Promise<string> {
   const outline = await generateStrictOutline(text);
   console.log('  Outline generated');
   
-  const { sections, nodesPerSection, description } = calculateMapComplexity(text.length);
+  const { sections, nodesPerSection, description } = calculateComplexity(text.length);
   console.log(`  Complexity: ${description} (${sections} sections, ${nodesPerSection} nodes each)`);
   
   if (sections === 1) {
-    console.log('  Generating single comprehensive map...');
-    const result = await generateMapSection(outline, text, 0, 1, nodesPerSection);
+    console.log('  Generating single-section map...');
+    const result = await generateMapSection(outline, text, text, 0, 1, nodesPerSection);
     console.log(`  Map complete: ${result.length} characters`);
     return result;
   }
+  
+  const textChunks = divideTextBySections(text, sections);
+  console.log(`  Text divided into ${textChunks.length} chunks: ${textChunks.map(c => c.length).join(', ')} chars`);
   
   const mapSections: string[] = [];
   
   for (let i = 0; i < sections; i++) {
     console.log(`  Generating section ${i + 1}/${sections}...`);
-    const section = await generateMapSection(outline, text, i, sections, nodesPerSection);
+    const section = await generateMapSection(
+      outline, 
+      textChunks[i], 
+      text,
+      i, 
+      sections, 
+      nodesPerSection
+    );
     
     const sectionTitle = i === 0 
       ? "FOUNDATIONAL CONCEPTS & THESIS"
