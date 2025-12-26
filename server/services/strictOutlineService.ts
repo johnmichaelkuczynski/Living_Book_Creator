@@ -1,4 +1,4 @@
-import { chat } from "./openai";
+import { callLLM } from "./openai"; // or whichever LLM provider you use for main calls
 
 export interface StrictOutline {
   summary: string;
@@ -30,13 +30,9 @@ Output ONLY this JSON format:
 }
 `;
 
-  const raw = await chat(system, prompt);
+  const raw = await callLLM("openai", prompt, system, { response_format: { type: "json_object" } });
 
   try {
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      return JSON.parse(jsonMatch[0]);
-    }
     return JSON.parse(raw);
   } catch {
     return { summary: "Failed to generate outline", sections: [] };
