@@ -3,15 +3,15 @@ import { chat } from "./openai";
 
 function calculateComplexity(textLength: number): { sections: number; nodesPerSection: number; description: string } {
   if (textLength < 5000) {
-    return { sections: 1, nodesPerSection: 8, description: "compact" };
+    return { sections: 1, nodesPerSection: 10, description: "compact" };
   } else if (textLength < 15000) {
-    return { sections: 2, nodesPerSection: 10, description: "standard" };
+    return { sections: 2, nodesPerSection: 12, description: "standard" };
   } else if (textLength < 30000) {
-    return { sections: 3, nodesPerSection: 12, description: "detailed" };
+    return { sections: 3, nodesPerSection: 14, description: "detailed" };
   } else if (textLength < 60000) {
-    return { sections: 4, nodesPerSection: 14, description: "comprehensive" };
+    return { sections: 4, nodesPerSection: 16, description: "comprehensive" };
   } else {
-    return { sections: 5, nodesPerSection: 16, description: "exhaustive" };
+    return { sections: 5, nodesPerSection: 18, description: "exhaustive" };
   }
 }
 
@@ -36,7 +36,7 @@ async function generateMapSection(
   totalSections: number,
   nodesPerSection: number
 ): Promise<string> {
-  const system = "You are an expert at creating structured cognitive maps that reveal the logical architecture of academic arguments. Produce clear, well-organized analysis with valid Mermaid diagrams.";
+  const system = "You are an expert at creating radial mind maps that reveal the conceptual structure of academic arguments. Use Mermaid mindmap syntax to create visually appealing, radial diagrams with a central concept and branching ideas.";
 
   const isIntro = sectionIndex === 0;
   const isConclusion = sectionIndex === totalSections - 1;
@@ -58,55 +58,51 @@ ${sectionText.slice(0, 20000)}
 
 ${sectionFocus}
 
-Create a cognitive map with approximately ${nodesPerSection} nodes for this section.
+Create a RADIAL MIND MAP with approximately ${nodesPerSection} nodes for this section.
 
 REQUIREMENTS:
-1. LOGICAL STRUCTURE section with:
-   - Main Thesis/Claims for this section
-   - Key supporting arguments with sub-claims
-   - Evidence and examples
-   - Definitions of key terms
-   - Underlying assumptions
-
-2. MERMAID DIAGRAM section with:
-   - Valid graph TD syntax
-   - Node IDs using UPPERCASE_SNAKE_CASE (e.g., MAIN_THESIS, CLAIM_1)
-   - Labels using double quotes with <br/> for line breaks
-   - Approximately ${nodesPerSection} nodes
-   - Clear hierarchical relationships
+1. LOGICAL STRUCTURE section with text-based hierarchy
+2. MERMAID MIND MAP using the mindmap diagram type (NOT graph TD)
 
 FORMAT YOUR RESPONSE EXACTLY AS:
 
 LOGICAL STRUCTURE
 
-Main Thesis: [state the central argument]
-├── Key Claim 1: [supporting argument]
-│   ├── Sub-claim 1a: [detail]
-│   └── Sub-claim 1b: [detail]
-├── Key Claim 2: [supporting argument]
-│   ├── Evidence: [detail]
-│   └── Reasoning: [detail]
-├── Definitions: [key terms]
-└── Assumptions: [underlying premises]
+Central Concept: [main topic/thesis]
+  Branch 1: [major theme]
+    - Sub-point 1a
+    - Sub-point 1b
+  Branch 2: [major theme]
+    - Sub-point 2a
+    - Sub-point 2b
+  Branch 3: [major theme]
+    - Evidence/Example
+  Branch 4: [major theme]
+    - Key insight
 
 MERMAID DIAGRAM
 
-graph TD
-    THESIS["Main Thesis:<br/>Brief statement"]
-    CLAIM1["Key Claim 1:<br/>Description"]
-    CLAIM2["Key Claim 2:<br/>Description"]
-    SUB1A["Sub-claim 1a:<br/>Detail"]
-    EVIDENCE["Evidence:<br/>Supporting detail"]
-    
-    THESIS --> CLAIM1
-    THESIS --> CLAIM2
-    CLAIM1 --> SUB1A
-    CLAIM2 --> EVIDENCE
+mindmap
+  root((Central Concept))
+    Branch1
+      Subpoint1a
+      Subpoint1b
+    Branch2
+      Subpoint2a
+      Subpoint2b
+    Branch3
+      Evidence
+    Branch4
+      Insight
 
-CRITICAL: 
-- Use ONLY simple node labels with <br/> for line breaks
-- NO markdown, NO special characters, NO bullet points in Mermaid
-- Each node label should be concise (under 50 characters)
+CRITICAL RULES FOR MERMAID MINDMAP:
+- Start with "mindmap" on first line
+- Use "root((Central Concept))" for the center node with double parentheses
+- Use INDENTATION (2 spaces) to show hierarchy - NO arrows, NO brackets except for root
+- Keep node text SHORT (1-4 words max, no special characters)
+- NO quotes, NO brackets on child nodes, NO colons in node text
+- Each child is indented 2 more spaces than its parent
+- Approximately ${nodesPerSection} total nodes
 `;
 
   const result = await chat(system, prompt, { temperature: 0.7, max_tokens: 4000 });

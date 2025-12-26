@@ -199,8 +199,9 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
     // Remove section markers if present
     let cleanText = text.replace(/--- SECTION \d+:.*?---/gi, '').trim();
     
-    const textMatch = cleanText.match(/LOGICAL STRUCTURE[:\s]*([\s\S]*?)(?:MERMAID DIAGRAM|graph\s+(?:TD|LR|TB|BT)|$)/i);
+    const textMatch = cleanText.match(/LOGICAL STRUCTURE[:\s]*([\s\S]*?)(?:MERMAID DIAGRAM|mindmap|graph\s+(?:TD|LR|TB|BT)|$)/i);
     const mermaidMatch = cleanText.match(/MERMAID DIAGRAM[:\s]*([\s\S]*?)$/i) || 
+                         cleanText.match(/(mindmap[\s\S]*?)$/i) ||
                          cleanText.match(/(graph\s+(?:TD|LR|TB|BT)[\s\S]*?)$/i);
 
     let mermaidCode = '';
@@ -214,7 +215,6 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
       mermaidCode = mermaidMatch[1] || mermaidMatch[0];
       mermaidCode = mermaidCode
         .replace(/```mermaid\n?|\n?```/g, '')
-        .replace(/^\s*-\s+/gm, '')
         .replace(/\*\*/g, '')
         .replace(/\*/g, '')
         .replace(/#{1,6}\s?/g, '')
@@ -222,44 +222,46 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
         .trim();
     }
 
-    if (!mermaidCode || !mermaidCode.includes('graph')) {
-      mermaidCode = generateFallbackMermaid(textStructure);
+    // Check if we have valid mindmap or graph syntax
+    if (!mermaidCode || (!mermaidCode.includes('mindmap') && !mermaidCode.includes('graph'))) {
+      mermaidCode = generateFallbackMindmap(textStructure);
     }
 
     return { textStructure, mermaidCode };
   };
 
   const generateFallbackMermaid = (text: string): string => {
+    return generateFallbackMindmap(text);
+  };
+
+  const generateFallbackMindmap = (text: string): string => {
     const lines = text.split('\n').filter(line => 
       line.trim() && 
       !line.includes('LOGICAL STRUCTURE') && 
       !line.includes('MERMAID DIAGRAM') &&
-      !line.includes('════')
+      !line.includes('════') &&
+      !line.includes('---')
     );
     
-    let mermaidCode = 'graph TD\n';
-    let nodeCount = 0;
-    const nodes: string[] = [];
+    let mindmapCode = 'mindmap\n  root((Analysis))\n';
     
-    lines.slice(0, 8).forEach((line) => {
-      let cleanLine = line
+    const cleanLines = lines.slice(0, 8).map(line => 
+      line
         .replace(/^[-•→├└│\s]*/, '')
-        .replace(/[^\w\s:.,]/g, '')
-        .slice(0, 40);
-      
-      if (cleanLine.trim()) {
-        const nodeId = `N${nodeCount}`;
-        nodes.push(nodeId);
-        mermaidCode += `    ${nodeId}["${cleanLine.trim()}"]\n`;
-        
-        if (nodeCount > 0) {
-          mermaidCode += `    ${nodes[Math.max(0, nodeCount - 1)]} --> ${nodeId}\n`;
-        }
-        nodeCount++;
+        .replace(/[^\w\s]/g, '')
+        .slice(0, 25)
+        .trim()
+    ).filter(l => l);
+    
+    cleanLines.forEach((line, i) => {
+      if (i < 4) {
+        mindmapCode += `    ${line.replace(/\s+/g, '_')}\n`;
+      } else {
+        mindmapCode += `      ${line.replace(/\s+/g, '_')}\n`;
       }
     });
     
-    return mermaidCode || 'graph TD\n    A["Content Analysis"]';
+    return mindmapCode;
   };
 
   // Render Mermaid diagrams when sections change or view mode changes
@@ -282,16 +284,20 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
       
       let cleanCode = code
         .replace(/```mermaid\n?|\n?```/g, '')
-        .replace(/^\s*-\s+/gm, '')
         .replace(/\*\*/g, '')
         .replace(/\*/g, '')
         .trim();
       
-      if (!cleanCode.startsWith('graph ')) {
-        cleanCode = 'graph TD\n' + cleanCode;
+      // Check if it's a mindmap or graph - don't add prefix if it's already valid
+      const isMindmap = cleanCode.startsWith('mindmap');
+      const isGraph = cleanCode.startsWith('graph ');
+      
+      if (!isMindmap && !isGraph) {
+        // Default to mindmap if no valid prefix
+        cleanCode = 'mindmap\n  root((Analysis))\n' + cleanCode;
       }
       
-      console.log('Rendering Mermaid code for section', index, ':', cleanCode.substring(0, 200));
+      console.log('Rendering Mermaid code for section', index, ':', cleanCode.substring(0, 300));
       
       const { svg } = await mermaid.render(id, cleanCode);
       container.innerHTML = svg;
@@ -307,10 +313,12 @@ export default function CognitiveMapModal({ isOpen, onClose, content, isLoading,
       
       try {
         const section = sections[index];
-        const fallbackCode = generateFallbackMermaid(section?.textStructure || 'Analysis');
+        const fallbackCode = generateFallbackMindmap(section?.textStructure || 'Analysis');
+        console.log('Using fallback mindmap:', fallbackCode.substring(0, 200));
         const { svg } = await mermaid.render(`fallback-${index}-${Date.now()}`, fallbackCode);
         container.innerHTML = svg;
       } catch (fallbackError) {
+        console.error('Fallback rendering also failed:', fallbackError);
         container.innerHTML = `
           <div class="p-8 text-center text-gray-500 border border-gray-200 rounded-lg bg-gray-50">
             <div class="text-lg font-medium text-gray-700 mb-2">Diagram Unavailable</div>
