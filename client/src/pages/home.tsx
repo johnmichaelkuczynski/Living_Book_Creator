@@ -1319,33 +1319,6 @@ Speaker 1: [dialogue]
                         <Mic className="w-4 h-4" />
                         Podcast
                       </Button>
-                      onClick={async () => {
-                        if (!currentDocument?.content) {
-                          toast({
-                            title: "No document",
-                            description: "Upload a document first.",
-                            variant: "destructive",
-                          });
-                          return;
-                        }
-
-                        const targetText = selectedText?.trim() || currentDocument.content;
-
-                        const instructions = customInstructions?.trim() || ""; // or your textarea state
-
-                        try {
-                          const result = await rewriteText(targetText, instructions);
-
-                          setFullDocOutput(result);
-                          setShowFullDocModal(true); // reuse the modal for display
-                        } catch (error) {
-                          toast({
-                            title: "Rewrite failed",
-                            description: "Try again.",
-                            variant: "destructive",
-                          });
-                        }
-                      }}
                       <Button 
                         onClick={() => handleStudyGuide(currentDocument.content)}
                         variant="outline"
