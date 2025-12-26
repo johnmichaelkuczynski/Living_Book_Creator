@@ -19,6 +19,7 @@ import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionS
 import { generateStrictOutline, StrictOutline } from "./services/strictOutlineService";
 import { generateFullDocument } from "./services/fullDocumentService";
 import { rewriteText } from "./services/rewriteService";
+import { generatePodcast } from "./services/podcastService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1841,78 +1842,20 @@ ${selectedText}
   // Complete podcast generation endpoint - generates dialogue AND audio in one call
   app.post("/api/generate-podcast", async (req, res) => {
     try {
-      const { selectedText, documentTitle, provider = 'deepseek', type = 'single', prompt, voiceOptions, titleA, titleB } = req.body;
+      const { selectedText, type = 'single', prompt } = req.body;
 
       if (!selectedText?.trim()) {
         return res.status(400).json({ error: 'Selected text is required' });
       }
 
-      console.log(`🎙️ GENERATING COMPLETE PODCAST - Type: ${type}, Provider: ${provider}`);
-
-      // Generate appropriate prompt based on type
-      let podcastPrompt: string;
+      // Map frontend type to podcastService mode
+      const mode: 'single' | 'two' = type.includes('dialogue') ? 'two' : 'single';
       
-      if (type === 'author-dialogue') {
-        // Special prompt for author dialogue - two authors debating their documents
-        const authorAName = titleA || 'Author A';
-        const authorBName = titleB || 'Author B';
-        
-        podcastPrompt = `Create an EXTENDED, FULL-LENGTH podcast-style debate between the two authors whose works are provided below.
+      console.log(`🎙️ GENERATING COMPLETE PODCAST - Mode: ${mode}, Custom instructions: ${prompt ? 'Yes' : 'No'}`);
 
-CRITICAL: This must be a COMPLETE, SUBSTANTIAL dialogue - NOT just an introduction. Generate at least 800-1000 words of back-and-forth conversation between the authors.
-
-Format with clear speaker labels:
-HOST: (brief 2-sentence intro, then step back and let the authors talk)
-${authorAName}: (speaks from the perspective of Document A)
-${authorBName}: (speaks from the perspective of Document B)
-
-REQUIREMENTS:
-- Generate AT LEAST 10-12 exchanges between the two authors
-- Each author should speak multiple times, responding directly to what the other said
-- Have them disagree, debate, find unexpected common ground, challenge each other
-- Reference SPECIFIC ideas from their actual documents
-- Cover the MAIN THEMES from BOTH documents thoroughly
-- Include moments of tension, insight, humor, and revelation
-- End with each author offering a substantial final reflection
-
-DO NOT just write an intro. Write the FULL DEBATE from start to finish.
-
-${prompt ? `Additional instructions: ${prompt}\n\n` : ''}DOCUMENT CONTENT:
-${selectedText}`;
-      } else {
-        podcastPrompt = prompt || `Generate a complete ${type} podcast episode with proper dialogue format using HOST: and GUEST: speaker labels. Episode should be exactly 3.5 minutes (450-500 words maximum) about the following text. Include natural conversation with clear speaker turns. Keep it professional and informative:\n\n${selectedText}`;
-      }
-
-      // Step 1: Generate dialogue using the appropriate AI service
-      let chatResponse;
-      switch (provider) {
-        case 'openai':
-          chatResponse = await openaiService.generateChatResponse(podcastPrompt, selectedText, []);
-          break;
-        case 'deepseek':
-          // DeepSeek expects (userMessage, documentContent, conversationHistory)
-          chatResponse = await deepseekService.generateChatResponse(podcastPrompt, selectedText, []);
-          break;
-        case 'anthropic':
-          chatResponse = await anthropicService.generateChatResponse(prompt, selectedText, []);
-          break;
-        case 'perplexity':
-          chatResponse = await perplexityService.generateChatResponse(prompt, selectedText, []);
-          break;
-        case 'grok':
-        case 'zhi5':
-          chatResponse = await grokService.generateChatResponse(podcastPrompt, selectedText, []);
-          break;
-        default:
-          chatResponse = await deepseekService.generateChatResponse(prompt, selectedText, []);
-      }
-      
-      if (chatResponse.error) {
-        return res.status(500).json({ error: chatResponse.error });
-      }
-
-      const dialogue = chatResponse.message;
-      console.log(`✅ PODCAST DIALOGUE GENERATED - Type: ${type}, Length: ${dialogue.length} chars`);
+      // Use new podcastService - outline-aware generation
+      const dialogue = await generatePodcast(selectedText, mode, prompt || '');
+      console.log(`✅ PODCAST DIALOGUE GENERATED - Mode: ${mode}, Length: ${dialogue.length} chars`);
 
       // Step 2: Generate audio using Azure Speech Services
       console.log(`🎤 GENERATING REAL PODCAST AUDIO - Type: ${type}`);
