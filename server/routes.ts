@@ -215,6 +215,10 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
+  // Ensure downloads directory exists
+  const downloadsDir = path.join(process.cwd(), 'downloads');
+  await fs.mkdir(downloadsDir, { recursive: true }).catch(() => {});
+  
   // Auth Routes
   
   // Register new user
@@ -1621,15 +1625,12 @@ Please rewrite the text according to the instructions. Return only the rewritten
         console.error('❌ Audio generation failed:', audioError);
         console.error('❌ Error details:', audioError?.message || 'Unknown error');
         
-        // Fallback to text script if audio fails
-        const podcastScript = `Podcast Type: ${type}\n\nDialogue:\n${dialogue}\n\n[Audio generation failed: ${audioError?.message || 'Unknown error'}]`;
-        
-        res.set({
-          'Content-Type': 'text/plain',
-          'Content-Disposition': `attachment; filename="podcast-script-${type}-${Date.now()}.txt"`
+        // Return JSON with script but indicate audio failed
+        res.json({
+          script: dialogue,
+          audioUrl: null,
+          audioError: audioError?.message || 'Audio generation failed'
         });
-
-        res.send(podcastScript);
       }
 
     } catch (error) {
