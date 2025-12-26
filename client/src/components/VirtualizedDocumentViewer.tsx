@@ -27,7 +27,7 @@ const ChunkRenderer = memo(({
   const chunk = data[index];
   
   return (
-    <div style={style} className="px-6 py-2">
+    <div style={{...style, overflow: 'hidden'}} className="px-6 py-2">
       <KaTeXRenderer 
         content={chunk.content}
         className="text-gray-700 leading-relaxed text-sm select-text max-w-full"
@@ -169,7 +169,8 @@ function VirtualizedDocumentViewer({
     );
   }
 
-  // For large documents, use virtualization
+  // For large documents, don't use fixed-size virtualization as it causes overlapping text
+  // Instead, render all chunks with proper scrolling
   return (
     <div 
       className={`virtualized-document-content ${className}`}
@@ -178,19 +179,21 @@ function VirtualizedDocumentViewer({
         maxHeight: '600px', 
         border: '1px solid #e5e7eb',
         position: 'relative',
-        overflow: 'hidden'
+        overflowY: 'auto',
+        overflowX: 'hidden'
       }}
     >
-      <List
-        height={600}
-        width="100%"
-        itemCount={chunks.length}
-        itemSize={200} // Approximate height per chunk - will adjust dynamically
-        itemData={chunks}
-        overscanCount={2} // Pre-render 2 items above and below visible area
-      >
-        {ChunkRenderer}
-      </List>
+      <div className="p-6">
+        {chunks.map((chunk) => (
+          <div key={chunk.id} className="mb-4">
+            <KaTeXRenderer 
+              content={chunk.content}
+              className="text-gray-700 leading-relaxed text-sm select-text max-w-full"
+              isChunked={true}
+            />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
