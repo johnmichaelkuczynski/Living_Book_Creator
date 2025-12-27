@@ -168,42 +168,43 @@ export default function StructuredDiagramModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-        <DialogHeader className="flex-shrink-0 flex flex-row items-center justify-between gap-2">
-          <DialogTitle className="text-xl font-bold">Structured Argument Diagram</DialogTitle>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleCopy}
-              disabled={!diagram || isGeneratingState}
-              data-testid="button-copy-diagram"
-            >
-              <Copy className="w-4 h-4 mr-1" />
-              Copy
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleDownload}
-              disabled={!diagram || isGeneratingState}
-              data-testid="button-download-diagram"
-            >
-              <Download className="w-4 h-4 mr-1" />
-              Download
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              data-testid="button-close-diagram"
-            >
-              <X className="w-4 h-4" />
-            </Button>
-          </div>
-        </DialogHeader>
+      <DialogContent className="max-w-4xl p-0">
+        <div className="flex flex-col max-h-[85vh] overflow-hidden">
+          <DialogHeader className="flex flex-row items-center justify-between gap-2 p-6 pb-4 border-b">
+            <DialogTitle className="text-xl font-bold">Structured Argument Diagram</DialogTitle>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleCopy}
+                disabled={!diagram || isGeneratingState}
+                data-testid="button-copy-diagram"
+              >
+                <Copy className="w-4 h-4 mr-1" />
+                Copy
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleDownload}
+                disabled={!diagram || isGeneratingState}
+                data-testid="button-download-diagram"
+              >
+                <Download className="w-4 h-4 mr-1" />
+                Download
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onClose}
+                data-testid="button-close-diagram"
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+          </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+          <div className="flex-1 overflow-y-auto p-6 pt-4">
           {isGeneratingState ? (
             <div className="flex flex-col items-center justify-center py-16">
               <Loader2 className="w-8 h-8 animate-spin text-amber-500 mb-4" />
@@ -311,7 +312,8 @@ export default function StructuredDiagramModal({
               </div>
             </div>
           ) : null}
-        </ScrollArea>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );
