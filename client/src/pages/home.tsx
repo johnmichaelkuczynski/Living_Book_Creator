@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3 } from 'lucide-react';
+import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3, GitBranch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -1383,6 +1383,16 @@ Speaker 1: [dialogue]
                       >
                         {isGeneratingFullDoc ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileOutput className="w-4 h-4" />}
                         Full Document
+                      </Button>
+                      <Button 
+                        onClick={() => handleStructuredDiagram(currentDocument?.content)}
+                        variant="outline"
+                        size="sm"
+                        className="flex items-center gap-2 border-indigo-300 text-indigo-700 hover:bg-indigo-50"
+                        data-testid="button-structured-diagram-whole-doc"
+                      >
+                        <GitBranch className="w-4 h-4" />
+                        Diagram
                       </Button>
                     </div>
                     <div className="mt-3 space-y-2">
