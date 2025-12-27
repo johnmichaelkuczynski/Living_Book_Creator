@@ -1504,8 +1504,8 @@ export default function ComparePage() {
         <ComparativeDiagramModal
           isOpen={showComparativeDiagramModal}
           onClose={() => setShowComparativeDiagramModal(false)}
-          textA={selectedTextA || (documentA?.isChunked ? documentChunksA[selectedChunkA] || '' : documentA?.content || '')}
-          textB={selectedTextB || (documentB?.isChunked ? documentChunksB[selectedChunkB] || '' : documentB?.content || '')}
+          textA={selectedTextA || cleanHtmlText(documentA?.content || '')}
+          textB={selectedTextB || cleanHtmlText(documentB?.content || '')}
           titleA={documentA?.title || 'Document A'}
           titleB={documentB?.title || 'Document B'}
         />
