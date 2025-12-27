@@ -168,8 +168,8 @@ export default function StructuredDiagramModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
-        <DialogHeader className="flex flex-row items-center justify-between gap-2">
+      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+        <DialogHeader className="flex-shrink-0 flex flex-row items-center justify-between gap-2">
           <DialogTitle className="text-xl font-bold">Structured Argument Diagram</DialogTitle>
           <div className="flex items-center gap-2">
             <Button
@@ -203,7 +203,7 @@ export default function StructuredDiagramModal({
           </div>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 pr-4">
+        <ScrollArea className="flex-1 min-h-0 pr-4">
           {isGeneratingState ? (
             <div className="flex flex-col items-center justify-center py-16">
               <Loader2 className="w-8 h-8 animate-spin text-amber-500 mb-4" />
