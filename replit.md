@@ -10,11 +10,14 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+**December 27, 2025**:
+- Removed Cognitive Map feature entirely: deleted service files, modal component, and all UI references
+- Cleaned up TextSelectionHandler and TextSelectionToolbar components
+
 **December 26, 2025**:
 - Overhauled single-document Test Me: proportional question counts (10-30 based on text length), 5 categories, scrollable interface
 - Overhauled two-document Test Me: ~32 questions across 6 categories with retry/fallback logic
 - Fixed single-document Podcast: multi-section generation (3-5 sections), proportional length (20-90 exchanges based on text), fixed download button bug
-- Fixed single-document Cognitive Map: multi-section generation (1-5 sections), proportional complexity (8-16 nodes per section), comprehensive outline-based analysis
 - All test interfaces now show all questions at once with scrollable view
 
 ## System Architecture
@@ -43,7 +46,7 @@ Preferred communication style: Simple, everyday language.
 - **Text Selection System**: Allows users to highlight text for targeted AI analysis with auto-complete functionality for short documents.
 - **Contextual AI Chat**: AI interactions are focused on the selected text.
 - **Content Generation**: Includes comprehensive podcast generation (single, dialogue, custom modes) and content rewriting with custom instructions.
-- **Study Tools**: Features include Study Guide generation, Test Me (customizable difficulty, varied question types for single and two-document modes), Cognitive Map generation (with Mermaid diagrams), Suggested Readings, Thesis Deep-Dive, Dialectical Analysis, and Position Statement Generators.
+- **Study Tools**: Features include Study Guide generation, Test Me (customizable difficulty, varied question types for single and two-document modes), Suggested Readings, Thesis Deep-Dive, Dialectical Analysis, and Position Statement Generators.
 - **Two-Document Comparison**: Supports side-by-side comparison with comprehensive dual-document functions including Test Me, Podcast generation, Compare & Contrast, Mentalities, Question Set, Create Dialogue, Rewrite, Synthesize, and Mind Map generation. All functions support auto-complete for short documents and manual text selection.
 - **User Experience**: Employs a clean UI with a popup toolbar for text selection, toast notifications, and flexible input options. Chat input and content generation buttons are persistently accessible.
 - **Credit System**: Implemented user authentication, credit tracking, and Stripe payment integration for AI operations.

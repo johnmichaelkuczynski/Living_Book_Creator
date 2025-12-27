@@ -4,7 +4,6 @@ import {
   BookOpen, 
   GraduationCap, 
   Mic, 
-  Network, 
   FileText, 
   Lightbulb, 
   Library,
@@ -25,7 +24,6 @@ interface TextSelectionToolbarProps {
   onStudyGuide: () => void;
   onTestMe: () => void;
   onPodcast: () => void;
-  onCognitiveMap: () => void;
   onSummaryThesis: () => void;
   onThesisDeepDive: () => void;
   onSuggestedReadings: () => void;
@@ -40,7 +38,6 @@ export default function TextSelectionToolbar({
   onStudyGuide,
   onTestMe,
   onPodcast,
-  onCognitiveMap,
   onSummaryThesis,
   onThesisDeepDive,
   onSuggestedReadings,
@@ -150,12 +147,6 @@ export default function TextSelectionToolbar({
       icon: Volume2,
       onClick: onPodcast,
       color: 'bg-green-500 hover:bg-green-600'
-    },
-    {
-      label: 'Cognitive Map',
-      icon: Network,
-      onClick: onCognitiveMap,
-      color: 'bg-teal-500 hover:bg-teal-600'
     },
     {
       label: 'Summary+Thesis',

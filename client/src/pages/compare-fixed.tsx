@@ -17,7 +17,6 @@ import StudyGuideModal from "@/components/StudyGuideModal";
 import TestMeModal from "@/components/TestMeModal";
 import PodcastModal from "@/components/PodcastModal";
 import RewriteModal from "@/components/RewriteModal";
-import CognitiveMapModal from "@/components/CognitiveMapModal";
 import SummaryThesisModal from "@/components/SummaryThesisModal";
 import ThesisDeepDiveModal from "@/components/ThesisDeepDiveModal";
 import SuggestedReadingsModal from "@/components/SuggestedReadingsModal";
@@ -50,7 +49,6 @@ export default function ComparePage() {
   const [showTestModal, setShowTestModal] = useState(false);
   const [showPodcastModal, setPodcastModal] = useState(false);
   const [showRewriteModal, setShowRewriteModal] = useState(false);
-  const [showCognitiveMapModal, setShowCognitiveMapModal] = useState(false);
   const [showSummaryThesisModal, setShowSummaryThesisModal] = useState(false);
   const [showThesisDeepDiveModal, setShowThesisDeepDiveModal] = useState(false);
   const [showSuggestedReadingsModal, setShowSuggestedReadingsModal] = useState(false);
@@ -249,17 +247,17 @@ export default function ComparePage() {
           
           {showSelectionPopup && selectionDocument === title && (
             <TextSelectionHandler
-              selectedText={selectedText}
+              onDiscuss={() => {}}
               onStudyGuide={handleStudyGuide}
               onTestMe={handleTestMe}
               onPodcast={handlePodcast}
               onRewrite={handleRewrite}
-              onCognitiveMap={handleCognitiveMap}
               onSummaryThesis={handleSummaryThesis}
               onThesisDeepDive={handleThesisDeepDive}
               onSuggestedReadings={handleSuggestedReadings}
-              onClose={() => setShowSelectionPopup(false)}
-            />
+            >
+              <div />
+            </TextSelectionHandler>
           )}
         </CardContent>
       </Card>
@@ -331,7 +329,6 @@ const handleStudyGuide = () => {};
 const handleTestMe = () => {};
 const handlePodcast = () => {};
 const handleRewrite = () => {};
-const handleCognitiveMap = () => {};
 const handleSummaryThesis = () => {};
 const handleThesisDeepDive = () => {};
 const handleSuggestedReadings = () => {};

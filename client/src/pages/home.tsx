@@ -25,7 +25,6 @@ import StudyGuideModal from '@/components/StudyGuideModal';
 import TestMeModal from '@/components/TestMeModal';
 import PodcastModal from '@/components/PodcastModal';
 import RewriteModal from '@/components/RewriteModal';
-import CognitiveMapModal from '@/components/CognitiveMapModal';
 import SummaryThesisModal from '@/components/SummaryThesisModal';
 import ThesisDeepDiveModal from '@/components/ThesisDeepDiveModal';
 import SuggestedReadingsModal from '@/components/SuggestedReadingsModal';
@@ -58,9 +57,6 @@ export default function Home() {
   const [showPodcastModal, setShowPodcastModal] = useState(false);
   const [showRewriteModal, setShowRewriteModal] = useState(false);
   const [podcastType, setPodcastType] = useState<'standard' | 'modern'>('standard');
-  const [cognitiveMapContent, setCognitiveMapContent] = useState('');
-  const [showCognitiveMap, setShowCognitiveMap] = useState(false);
-  const [isGeneratingCognitiveMap, setIsGeneratingCognitiveMap] = useState(false);
   const [summaryThesisContent, setSummaryThesisContent] = useState('');
   const [showSummaryThesis, setShowSummaryThesis] = useState(false);
   const [isGeneratingSummaryThesis, setIsGeneratingSummaryThesis] = useState(false);
@@ -792,59 +788,6 @@ Speaker 1: [dialogue]
     }
   };
 
-  const handleCognitiveMap = async (text?: string) => {
-    // Use passed text, or selected text, or entire document content
-    const textToAnalyze = text || selectedText || currentDocument?.content || '';
-    if (!textToAnalyze.trim()) {
-      toast({
-        title: "No document content",
-        description: "Please upload a document first.",
-        variant: "destructive",
-      });
-      return;
-    }
-    
-    console.log('🧠 COGNITIVE MAP CLICKED - Text length:', textToAnalyze.length);
-    console.log('🧠 Starting Cognitive Map generation process...');
-    
-    setIsGeneratingCognitiveMap(true);
-    setShowCognitiveMap(true);
-    setCognitiveMapContent('');
-    console.log('🧠 Modal state set - showCognitiveMap:', true, 'isGeneratingCognitiveMap:', true);
-    
-    try {
-      const response = await fetch('/api/generate-cognitive-map', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          selectedText: textToAnalyze,
-          provider: selectedProvider
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to generate cognitive map: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      console.log('Cognitive map received:', data.cognitiveMap);
-      setCognitiveMapContent(data.cognitiveMap);
-      console.log('Cognitive map content loaded:', data.cognitiveMap.length, 'characters');
-      
-    } catch (error) {
-      console.error('Cognitive map generation error:', error);
-      toast({
-        title: "Error generating cognitive map",
-        description: "Failed to generate cognitive map. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsGeneratingCognitiveMap(false);
-    }
-  };
-
   const handleSummaryThesis = async (text?: string) => {
     // Use passed text, or selected text, or entire document content
     const textToUse = text || selectedText || currentDocument?.content || '';
@@ -1353,16 +1296,6 @@ Speaker 1: [dialogue]
                         Test Me
                       </Button>
                       <Button 
-                        onClick={() => handleCognitiveMap(currentDocument.content)}
-                        variant="outline"
-                        size="sm"
-                        className="flex items-center gap-2"
-                        data-testid="button-cognitivemap-whole-doc"
-                      >
-                        <Network className="w-4 h-4" />
-                        Cognitive Map
-                      </Button>
-                      <Button 
                         onClick={() => handleSummaryThesis(currentDocument.content)}
                         variant="outline"
                         size="sm"
@@ -1517,7 +1450,6 @@ Speaker 1: [dialogue]
                       setSelectedText(text);
                       setShowPodcastModal(true);
                     }}
-                    onCognitiveMap={handleCognitiveMap}
                     onSummaryThesis={handleSummaryThesis}
                     onThesisDeepDive={handleThesisDeepDive}
                     onSuggestedReadings={handleSuggestedReadings}
@@ -1712,15 +1644,6 @@ Speaker 1: [dialogue]
         onClose={() => setShowTestModal(false)}
         selectedText={selectedText}
         isGenerating={isGeneratingTest}
-      />
-
-      {/* Cognitive Map Modal */}
-      <CognitiveMapModal
-        isOpen={showCognitiveMap}
-        onClose={() => setShowCognitiveMap(false)}
-        content={cognitiveMapContent}
-        isLoading={isGeneratingCognitiveMap}
-        selectedText={selectedText}
       />
 
       {/* Summary+Thesis Modal */}

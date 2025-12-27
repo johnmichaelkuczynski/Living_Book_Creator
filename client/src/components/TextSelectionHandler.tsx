@@ -8,7 +8,6 @@ interface TextSelectionHandlerProps {
   onStudyGuide: (text: string) => void;
   onTestMe: (text: string) => void;
   onPodcast: (text: string) => void;
-  onCognitiveMap: (text: string) => void;
   onSummaryThesis: (text: string) => void;
   onThesisDeepDive: (text: string) => void;
   onSuggestedReadings: (text: string) => void;
@@ -21,7 +20,6 @@ export default function TextSelectionHandler({
   onStudyGuide,
   onTestMe,
   onPodcast,
-  onCognitiveMap,
   onSummaryThesis,
   onThesisDeepDive,
   onSuggestedReadings
@@ -180,11 +178,6 @@ export default function TextSelectionHandler({
             const text = persistedTextRef.current;
             console.log('🎙️ PODCAST CLICKED - Using persisted text length:', text.length);
             onPodcast(text);
-          }}
-          onCognitiveMap={() => {
-            const text = persistedTextRef.current;
-            console.log('🧠 COGNITIVE MAP CLICKED - Using persisted text length:', text.length);
-            onCognitiveMap(text);
           }}
           onSummaryThesis={() => {
             const text = persistedTextRef.current;

@@ -34,7 +34,6 @@ import { compareMentalities } from "./services/twoDocMentalitiesService";
 import { generateTwoDocQuestionSet } from "./services/twoDocQuestionSetService";
 import { createTwoDocDialogue } from "./services/twoDocDialogueService";
 import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
-import { generateCognitiveMap } from "./services/cognitiveMapService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -2752,32 +2751,6 @@ Instructions: ${instructions}
       res.status(500).json({ 
         error: error instanceof Error ? error.message : "Failed to get comparison messages" 
       });
-    }
-  });
-
-  // Generate cognitive map endpoint
-  app.post('/api/generate-cognitive-map', async (req, res) => {
-    try {
-      const { selectedText, provider = 'deepseek' } = req.body;
-
-      if (!selectedText || !selectedText.trim()) {
-        return res.status(400).json({ error: 'Selected text is required' });
-      }
-
-      console.log(`🧠 GENERATING COGNITIVE MAP - Text length: ${selectedText.length}`);
-
-      const cognitiveMap = await generateCognitiveMap(selectedText);
-
-      console.log(`✅ COGNITIVE MAP GENERATED - Length: ${cognitiveMap.length} chars`);
-
-      res.json({
-        cognitiveMap: cognitiveMap,
-        provider: 'grok'
-      });
-
-    } catch (error) {
-      console.error('❌ Cognitive map generation error:', error);
-      res.status(500).json({ error: 'Failed to generate cognitive map' });
     }
   });
 

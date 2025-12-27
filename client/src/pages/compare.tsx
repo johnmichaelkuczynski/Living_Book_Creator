@@ -20,7 +20,6 @@ import { TwoDocumentPodcastModal } from "@/components/TwoDocumentPodcastModal";
 import { TwoDocumentQuestionSetModal } from "@/components/TwoDocumentQuestionSetModal";
 import TwoDocumentTestMeModal from "@/components/TwoDocumentTestMeModal";
 import RewriteModal from "@/components/RewriteModal";
-import CognitiveMapModal from "@/components/CognitiveMapModal";
 import SummaryThesisModal from "@/components/SummaryThesisModal";
 import ThesisDeepDiveModal from "@/components/ThesisDeepDiveModal";
 import SuggestedReadingsModal from "@/components/SuggestedReadingsModal";
@@ -67,7 +66,6 @@ export default function ComparePage() {
   const [showTestModal, setShowTestModal] = useState(false);
   const [showPodcastModal, setShowPodcastModal] = useState(false);
   const [showRewriteModal, setShowRewriteModal] = useState(false);
-  const [showCognitiveMapModal, setShowCognitiveMapModal] = useState(false);
   const [showSummaryThesisModal, setShowSummaryThesisModal] = useState(false);
   const [showThesisDeepDiveModal, setShowThesisDeepDiveModal] = useState(false);
   const [showSuggestedReadingsModal, setShowSuggestedReadingsModal] = useState(false);
@@ -75,10 +73,6 @@ export default function ComparePage() {
   const [showTwoDocumentPodcastModal, setShowTwoDocumentPodcastModal] = useState(false);
   const [showTwoDocumentQuestionSetModal, setShowTwoDocumentQuestionSetModal] = useState(false);
   const [showTwoDocTestModal, setShowTwoDocTestModal] = useState(false);
-  const [cognitiveMapContent, setCognitiveMapContent] = useState('');
-  const [isGeneratingDualMap, setIsGeneratingDualMap] = useState(false);
-  const [dualMapProgress, setDualMapProgress] = useState(0);
-  const [dualMapStatus, setDualMapStatus] = useState('');
   
   // New two-document comparison states
   const [showCompareContrastModal, setShowCompareContrastModal] = useState(false);
@@ -293,41 +287,6 @@ export default function ComparePage() {
     setShowRewriteModal(true);
   };
 
-  const handleCognitiveMap = async (text: string) => {
-    setSelectedText(text);
-    setSelectionDocument(documentA ? documentA.originalName : "Unknown Document");
-    setShowCognitiveMapModal(true);
-    
-    // Generate cognitive map content
-    try {
-      const response = await fetch('/api/generate-cognitive-map', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          selectedText: text,
-          provider: provider
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to generate cognitive map: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      setCognitiveMapContent(data.cognitiveMap);
-      
-    } catch (error) {
-      console.error('Cognitive map generation error:', error);
-      toast({
-        title: "Error generating cognitive map",
-        description: "Failed to generate cognitive map. Please try again.",
-        variant: "destructive",
-      });
-    }
-  };
-
   const handleSummaryThesis = () => {
     setShowSelectionPopup(false);
     setShowSummaryThesisModal(true);
@@ -517,33 +476,6 @@ export default function ComparePage() {
     setShowTwoDocumentPodcastModal(true);
   };
 
-  const handleDualCognitiveMap = async () => {
-    if (!documentA || !documentB) return;
-    
-    // Use auto-complete logic for short documents
-    const isDocumentAShort = !documentA?.isChunked || documentA?.chunkCount <= 1;
-    const isDocumentBShort = !documentB?.isChunked || documentB?.chunkCount <= 1;
-    
-    let textA = selectedTextA;
-    let textB = selectedTextB;
-    
-    // Auto-complete for short documents with no selection
-    if (!selectedTextA && isDocumentAShort && documentA?.content) {
-      textA = cleanHtmlText(documentA.content);
-    }
-    
-    if (!selectedTextB && isDocumentBShort && documentB?.content) {
-      textB = cleanHtmlText(documentB.content);
-    }
-    
-    // If still no content, use full documents as fallback
-    if (!textA) textA = cleanHtmlText(documentA.content);
-    if (!textB) textB = cleanHtmlText(documentB.content);
-    
-    // Call the proper dual document mind map function
-    await handleDualDocumentMindMap(textA, textB);
-  };
-
   const handleDualRewrite = () => {
     if (!documentA || !documentB) return;
     
@@ -633,9 +565,6 @@ export default function ComparePage() {
       case 'podcast':
         await handleDualDocumentPodcast(cleanTextA, cleanTextB);
         break;
-      case 'cognitive-map':
-        await handleDualDocumentMindMap(cleanTextA, cleanTextB);
-        break;
       case 'test-me':
         setShowTestModal(true);
         break;
@@ -645,48 +574,6 @@ export default function ComparePage() {
       case 'rewrite':
         setShowRewriteModal(true);
         break;
-    }
-  };
-
-  // Handle dual document mind map generation with comprehensive outline-aware service
-  const handleDualDocumentMindMap = async (textA: string, textB: string) => {
-    setIsGeneratingDualMap(true);
-    setDualMapProgress(0);
-    setShowCognitiveMapModal(true);
-
-    try {
-      setDualMapStatus('Generating comprehensive two-document mind map...');
-      setDualMapProgress(20);
-      
-      const response = await fetch('/api/two-doc-mind-map', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          documentA: textA,
-          documentB: textB,
-          titleA: documentA?.title || documentA?.originalName || 'Document A',
-          titleB: documentB?.title || documentB?.originalName || 'Document B'
-        }),
-      });
-
-      if (!response.ok) throw new Error('Failed to generate two-document mind map');
-      const data = await response.json();
-      
-      setDualMapProgress(100);
-      setCognitiveMapContent(data.result);
-      setDualMapStatus('Complete! Generated comprehensive two-document mind map.');
-      
-    } catch (error) {
-      console.error('Dual mind map generation error:', error);
-      toast({
-        title: "Error generating dual mind map",
-        description: "Failed to generate complete analysis. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsGeneratingDualMap(false);
-      setDualMapProgress(0);
-      setDualMapStatus('');
     }
   };
 
@@ -1464,14 +1351,6 @@ export default function ComparePage() {
           }}
         />
 
-        <CognitiveMapModal
-          isOpen={showCognitiveMapModal}
-          onClose={() => setShowCognitiveMapModal(false)}
-          content={cognitiveMapContent}
-          selectedText={selectedText}
-          isLoading={isGeneratingDualMap}
-        />
-
         <SummaryThesisModal
           isOpen={showSummaryThesisModal}
           onClose={() => setShowSummaryThesisModal(false)}
@@ -1611,13 +1490,6 @@ export default function ComparePage() {
             </div>
           </div>
         )}
-
-        <ProgressModal
-          isOpen={isGeneratingDualMap}
-          progress={dualMapProgress}
-          status={dualMapStatus}
-          title="Generating Two-Document Mind Map"
-        />
 
         <AuthDialog open={showAuthDialog} onOpenChange={setShowAuthDialog} />
 
