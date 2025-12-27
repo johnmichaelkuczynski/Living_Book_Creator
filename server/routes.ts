@@ -35,6 +35,7 @@ import { generateTwoDocQuestionSet } from "./services/twoDocQuestionSetService";
 import { createTwoDocDialogue } from "./services/twoDocDialogueService";
 import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
 import { generateStructuredDiagram } from "./services/structuredDiagramService";
+import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1463,6 +1464,32 @@ Please rewrite the text according to the instructions. Return only the rewritten
     } catch (error) {
       console.error('❌ STRUCTURED DIAGRAM ERROR:', error);
       res.status(500).json({ error: "Failed to generate structured diagram" });
+    }
+  });
+
+  // Generate comparative diagram for two documents
+  app.post("/api/generate-comparative-diagram", async (req, res) => {
+    try {
+      const { textA, textB, titleA, titleB } = req.body;
+      
+      if (!textA || !textB) {
+        return res.status(400).json({ error: "Both document texts are required" });
+      }
+
+      console.log(`📊 GENERATING COMPARATIVE DIAGRAM - Document A: ${titleA}, Document B: ${titleB}`);
+
+      const diagram = await generateComparativeDiagram(
+        textA, 
+        textB, 
+        titleA || 'Document A', 
+        titleB || 'Document B'
+      );
+      console.log(`✅ COMPARATIVE DIAGRAM GENERATED`);
+
+      res.json({ diagram });
+    } catch (error) {
+      console.error('❌ COMPARATIVE DIAGRAM ERROR:', error);
+      res.status(500).json({ error: "Failed to generate comparative diagram" });
     }
   });
 

@@ -25,6 +25,7 @@ import ThesisDeepDiveModal from "@/components/ThesisDeepDiveModal";
 import SuggestedReadingsModal from "@/components/SuggestedReadingsModal";
 import SynthesizeDocumentsModal from "@/components/SynthesizeDocumentsModal";
 import DualTextSelectionInterface from "@/components/DualTextSelectionInterface";
+import ComparativeDiagramModal from "@/components/ComparativeDiagramModal";
 import ProgressModal from "@/components/ProgressModal";
 import { AuthDialog } from "@/components/AuthDialog";
 import { useAuth } from "@/contexts/AuthContext";
@@ -84,6 +85,7 @@ export default function ComparePage() {
   const [isGeneratingCompareContrast, setIsGeneratingCompareContrast] = useState(false);
   const [isGeneratingCompareMentalities, setIsGeneratingCompareMentalities] = useState(false);
   const [isGeneratingCreateDialogue, setIsGeneratingCreateDialogue] = useState(false);
+  const [showComparativeDiagramModal, setShowComparativeDiagramModal] = useState(false);
 
   
   // Chat state
@@ -511,6 +513,7 @@ export default function ComparePage() {
     setShowTwoDocTestModal(true);
   };
 
+
   // Utility function to clean HTML and extract text
   const cleanHtmlText = (html: string): string => {
     if (!html) return '';
@@ -919,10 +922,15 @@ export default function ComparePage() {
               onTestMe={() => handleTestMe()}
               onPodcast={() => handlePodcast()}
               onRewrite={() => handleRewrite()}
-              onCognitiveMap={() => handleCognitiveMap(selectedText)}
               onSummaryThesis={() => handleSummaryThesis()}
               onThesisDeepDive={() => handleThesisDeepDive()}
               onSuggestedReadings={() => handleSuggestedReadings()}
+              onStructuredDiagram={() => {
+                toast({
+                  title: "Use Single Document Mode",
+                  description: "Structured Diagram is available on the main page for single documents.",
+                });
+              }}
             >
               <div></div>
             </TextSelectionHandler>
@@ -1107,7 +1115,7 @@ export default function ComparePage() {
                       <Button onClick={handleDualPodcast} size="sm" variant="outline" className="text-xs h-6">
                         Podcast
                       </Button>
-                      <Button onClick={handleDualCognitiveMap} size="sm" variant="outline" className="text-xs h-6">
+                      <Button size="sm" variant="outline" className="text-xs h-6" disabled title="Coming soon">
                         Mind Map
                       </Button>
                       <Button onClick={handleDualTestMe} size="sm" variant="outline" className="text-xs h-6">
@@ -1124,6 +1132,9 @@ export default function ComparePage() {
                       </Button>
                       <Button onClick={() => setShowTwoDocumentQuestionSetModal(true)} size="sm" variant="outline" className="text-xs h-6" data-testid="button-dual-question-set">
                         Question Set
+                      </Button>
+                      <Button onClick={() => setShowComparativeDiagramModal(true)} size="sm" variant="outline" className="text-xs h-6" data-testid="button-comparative-diagram">
+                        Comparative Diagram
                       </Button>
                     </div>
                     <div className="border-t border-gray-200 dark:border-gray-700 pt-2"></div>
@@ -1271,7 +1282,6 @@ export default function ComparePage() {
                 <Button onClick={handleTestMe} size="sm">Test Me</Button>
                 <Button onClick={handlePodcast} size="sm">Podcast</Button>
                 <Button onClick={handleRewrite} size="sm">Rewrite</Button>
-                <Button onClick={() => handleCognitiveMap(selectedText)} size="sm">Cognitive Map</Button>
                 <Button onClick={handleSummaryThesis} size="sm">Summary</Button>
                 <Button onClick={handleThesisDeepDive} size="sm">Deep Dive</Button>
                 <Button onClick={handleSuggestedReadings} size="sm">Readings</Button>
@@ -1492,6 +1502,16 @@ export default function ComparePage() {
         )}
 
         <AuthDialog open={showAuthDialog} onOpenChange={setShowAuthDialog} />
+
+        {/* Comparative Diagram Modal */}
+        <ComparativeDiagramModal
+          isOpen={showComparativeDiagramModal}
+          onClose={() => setShowComparativeDiagramModal(false)}
+          textA={selectedTextA || (documentA?.isChunked ? documentChunksA[selectedChunkA] || '' : documentA?.content || '')}
+          textB={selectedTextB || (documentB?.isChunked ? documentChunksB[selectedChunkB] || '' : documentB?.content || '')}
+          titleA={documentA?.title || 'Document A'}
+          titleB={documentB?.title || 'Document B'}
+        />
 
       </div>
     </div>
