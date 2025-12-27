@@ -13,7 +13,8 @@ import {
   Play,
   Pause,
   Volume2,
-  Download
+  Download,
+  GitBranch
 } from 'lucide-react';
 
 interface TextSelectionToolbarProps {
@@ -27,6 +28,7 @@ interface TextSelectionToolbarProps {
   onSummaryThesis: () => void;
   onThesisDeepDive: () => void;
   onSuggestedReadings: () => void;
+  onStructuredDiagram: () => void;
   onClose: () => void;
 }
 
@@ -41,6 +43,7 @@ export default function TextSelectionToolbar({
   onSummaryThesis,
   onThesisDeepDive,
   onSuggestedReadings,
+  onStructuredDiagram,
   onClose
 }: TextSelectionToolbarProps) {
   const [position, setPosition] = useState({ top: 0, left: 0 });
@@ -165,6 +168,12 @@ export default function TextSelectionToolbar({
       icon: Library,
       onClick: onSuggestedReadings,
       color: 'bg-cyan-500 hover:bg-cyan-600'
+    },
+    {
+      label: 'Structured Diagram',
+      icon: GitBranch,
+      onClick: onStructuredDiagram,
+      color: 'bg-indigo-500 hover:bg-indigo-600'
     }
   ];
 

@@ -34,6 +34,7 @@ import { compareMentalities } from "./services/twoDocMentalitiesService";
 import { generateTwoDocQuestionSet } from "./services/twoDocQuestionSetService";
 import { createTwoDocDialogue } from "./services/twoDocDialogueService";
 import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
+import { generateStructuredDiagram } from "./services/structuredDiagramService";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1441,6 +1442,27 @@ Please rewrite the text according to the instructions. Return only the rewritten
     } catch (error) {
       console.error('❌ SUMMARY+THESIS ERROR:', error);
       res.status(500).json({ error: "Failed to generate summary and thesis" });
+    }
+  });
+
+  // Generate structured argument diagram
+  app.post("/api/generate-structured-diagram", async (req, res) => {
+    try {
+      const { selectedText } = req.body;
+      
+      if (!selectedText) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+
+      console.log(`📊 GENERATING STRUCTURED DIAGRAM - Text length: ${selectedText.length} chars`);
+
+      const diagram = await generateStructuredDiagram(selectedText);
+      console.log(`✅ STRUCTURED DIAGRAM GENERATED`);
+
+      res.json({ diagram });
+    } catch (error) {
+      console.error('❌ STRUCTURED DIAGRAM ERROR:', error);
+      res.status(500).json({ error: "Failed to generate structured diagram" });
     }
   });
 
