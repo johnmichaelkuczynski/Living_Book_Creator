@@ -238,42 +238,43 @@ export default function ComparativeDiagramModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-6xl max-h-[90vh] overflow-hidden flex flex-col">
-        <DialogHeader className="flex-shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <DialogTitle className="text-lg">Comparative Diagram</DialogTitle>
-            <div className="flex items-center gap-2">
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={handleCopy}
-                disabled={!diagram}
-                data-testid="button-copy-comparative-diagram"
-              >
-                <Copy className="w-4 h-4" />
-              </Button>
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={handleDownload}
-                disabled={!diagram}
-                data-testid="button-download-comparative-diagram"
-              >
-                <Download className="w-4 h-4" />
-              </Button>
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={onClose}
-                data-testid="button-close-comparative-diagram"
-              >
-                <X className="w-4 h-4" />
-              </Button>
+      <DialogContent className="max-w-6xl p-0">
+        <div className="flex flex-col max-h-[85vh] overflow-hidden">
+          <DialogHeader className="p-6 pb-4 border-b">
+            <div className="flex items-center justify-between gap-2">
+              <DialogTitle className="text-lg">Comparative Diagram</DialogTitle>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={handleCopy}
+                  disabled={!diagram}
+                  data-testid="button-copy-comparative-diagram"
+                >
+                  <Copy className="w-4 h-4" />
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={handleDownload}
+                  disabled={!diagram}
+                  data-testid="button-download-comparative-diagram"
+                >
+                  <Download className="w-4 h-4" />
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={onClose}
+                  data-testid="button-close-comparative-diagram"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
             </div>
-          </div>
-        </DialogHeader>
+          </DialogHeader>
 
-        <ScrollArea className="flex-1 pr-4">
+          <div className="flex-1 overflow-y-auto p-6 pt-4">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-12 space-y-4">
               <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -487,7 +488,8 @@ export default function ComparativeDiagramModal({
               </div>
             </div>
           ) : null}
-        </ScrollArea>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );
