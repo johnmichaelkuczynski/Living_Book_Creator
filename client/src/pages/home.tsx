@@ -591,47 +591,26 @@ export default function Home() {
     setShowFullDocModal(true);
 
     try {
-      if (showOutlineFirst) {
-        const response = await fetch('/api/generate-full-document', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            text: textToUse, 
-            customInstructions: customInstructions || undefined,
-            showOutlineFirst: true 
-          }),
-        });
+      // Always generate full document automatically (outline + full content)
+      const response = await fetch('/api/generate-full-document', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          text: textToUse, 
+          customInstructions: customInstructions || undefined,
+          showOutlineFirst: false 
+        }),
+      });
 
-        if (!response.ok) throw new Error('Failed to generate outline');
-        const data = await response.json();
-        setStrictOutline(data.outline);
-        setFullDocOutput(JSON.stringify(data.outline, null, 2));
+      if (!response.ok) throw new Error('Failed to generate document');
+      const data = await response.json();
+      setStrictOutline(data.outline);
+      setFullDocOutput(data.document);
 
-        toast({
-          title: "Outline Ready",
-          description: "Review the outline, then click 'Continue to Full Document'.",
-        });
-      } else {
-        const response = await fetch('/api/generate-full-document', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            text: textToUse, 
-            customInstructions: customInstructions || undefined,
-            showOutlineFirst: false 
-          }),
-        });
-
-        if (!response.ok) throw new Error('Failed to generate document');
-        const data = await response.json();
-        setStrictOutline(data.outline);
-        setFullDocOutput(data.document);
-
-        toast({
-          title: "Full Document Generated",
-          description: "Your restructured document is ready.",
-        });
-      }
+      toast({
+        title: "Full Document Generated",
+        description: "Your restructured document is ready.",
+      });
     } catch (error) {
       console.error('Full document error:', error);
       toast({
