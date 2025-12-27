@@ -1739,6 +1739,40 @@ Speaker 1: [dialogue]
                   {isGeneratingOutline ? 'Generating outline...' : 'Generating document...'}
                 </span>
               </div>
+            ) : strictOutline && fullDocOutput.startsWith('{') ? (
+              <div className="p-4 space-y-4" data-testid="output-strict-outline">
+                {strictOutline.summary && (
+                  <div className="bg-primary/10 p-4 rounded-md">
+                    <h3 className="font-semibold text-sm text-primary mb-2">Summary</h3>
+                    <p className="text-sm">{strictOutline.summary}</p>
+                  </div>
+                )}
+                <div className="space-y-3">
+                  <h3 className="font-semibold text-sm">Sections ({strictOutline.sections?.length || 0})</h3>
+                  {strictOutline.sections?.map((section: { title: string; description: string; keyThemes?: string[] }, idx: number) => (
+                    <div key={idx} className="border rounded-md p-3 bg-card">
+                      <div className="flex items-start gap-2">
+                        <span className="bg-primary text-primary-foreground text-xs font-bold px-2 py-1 rounded">
+                          {idx + 1}
+                        </span>
+                        <div className="flex-1">
+                          <h4 className="font-medium text-sm">{section.title}</h4>
+                          <p className="text-sm text-muted-foreground mt-1">{section.description}</p>
+                          {section.keyThemes && section.keyThemes.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-2">
+                              {section.keyThemes.map((theme: string, themeIdx: number) => (
+                                <span key={themeIdx} className="text-xs bg-muted px-2 py-0.5 rounded">
+                                  {theme}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             ) : (
               <pre className="whitespace-pre-wrap text-sm p-4 bg-muted rounded-md" data-testid="output-full-document">
                 {fullDocOutput}
