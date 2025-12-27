@@ -274,7 +274,7 @@ export default function ComparativeDiagramModal({
             </div>
           </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto p-6 pt-4">
+          <div className="overflow-y-auto p-6 pt-4" style={{ maxHeight: 'calc(85vh - 80px)' }}>
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-12 space-y-4">
               <Loader2 className="w-8 h-8 animate-spin text-primary" />
