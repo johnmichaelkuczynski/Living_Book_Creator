@@ -1559,6 +1559,18 @@ Speaker 1: [dialogue]
                     </TabsContent>
                     
                     <TabsContent value="text" className="flex-1 flex flex-col space-y-4">
+                      <div className="flex justify-end">
+                        <Button 
+                          variant="outline" 
+                          size="sm" 
+                          onClick={() => setTextInput('')}
+                          disabled={!textInput.trim()}
+                          className="text-xs"
+                          data-testid="button-clear-text-input"
+                        >
+                          Clear
+                        </Button>
+                      </div>
                       <Textarea
                         placeholder="Type or paste your text here..."
                         value={textInput}

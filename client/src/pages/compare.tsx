@@ -803,6 +803,18 @@ export default function ComparePage() {
               
               {/* Text Input Section */}
               <div className="flex-1 flex flex-col space-y-2">
+                <div className="flex justify-end">
+                  <Button 
+                    variant="outline" 
+                    size="sm" 
+                    onClick={() => setTextInput('')}
+                    disabled={!textInput.trim()}
+                    className="text-xs"
+                    data-testid={`button-clear-text-${column}`}
+                  >
+                    Clear
+                  </Button>
+                </div>
                 <Textarea
                   placeholder={`Type or paste your text for Document ${column} here...`}
                   value={textInput}
