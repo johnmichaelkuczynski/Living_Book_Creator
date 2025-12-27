@@ -1115,9 +1115,6 @@ export default function ComparePage() {
                       <Button onClick={handleDualPodcast} size="sm" variant="outline" className="text-xs h-6">
                         Podcast
                       </Button>
-                      <Button size="sm" variant="outline" className="text-xs h-6" disabled title="Coming soon">
-                        Mind Map
-                      </Button>
                       <Button onClick={handleDualTestMe} size="sm" variant="outline" className="text-xs h-6">
                         Test Me
                       </Button>
