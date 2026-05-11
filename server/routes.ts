@@ -226,6 +226,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');
   await fs.mkdir(downloadsDir, { recursive: true }).catch(() => {});
+
+  // ============ Diagnostics ============
+  app.post("/api/diagnostics/run", async (req, res) => {
+    try {
+      const { runFullDiagnostic } = await import("./services/diagnosticsService");
+      const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "http";
+      const host = req.headers["x-forwarded-host"] || req.headers.host;
+      const baseUrl = `${proto}://${host}`;
+      const report = await runFullDiagnostic(baseUrl);
+      res.json(report);
+    } catch (err) {
+      console.error("Diagnostic run error:", err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
   
   // Auth Routes
   

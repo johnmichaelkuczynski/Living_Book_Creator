@@ -7,6 +7,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import Home from "@/pages/home";
 import FormatterPage from "@/pages/formatter";
 import ComparePage from "@/pages/compare";
+import DiagnosticPage from "@/pages/diagnostic";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -15,6 +16,7 @@ function Router() {
       <Route path="/" component={Home} />
       <Route path="/formatter" component={FormatterPage} />
       <Route path="/compare" component={ComparePage} />
+      <Route path="/diagnostic" component={DiagnosticPage} />
       <Route component={NotFound} />
     </Switch>
   );

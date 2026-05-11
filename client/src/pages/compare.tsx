@@ -979,6 +979,17 @@ export default function ComparePage() {
               </div>
             </div>
             <div className="flex items-center space-x-4">
+              <Button
+                variant="outline"
+                onClick={() => window.location.href = '/diagnostic'}
+                className="text-purple-700 border-purple-400 hover:bg-purple-50"
+                data-testid="button-diagnostic"
+              >
+                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19V6l12-3v13M9 19a3 3 0 11-6 0 3 3 0 016 0zm12-3a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                Diagnostic
+              </Button>
               <Button 
                 variant="outline" 
                 onClick={() => window.location.href = '/'}
