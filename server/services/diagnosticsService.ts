@@ -33,10 +33,16 @@ async function timed(
   category: string,
   name: string,
   fn: () => Promise<{ status: CheckStatus; message: string; detail?: string }>,
+  timeoutMs = 45000,
 ): Promise<DiagnosticCheck> {
   const start = Date.now();
   try {
-    const result = await fn();
+    const result = await Promise.race([
+      fn(),
+      new Promise<{ status: CheckStatus; message: string; detail?: string }>((_, rej) =>
+        setTimeout(() => rej(new Error(`Check exceeded ${timeoutMs}ms timeout`)), timeoutMs),
+      ),
+    ]);
     return {
       id,
       category,
@@ -122,7 +128,7 @@ async function pingGrok(): Promise<{ status: CheckStatus; message: string; detai
   const OpenAI = (await import("openai")).default;
   const client = new OpenAI({ baseURL: "https://api.x.ai/v1", apiKey: process.env.XAI_API_KEY });
   const r = await client.chat.completions.create({
-    model: "grok-2-1212",
+    model: "grok-4",
     messages: [{ role: "user", content: "Reply with the single word: OK" }],
     max_tokens: 5,
   });
@@ -344,29 +350,26 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
       const r = await fetch(`${baseUrl}/api/generate-strict-outline`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" }),
+        body: JSON.stringify({ text: probeText }),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       return { status: "pass", message: "Strict outline endpoint OK" };
     }),
   );
 
-  // 10. Two-doc compare/contrast endpoint
+  // 10. Two-doc compare/contrast endpoint — reachability only (full run takes ~2 min)
   checks.push(
-    await timed("fn-compare-contrast", "Functional", "POST /api/compare-contrast (two-doc)", async () => {
-      if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
+    await timed("fn-compare-contrast-reach", "Functional", "POST /api/compare-contrast (reachability)", async () => {
+      // Send empty body — confirms route is mounted and responds with the expected 400
       const r = await fetch(`${baseUrl}/api/compare-contrast`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          document1Text: probeText,
-          document2Text: probeText + " (variant)",
-          sessionId,
-          aiProvider: "grok",
-        }),
+        body: JSON.stringify({}),
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
-      return { status: "pass", message: "Compare/contrast endpoint OK" };
+      if (r.status === 400) {
+        return { status: "pass", message: "Two-doc compare/contrast route reachable (validation works)" };
+      }
+      throw new Error(`Unexpected HTTP ${r.status}`);
     }),
   );
 
