@@ -104,6 +104,7 @@ async function checkSystem(): Promise<DiagnosticCheck[]> {
     { id: "env-anthropic", name: "ANTHROPIC_API_KEY", envVar: "ANTHROPIC_API_KEY" },
     { id: "env-deepseek", name: "DEEPSEEK_API_KEY", envVar: "DEEPSEEK_API_KEY" },
     { id: "env-perplexity", name: "PERPLEXITY_API_KEY", envVar: "PERPLEXITY_API_KEY" },
+    { id: "env-venice", name: "VENICE_API_KEY", envVar: "VENICE_API_KEY" },
     { id: "env-azure-key", name: "AZURE_SPEECH_KEY (TTS)", envVar: "AZURE_SPEECH_KEY" },
     { id: "env-azure-region", name: "AZURE_SPEECH_REGION (TTS)", envVar: "AZURE_SPEECH_REGION" },
   ];
@@ -197,7 +198,7 @@ async function pingPerplexity(): Promise<{ status: CheckStatus; message: string;
     body: JSON.stringify({
       model: "sonar",
       messages: [{ role: "user", content: "Reply with the single word: OK" }],
-      max_tokens: 5,
+      max_tokens: 16,
     }),
   });
   if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
@@ -209,6 +210,29 @@ async function pingPerplexity(): Promise<{ status: CheckStatus; message: string;
   };
 }
 
+async function pingVenice(): Promise<{ status: CheckStatus; message: string; detail?: string }> {
+  if (!process.env.VENICE_API_KEY) return { status: "skip", message: "VENICE_API_KEY not set" };
+  const r = await fetch("https://api.venice.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.VENICE_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: "llama-3.3-70b",
+      messages: [{ role: "user", content: "Reply with the single word: OK" }],
+      max_tokens: 5,
+    }),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+  const data: any = await r.json();
+  return {
+    status: "pass",
+    message: "Venice responded",
+    detail: String(data?.choices?.[0]?.message?.content ?? "").slice(0, 80),
+  };
+}
+
 async function checkProviders(): Promise<DiagnosticCheck[]> {
   return Promise.all([
     timed("ai-grok", "AI Providers", "Grok (xAI) live ping", pingGrok),
@@ -216,6 +240,7 @@ async function checkProviders(): Promise<DiagnosticCheck[]> {
     timed("ai-anthropic", "AI Providers", "Anthropic live ping", pingAnthropic),
     timed("ai-deepseek", "AI Providers", "DeepSeek live ping", pingDeepSeek),
     timed("ai-perplexity", "AI Providers", "Perplexity live ping", pingPerplexity),
+    timed("ai-venice", "AI Providers", "Venice live ping", pingVenice),
   ]);
 }
 

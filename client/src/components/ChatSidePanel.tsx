@@ -187,6 +187,7 @@ export default function ChatSidePanel({
                 <SelectItem value="deepseek">ZHI 3 (DeepSeek)</SelectItem>
                 <SelectItem value="perplexity">ZHI 4 (Perplexity)</SelectItem>
                 <SelectItem value="grok">ZHI 5 (Grok)</SelectItem>
+                <SelectItem value="venice">ZHI 6 (Venice)</SelectItem>
               </SelectContent>
             </Select>
           </div>

@@ -12,6 +12,7 @@ import * as anthropicService from "./services/anthropic";
 import * as deepseekService from "./services/deepseek";
 import * as perplexityService from "./services/perplexity";
 import * as grokService from "./services/grok";
+import * as veniceService from "./services/venice";
 import * as emailService from "./services/email";
 import * as azureSpeechService from "./services/azureSpeech";
 
@@ -873,6 +874,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             case 'grok':
               answer = await grokService.chat(systemPrompt, userPrompt);
               break;
+            case 'venice':
+              answer = await veniceService.chat(systemPrompt, userPrompt);
+              break;
             default:
               answer = await openaiService.chat(systemPrompt, userPrompt);
           }
@@ -975,6 +979,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             break;
           case 'grok':
             answer = await grokService.chat(systemPrompt, userPrompt);
+            break;
+          case 'venice':
+            answer = await veniceService.chat(systemPrompt, userPrompt);
             break;
           default:
             answer = await openaiService.chat(systemPrompt, userPrompt);
@@ -1250,6 +1257,10 @@ Please rewrite the text according to the instructions. Return only the rewritten
         case 'grok':
         case 'zhi5':
           response = await import('./services/grok').then(m => m.generateChatResponse(rewritePrompt, '', []));
+          break;
+        case 'venice':
+        case 'zhi6':
+          response = await import('./services/venice').then(m => m.generateChatResponse(rewritePrompt, '', []));
           break;
         default:
           response = await import('./services/deepseek').then(m => m.generateChatResponse(rewritePrompt, '', []));
@@ -1820,6 +1831,10 @@ Please provide a helpful response based on the selected text. Keep your response
         case 'zhi5':
           generateChatResponse = grokService.generateChatResponse;
           break;
+        case 'venice':
+        case 'zhi6':
+          generateChatResponse = veniceService.generateChatResponse;
+          break;
         case 'deepseek':
         default:
           generateChatResponse = deepseekService.generateChatResponse;
@@ -1892,6 +1907,10 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         case 'grok':
         case 'zhi5':
           generateChatResponse = grokService.generateChatResponse;
+          break;
+        case 'venice':
+        case 'zhi6':
+          generateChatResponse = veniceService.generateChatResponse;
           break;
         case 'deepseek':
         default:
@@ -1997,6 +2016,11 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         case 'zhi5':
           console.log(`✅ PROVIDER DEBUG - Global Chat Using Grok (ZHI 5) service`);
           generateChatResponse = grokService.generateChatResponse;
+          break;
+        case 'venice':
+        case 'zhi6':
+          console.log(`✅ PROVIDER DEBUG - Global Chat Using Venice (ZHI 6) service`);
+          generateChatResponse = veniceService.generateChatResponse;
           break;
         case 'deepseek':
         default:
@@ -2423,6 +2447,10 @@ IMPORTANT: Provide ONLY the rewritten text. Do not include any commentary, expla
         case 'zhi5':
           generateChatResponse = grokService.generateChatResponse;
           break;
+        case 'venice':
+        case 'zhi6':
+          generateChatResponse = veniceService.generateChatResponse;
+          break;
         case 'deepseek':
         default:
           generateChatResponse = deepseekService.generateChatResponse;
@@ -2732,6 +2760,10 @@ Instructions: ${instructions}
         case 'zhi5':
           generateChatResponse = grokService.generateChatResponse;
           break;
+        case 'venice':
+        case 'zhi6':
+          generateChatResponse = veniceService.generateChatResponse;
+          break;
         case 'deepseek':
         default:
           generateChatResponse = deepseekService.generateChatResponse;
@@ -2860,6 +2892,10 @@ Important: Format your response exactly as specified with "Thesis:" and "Summary
         case 'zhi5':
           generateChatResponse = grokService.generateChatResponse;
           break;
+        case 'venice':
+        case 'zhi6':
+          generateChatResponse = veniceService.generateChatResponse;
+          break;
         case 'deepseek':
         default:
           generateChatResponse = deepseekService.generateChatResponse;
@@ -2940,6 +2976,10 @@ ${selectedText}
         case 'zhi5':
           generateChatResponse = grokService.generateChatResponse;
           break;
+        case 'venice':
+        case 'zhi6':
+          generateChatResponse = veniceService.generateChatResponse;
+          break;
         case 'deepseek':
         default:
           generateChatResponse = deepseekService.generateChatResponse;
@@ -3011,6 +3051,10 @@ Important: Format each entry exactly as specified: "Title by Author — [relevan
         case 'grok':
         case 'zhi5':
           generateChatResponse = grokService.generateChatResponse;
+          break;
+        case 'venice':
+        case 'zhi6':
+          generateChatResponse = veniceService.generateChatResponse;
           break;
         case 'deepseek':
         default:

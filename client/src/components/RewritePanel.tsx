@@ -483,6 +483,7 @@ export default function RewritePanel({ document, isOpen, onClose, onApplyChunkTo
                       <SelectItem value="deepseek">ZHI 3</SelectItem>
                       <SelectItem value="perplexity">ZHI 4</SelectItem>
                       <SelectItem value="grok">ZHI 5</SelectItem>
+                      <SelectItem value="venice">ZHI 6 (Venice)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
