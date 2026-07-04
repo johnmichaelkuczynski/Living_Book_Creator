@@ -224,7 +224,7 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
-  // Clerk auth (Google login) + visitor tracking
+  // Direct Google OAuth login + visitor tracking
   const { setupAuth, registerAuthRoutes } = await import("./replit_integrations/auth");
   await setupAuth(app);
   registerAuthRoutes(app);
@@ -257,7 +257,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
   
   // Auth Routes
-  // Legacy username/password auth is permanently disabled — Google (Clerk) is
+  // Legacy username/password auth is permanently disabled — Google is
   // the only login method. These endpoints return 410 Gone so nothing can
   // create legacy sessions.
   app.post("/api/auth/register", (_req, res) => {
@@ -268,64 +268,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.status(410).json({ error: "Password login is disabled. Sign in with Google." });
   });
   
-  // Logout
-  app.post("/api/auth/logout", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      
-      if (sessionToken) {
-        await storage.deleteUserSession(sessionToken);
-      }
-      
-      res.json({ success: true });
-      
-    } catch (error) {
-      console.error("Logout error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to logout" 
-      });
-    }
-  });
-  
-  // Get current user
-  app.get("/api/auth/me", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(401).json({ error: "User not found" });
-      }
-      
-      // For debug user jmk, ensure unlimited credits (999,999,999)
-      if (user.username.toLowerCase() === 'jmk' && user.credits < 999999999) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      
-      res.json({
-        id: user.id,
-        username: user.username,
-        credits: user.credits
-      });
-      
-    } catch (error) {
-      console.error("Get user error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to get user" 
-      });
-    }
-  });
-  
+  // /api/auth/logout and /api/auth/me are handled by the Google OAuth module
+  // (registered in setupAuth above).
+
   // Credit Management Routes
   
   // Create Stripe checkout session for credit purchase

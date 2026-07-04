@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { authStorage } from "./storage";
-import { isAuthenticated, getClerkConfig, getClerkUser } from "./clerk";
+import { isAuthenticated, type SessionUser } from "./google";
 
 const ADMIN_EMAIL = "johnmichaelkuczynski@gmail.com";
 
@@ -9,48 +9,26 @@ function isAdminEmail(email: string | null): boolean {
 }
 
 export function registerAuthRoutes(app: Express): void {
-  // Public: Clerk publishable key for the frontend
-  app.get("/api/auth/config", async (req, res) => {
-    try {
-      const { publishableKey } = await getClerkConfig(req.hostname);
-      res.json({ publishableKey });
-    } catch (error) {
-      console.error("Error fetching auth config:", error);
-      res.status(500).json({ message: "Auth is not configured" });
-    }
-  });
-
   // Get current authenticated user (also records a throttled visit)
   app.get("/api/auth/user", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.clerkUserId as string;
-      const clerkUser = await getClerkUser(userId);
-
-      // Keep a local copy of the account
-      await authStorage.upsertUser({
-        id: clerkUser.id,
-        email: clerkUser.email,
-        firstName: clerkUser.firstName,
-        lastName: clerkUser.lastName,
-        profileImageUrl: clerkUser.profileImageUrl,
-      });
+      const session = req.authUser as SessionUser;
+      const user = await authStorage.getUser(session.uid);
 
       // Record a visit (throttled to once per hour per user)
       try {
-        const name =
-          [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") || null;
-        await authStorage.recordVisit(userId, clerkUser.email, name);
+        await authStorage.recordVisit(session.uid, session.email, session.name);
       } catch (err) {
         console.error("Failed to record visit:", err);
       }
 
       res.json({
-        id: clerkUser.id,
-        email: clerkUser.email,
-        firstName: clerkUser.firstName,
-        lastName: clerkUser.lastName,
-        profileImageUrl: clerkUser.profileImageUrl,
-        isAdmin: isAdminEmail(clerkUser.email),
+        id: session.uid,
+        email: user?.email ?? session.email,
+        firstName: user?.firstName ?? null,
+        lastName: user?.lastName ?? null,
+        profileImageUrl: user?.profileImageUrl ?? null,
+        isAdmin: isAdminEmail(user?.email ?? session.email),
       });
     } catch (error) {
       console.error("Error fetching user:", error);
@@ -61,8 +39,8 @@ export function registerAuthRoutes(app: Express): void {
   // Admin-only: visitor list + stats. Only the site owner account can access.
   app.get("/api/admin/visits", isAuthenticated, async (req: any, res) => {
     try {
-      const clerkUser = await getClerkUser(req.clerkUserId as string);
-      if (!isAdminEmail(clerkUser.email)) {
+      const session = req.authUser as SessionUser;
+      if (!isAdminEmail(session.email)) {
         return res.status(403).json({ message: "Forbidden" });
       }
 

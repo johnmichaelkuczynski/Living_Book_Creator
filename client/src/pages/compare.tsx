@@ -27,7 +27,7 @@ import SynthesizeDocumentsModal from "@/components/SynthesizeDocumentsModal";
 import DualTextSelectionInterface from "@/components/DualTextSelectionInterface";
 import ComparativeDiagramModal from "@/components/ComparativeDiagramModal";
 import ProgressModal from "@/components/ProgressModal";
-import { useAuth as useClerkAuth } from "@/hooks/use-auth";
+import { useAuth as useGoogleAuth } from "@/hooks/use-auth";
 import { useAuth } from "@/contexts/AuthContext";
 
 // Using any type to match existing codebase pattern
@@ -35,7 +35,7 @@ type Document = any;
 
 export default function ComparePage() {
   const { user, logout } = useAuth();
-  const { user: clerkUser, signOut } = useClerkAuth();
+  const { user: authUser, signOut } = useGoogleAuth();
   const [documentA, setDocumentA] = useState<Document | null>(null);
   const [documentB, setDocumentB] = useState<Document | null>(null);
   const [isUploadingA, setIsUploadingA] = useState(false);
@@ -1026,8 +1026,8 @@ export default function ComparePage() {
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  {clerkUser?.email && (
-                    <span className="text-sm text-gray-700" data-testid="text-user-email">{clerkUser.email}</span>
+                  {authUser?.email && (
+                    <span className="text-sm text-gray-700" data-testid="text-user-email">{authUser.email}</span>
                   )}
                   <Button 
                     variant="ghost" 

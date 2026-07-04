@@ -14,6 +14,7 @@ export interface VisitStats {
 export interface IAuthStorage {
   getUser(id: string): Promise<AuthUser | undefined>;
   upsertUser(user: UpsertAuthUser): Promise<AuthUser>;
+  recordLogin(userId: string, email: string | null, name: string | null): Promise<void>;
   recordVisit(userId: string, email: string | null, name: string | null): Promise<void>;
   getVisitStats(): Promise<VisitStats>;
 }
@@ -37,6 +38,11 @@ class AuthStorage implements IAuthStorage {
       })
       .returning();
     return user;
+  }
+
+  // Records a login event (one row per successful OAuth callback, no throttle).
+  async recordLogin(userId: string, email: string | null, name: string | null): Promise<void> {
+    await db.insert(visits).values({ userId, email, name });
   }
 
   // Records a visit, at most one per user per hour, so page reloads don't inflate counts.

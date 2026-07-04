@@ -1,75 +1,43 @@
-import { useState } from "react";
-import { useSignIn } from "@clerk/clerk-react";
 import { BookOpen } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { SiGoogle } from "react-icons/si";
 
+// One button, plain link: click 1 goes straight to /api/auth/google which
+// 302s to Google's account chooser (click 2), then the user is in the app.
 export default function SignInPage() {
-  const { signIn, isLoaded } = useSignIn();
-  const [busy, setBusy] = useState(false);
+  const href = "/api/auth/google";
 
-  const signInWithGoogle = async () => {
-    if (!signIn) return;
-    setBusy(true);
-    try {
-      const inIframe = window.self !== window.top;
-      if (!inIframe) {
-        // Normal browser tab (production): straight redirect, 2-click flow.
-        await signIn.authenticateWithRedirect({
-          strategy: "oauth_google",
-          redirectUrl: "/sso-callback",
-          redirectUrlComplete: "/",
-        });
-        return;
-      }
-
-      // Embedded preview (iframe): Google blocks its sign-in page inside
-      // iframes (403). Build the OAuth URL and break out to the top window.
-      const attempt = await signIn.create({
-        strategy: "oauth_google",
-        redirectUrl: `${window.location.origin}/sso-callback`,
-        actionCompleteRedirectUrl: "/",
-      });
-      const url =
-        attempt.firstFactorVerification.externalVerificationRedirectURL;
-      if (!url) throw new Error("No OAuth redirect URL returned");
+  // Google blocks its sign-in page inside iframes (the Replit preview).
+  // In that case break out to the top window; on the real site this is a
+  // normal same-tab navigation.
+  const onClick = (e: React.MouseEvent) => {
+    if (window.self !== window.top) {
+      e.preventDefault();
       try {
-        window.top!.location.href = url.href;
+        window.top!.location.href = href;
       } catch {
-        window.open(url.href, "_blank");
-        setBusy(false);
+        window.open(href, "_blank");
       }
-    } catch (err) {
-      console.error("Google sign-in failed:", err);
-      setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-950 dark:to-gray-900 p-6">
-      <div className="flex items-center gap-3 mb-8 text-gray-900 dark:text-gray-100">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-indigo-50 to-white px-4">
+      <div className="flex items-center gap-2 mb-8">
         <BookOpen className="w-8 h-8 text-indigo-600" />
-        <span className="text-2xl font-bold" data-testid="text-app-title">
-          Living Book Creator
-        </span>
+        <h1 className="text-2xl font-bold text-gray-900">Living Book Creator</h1>
       </div>
-      <div className="w-full max-w-sm rounded-xl bg-white dark:bg-gray-900 shadow-lg border border-gray-200 dark:border-gray-800 p-8 text-center">
-        <h1 className="text-xl font-semibold mb-2 text-gray-900 dark:text-gray-100">
-          Sign in
-        </h1>
-        <p className="text-sm text-gray-500 mb-6">
-          Use your Google account to continue.
-        </p>
-        <Button
-          size="lg"
-          className="w-full text-base"
-          onClick={signInWithGoogle}
-          disabled={!isLoaded || busy}
-          data-testid="button-google-login"
+      <div className="w-full max-w-sm rounded-2xl bg-white shadow-xl border border-gray-100 p-8">
+        <h2 className="text-lg font-semibold text-gray-900 mb-2">Sign in</h2>
+        <p className="text-sm text-gray-600 mb-6">Use your Google account to continue.</p>
+        <a
+          href={href}
+          onClick={onClick}
+          className="flex w-full items-center justify-center gap-3 rounded-lg bg-[#1a90f0] hover:bg-[#1683db] text-white font-medium py-2.5 px-4 transition-colors"
+          data-testid="button-google-signin"
         >
-          <SiGoogle className="w-4 h-4 mr-2" />
-          {busy ? "Redirecting..." : "Continue with Google"}
-        </Button>
+          <SiGoogle className="w-4 h-4" />
+          Sign in with Google
+        </a>
       </div>
     </div>
   );

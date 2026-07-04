@@ -1,7 +1,4 @@
-import { useEffect, useState } from "react";
 import { Switch, Route, Link } from "wouter";
-import { ClerkProvider, AuthenticateWithRedirectCallback } from "@clerk/clerk-react";
-import { publishableKeyFromHost } from "@clerk/shared/keys";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -29,16 +26,7 @@ function Router() {
   }
 
   if (!isAuthenticated) {
-    return (
-      <Switch>
-        <Route path="/sso-callback">
-          <AuthenticateWithRedirectCallback signUpFallbackRedirectUrl="/" signInFallbackRedirectUrl="/" />
-        </Route>
-        <Route>
-          <SignInPage />
-        </Route>
-      </Switch>
-    );
+    return <SignInPage />;
   }
 
   return (
@@ -77,103 +65,16 @@ function Router() {
   );
 }
 
-function fapiHostFromKey(pk: string): string | null {
-  try {
-    const host = atob(pk.split("_")[2]).replace(/\$$/, "");
-    return host || null;
-  } catch {
-    return null;
-  }
-}
-
-// Dev instances: if the browser carries a stale __clerk_db_jwt cookie (e.g. after
-// the Clerk instance was re-provisioned), ClerkJS fails to initialize with
-// "dev_browser_unauthenticated" forever. Detect and purge the stale token first.
-async function purgeStaleDevBrowser(pk: string): Promise<void> {
-  if (!pk.startsWith("pk_test_")) return;
-  const host = fapiHostFromKey(pk);
-  if (!host) return;
-  const match = document.cookie.match(/(?:^|;\s*)__clerk_db_jwt=([^;]+)/);
-  if (!match) return;
-  try {
-    const res = await fetch(
-      `https://${host}/v1/environment?_clerk_js_version=5&__clerk_db_jwt=${encodeURIComponent(match[1])}`
-    );
-    if (res.status === 401) {
-      document.cookie.split(";").forEach((c) => {
-        const name = c.split("=")[0].trim();
-        if (name.startsWith("__clerk") || name.startsWith("__client") || name.startsWith("__session")) {
-          document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
-        }
-      });
-      Object.keys(localStorage)
-        .filter((k) => /clerk/i.test(k))
-        .forEach((k) => localStorage.removeItem(k));
-    }
-  } catch {
-    // network failure — let ClerkJS try anyway
-  }
-}
-
 function App() {
-  const [publishableKey, setPublishableKey] = useState<string | null>(null);
-  const [configError, setConfigError] = useState(false);
-
-  useEffect(() => {
-    const init = async (key: string) => {
-      await purgeStaleDevBrowser(key);
-      setPublishableKey(key);
-    };
-    try {
-      // Replit-managed Clerk: production keys are derived from the host;
-      // dev falls back to the env key. FAPI traffic goes through our proxy.
-      const key = publishableKeyFromHost(
-        window.location.hostname,
-        import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
-      );
-      init(key);
-    } catch {
-      setConfigError(true);
-    }
-  }, []);
-
-  if (configError) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-red-600">
-        Sign-in is temporarily unavailable. Please refresh the page.
-      </div>
-    );
-  }
-
-  if (!publishableKey) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-gray-500">
-        Loading...
-      </div>
-    );
-  }
-
   return (
-    <ClerkProvider
-      publishableKey={publishableKey}
-      // Production keys are host-derived and served through our own proxy.
-      // Dev instances talk to their *.clerk.accounts.dev FAPI directly.
-      proxyUrl={
-        publishableKey.startsWith("pk_test_")
-          ? undefined
-          : `${window.location.origin}/api/__clerk`
-      }
-      afterSignOutUrl="/"
-    >
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <TooltipProvider>
-            <Toaster />
-            <Router />
-          </TooltipProvider>
-        </AuthProvider>
-      </QueryClientProvider>
-    </ClerkProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <TooltipProvider>
+          <Toaster />
+          <Router />
+        </TooltipProvider>
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }
 

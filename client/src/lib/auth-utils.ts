@@ -2,7 +2,7 @@ export function isUnauthorizedError(error: Error): boolean {
   return /^401: .*Unauthorized/.test(error.message);
 }
 
-// Redirect to the Clerk sign-in page with a toast notification
+// Redirect to the sign-in page with a toast notification
 export function redirectToLogin(toast?: (options: { title: string; description: string; variant: string }) => void) {
   if (toast) {
     toast({

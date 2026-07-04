@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useAuth as useClerkAuth, useClerk } from "@clerk/clerk-react";
+import { queryClient } from "@/lib/queryClient";
 
 export interface AuthUserWithAdmin {
   id: string;
@@ -11,12 +11,8 @@ export interface AuthUserWithAdmin {
 }
 
 export function useAuth() {
-  const { isLoaded, isSignedIn } = useClerkAuth();
-  const clerk = useClerk();
-
-  const { data: user, isLoading: userLoading } = useQuery<AuthUserWithAdmin | null>({
+  const { data: user, isLoading } = useQuery<AuthUserWithAdmin | null>({
     queryKey: ["/api/auth/user"],
-    enabled: !!isLoaded && !!isSignedIn,
     retry: false,
     staleTime: 1000 * 60 * 5,
     queryFn: async () => {
@@ -27,10 +23,19 @@ export function useAuth() {
     },
   });
 
+  const signOut = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } finally {
+      queryClient.setQueryData(["/api/auth/user"], null);
+      window.location.href = "/";
+    }
+  };
+
   return {
     user: user ?? null,
-    isLoading: !isLoaded || (!!isSignedIn && userLoading),
-    isAuthenticated: !!isSignedIn,
-    signOut: () => clerk.signOut(),
+    isLoading,
+    isAuthenticated: !!user,
+    signOut,
   };
 }
