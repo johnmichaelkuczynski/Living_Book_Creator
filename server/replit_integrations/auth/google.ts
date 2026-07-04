@@ -19,7 +19,9 @@ export interface SessionUser {
 }
 
 function requireEnv(name: string): string {
-  const v = process.env[name];
+  // Strip ordinary and non-breaking whitespace — pasted secrets often carry
+  // an invisible leading \u00A0 which Google rejects as invalid_client.
+  const v = process.env[name]?.replace(/^[\s\u00A0\u200B]+|[\s\u00A0\u200B]+$/g, "");
   if (!v) throw new Error(`${name} is not set. Add it in the Secrets panel.`);
   return v;
 }
@@ -40,8 +42,12 @@ function encodeSession(user: SessionUser): string {
 
 function decodeSession(token: string | undefined): SessionUser | null {
   if (!token) return null;
-  const secret = process.env.SESSION_SECRET;
-  if (!secret) return null;
+  let secret: string;
+  try {
+    secret = requireEnv("SESSION_SECRET");
+  } catch {
+    return null;
+  }
   const dot = token.lastIndexOf(".");
   if (dot <= 0) return null;
   const payload = token.slice(0, dot);
@@ -74,8 +80,17 @@ function parseCookies(req: Request): Record<string, string> {
   return out;
 }
 
+// Forwarded headers can be comma-separated chains behind multiple proxies;
+// always take the first (client-facing) value.
+function firstForwarded(value: string | string[] | undefined): string | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (!raw) return null;
+  const first = raw.split(",")[0].trim();
+  return first || null;
+}
+
 function isSecure(req: Request): boolean {
-  const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol;
+  const proto = firstForwarded(req.headers["x-forwarded-proto"]) || req.protocol;
   return proto === "https";
 }
 
@@ -103,7 +118,8 @@ function clearCookie(res: Response, name: string, secure: boolean): void {
 }
 
 function callbackUrl(req: Request): string {
-  const host = (req.headers["x-forwarded-host"] as string) || req.headers.host || "";
+  const host =
+    firstForwarded(req.headers["x-forwarded-host"]) || req.headers.host || "";
   const proto = isSecure(req) || !host.startsWith("localhost") ? "https" : "http";
   return `${proto}://${host}/api/auth/google/callback`;
 }
@@ -212,6 +228,10 @@ export async function setupAuth(app: Express): Promise<void> {
       };
       if (!info.sub || !info.email) {
         return res.status(502).send("Google did not return an email for this account.");
+      }
+      // Admin access is email-based, so only accept Google-verified emails.
+      if (info.email_verified === false) {
+        return res.status(403).send("This Google account's email address is not verified.");
       }
 
       const userId = `google:${info.sub}`;

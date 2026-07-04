@@ -10,6 +10,13 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+**July 4, 2026**:
+- Removed Clerk entirely. Login is now direct Google OAuth 2.0 (hand-rolled authorization-code flow) using the owner's shared Google OAuth client (GOOGLE_OAUTH_CLIENT_ID/SECRET from Account Vault)
+- Sessions: HMAC-signed httpOnly SameSite=Lax cookies (SESSION_SECRET), 30-day expiry
+- Routes: GET /api/auth/google (302 to Google), GET /api/auth/google/callback (upsert user + login event + session), POST /api/auth/logout, GET /api/auth/me
+- Admin page unchanged; server-side email gate (johnmichaelkuczynski@gmail.com) now checks the session
+- Each domain's callback URL must be registered in the shared client's Authorized redirect URIs in Google Cloud Console
+
 **December 27, 2025**:
 - Added Structured Diagram feature: analyzes argumentative structure with main thesis, sub-theses, supporting arguments (with evidence/reasoning), auxiliary arguments, critiques/rebuttals, and concluding formulation
 - Implemented structuredDiagramService.ts using outline-based multi-section generation pattern with complexity calculation

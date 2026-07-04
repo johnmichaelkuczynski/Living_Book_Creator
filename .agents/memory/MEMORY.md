@@ -1,1 +1,1 @@
-- [Clerk auth setup](clerk-auth-setup.md) — app now runs the Replit-MANAGED whitelabel instance (per-app keys, auto production swap at publish); Google-only enforced at the /api/__clerk proxy.
+- [Google OAuth auth](google-oauth-auth.md) — Clerk is GONE by owner mandate; direct Google OAuth with shared vault creds + HMAC cookie sessions; never reintroduce a third-party auth service.
