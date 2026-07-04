@@ -12,7 +12,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { AuthDialog } from '@/components/AuthDialog';
+import { useAuth as useClerkAuth } from '@/hooks/use-auth';
 import { AddCreditsDialog } from '@/components/AddCreditsDialog';
 import FileUpload from '@/components/FileUpload';
 import SmartDocumentViewer from '@/components/SmartDocumentViewer';
@@ -94,7 +94,7 @@ export default function Home() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { user, logout, updateCredits } = useAuth();
-  const [showAuthDialog, setShowAuthDialog] = useState(false);
+  const { user: clerkUser, signOut } = useClerkAuth();
   const [showAddCreditsDialog, setShowAddCreditsDialog] = useState(false);
 
   // Simple client-side chunking function
@@ -1212,22 +1212,26 @@ Speaker 1: [dialogue]
                   </Button>
                 </div>
               ) : (
-                <Button 
-                  variant="outline" 
-                  size="sm"
-                  onClick={() => setShowAuthDialog(true)}
-                  data-testid="button-open-auth"
-                >
-                  <User className="w-4 h-4 mr-2" />
-                  Login
-                </Button>
+                <div className="flex items-center gap-2">
+                  {clerkUser?.email && (
+                    <span className="text-sm text-gray-700" data-testid="text-user-email">{clerkUser.email}</span>
+                  )}
+                  <Button 
+                    variant="ghost" 
+                    size="sm"
+                    onClick={() => signOut()}
+                    data-testid="button-sign-out"
+                  >
+                    <LogOut className="w-4 h-4 mr-2" />
+                    Sign out
+                  </Button>
+                </div>
               )}
             </div>
           </div>
         </div>
       </header>
       
-      <AuthDialog open={showAuthDialog} onOpenChange={setShowAuthDialog} />
       <AddCreditsDialog 
         open={showAddCreditsDialog} 
         onOpenChange={setShowAddCreditsDialog}

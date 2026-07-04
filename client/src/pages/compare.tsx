@@ -27,7 +27,7 @@ import SynthesizeDocumentsModal from "@/components/SynthesizeDocumentsModal";
 import DualTextSelectionInterface from "@/components/DualTextSelectionInterface";
 import ComparativeDiagramModal from "@/components/ComparativeDiagramModal";
 import ProgressModal from "@/components/ProgressModal";
-import { AuthDialog } from "@/components/AuthDialog";
+import { useAuth as useClerkAuth } from "@/hooks/use-auth";
 import { useAuth } from "@/contexts/AuthContext";
 
 // Using any type to match existing codebase pattern
@@ -35,7 +35,7 @@ type Document = any;
 
 export default function ComparePage() {
   const { user, logout } = useAuth();
-  const [showAuthDialog, setShowAuthDialog] = useState(false);
+  const { user: clerkUser, signOut } = useClerkAuth();
   const [documentA, setDocumentA] = useState<Document | null>(null);
   const [documentB, setDocumentB] = useState<Document | null>(null);
   const [isUploadingA, setIsUploadingA] = useState(false);
@@ -1025,15 +1025,20 @@ export default function ComparePage() {
                   </Button>
                 </div>
               ) : (
-                <Button 
-                  variant="outline" 
-                  size="sm"
-                  onClick={() => setShowAuthDialog(true)}
-                  data-testid="button-open-auth"
-                >
-                  <User className="w-4 h-4 mr-2" />
-                  Login
-                </Button>
+                <div className="flex items-center gap-2">
+                  {clerkUser?.email && (
+                    <span className="text-sm text-gray-700" data-testid="text-user-email">{clerkUser.email}</span>
+                  )}
+                  <Button 
+                    variant="ghost" 
+                    size="sm"
+                    onClick={() => signOut()}
+                    data-testid="button-sign-out"
+                  >
+                    <LogOut className="w-4 h-4 mr-2" />
+                    Sign out
+                  </Button>
+                </div>
               )}
             </div>
           </div>
@@ -1521,8 +1526,6 @@ export default function ComparePage() {
             </div>
           </div>
         )}
-
-        <AuthDialog open={showAuthDialog} onOpenChange={setShowAuthDialog} />
 
         {/* Comparative Diagram Modal */}
         <ComparativeDiagramModal
