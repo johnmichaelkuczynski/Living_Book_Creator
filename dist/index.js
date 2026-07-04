@@ -7297,7 +7297,8 @@ app.use((req, res, next) => {
     res.status(status).json({ message });
     throw err;
   });
-  if (app.get("env") === "development") {
+  const isDeployment = !!process.env.REPLIT_DEPLOYMENT;
+  if (process.env.NODE_ENV === "development" && !isDeployment) {
     await setupVite(app, server);
   } else {
     serveStatic(app);

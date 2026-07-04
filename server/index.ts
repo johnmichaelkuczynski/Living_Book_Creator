@@ -50,7 +50,11 @@ app.use((req, res, next) => {
   // importantly only setup vite in development and after
   // setting up all the other routes so the catch-all route
   // doesn't interfere with the other routes
-  if (app.get("env") === "development") {
+  // Only use the Vite dev server when explicitly running in development
+  // outside of a Replit deployment. In production (deployments) always
+  // serve the pre-built static files, regardless of NODE_ENV.
+  const isDeployment = !!process.env.REPLIT_DEPLOYMENT;
+  if (process.env.NODE_ENV === "development" && !isDeployment) {
     await setupVite(app, server);
   } else {
     serveStatic(app);
