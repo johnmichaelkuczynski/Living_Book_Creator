@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   Dialog,
-  DialogContent,
+  DraggableDialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -167,7 +167,7 @@ export default function StructuredDiagramModal({
   const isGeneratingState = externalIsGenerating || isLoading;
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) = modal={false}> !open && onClose()}>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()} modal={false}>
       <DraggableDialogContent className="max-w-4xl p-0">
         <div className="flex flex-col max-h-[85vh] overflow-hidden">
           <DialogHeader data-dialog-drag-handle className="cursor-move select-none flex flex-row items-center justify-between gap-2 p-6 pb-4 border-b">

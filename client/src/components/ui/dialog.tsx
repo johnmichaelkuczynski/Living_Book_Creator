@@ -77,9 +77,11 @@ const DraggableDialogContent = React.forwardRef<
     }
     const onMove = (ev: PointerEvent) => {
       if (!dragState.current) return
+      const maxX = window.innerWidth / 2 - 40
+      const maxY = window.innerHeight / 2 - 40
       setOffset({
-        x: dragState.current.baseX + (ev.clientX - dragState.current.startX),
-        y: dragState.current.baseY + (ev.clientY - dragState.current.startY),
+        x: Math.min(maxX, Math.max(-maxX, dragState.current.baseX + (ev.clientX - dragState.current.startX))),
+        y: Math.min(maxY, Math.max(-maxY, dragState.current.baseY + (ev.clientY - dragState.current.startY))),
       })
     }
     const onUp = () => {
