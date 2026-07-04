@@ -3,16 +3,18 @@
 import { clerkMiddleware, getAuth, createClerkClient } from "@clerk/express";
 import type { Express, RequestHandler } from "express";
 
+// Only use the keys the user provides: CLERK_SECRET_KEY + VITE_CLERK_PUBLISHABLE_KEY.
+// Deliberately ignore CLERK_PUBLISHABLE_KEY (leftover from an old auto-setup).
+const PUBLISHABLE_KEY = process.env.VITE_CLERK_PUBLISHABLE_KEY;
+
 const clerkClient = createClerkClient({
   secretKey: process.env.CLERK_SECRET_KEY,
-  publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
+  publishableKey: PUBLISHABLE_KEY,
 });
 
 export async function getClerkConfig(): Promise<{ publishableKey: string }> {
-  const publishableKey =
-    process.env.VITE_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY;
-  if (!publishableKey) throw new Error("Clerk publishable key is not configured");
-  return { publishableKey };
+  if (!PUBLISHABLE_KEY) throw new Error("Clerk publishable key is not configured");
+  return { publishableKey: PUBLISHABLE_KEY };
 }
 
 export interface ClerkUserInfo {
@@ -56,15 +58,15 @@ export const isAuthenticated: RequestHandler = (req: any, res, next) => {
 
 // Mounts Clerk's session middleware (reads __session cookie or Authorization header).
 export async function setupAuth(app: Express): Promise<void> {
-  if (!process.env.CLERK_SECRET_KEY || !process.env.CLERK_PUBLISHABLE_KEY) {
+  if (!process.env.CLERK_SECRET_KEY || !PUBLISHABLE_KEY) {
     console.error("Clerk env vars missing - auth will not work");
     return;
   }
   app.use(
     clerkMiddleware({
       secretKey: process.env.CLERK_SECRET_KEY,
-      publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
+      publishableKey: PUBLISHABLE_KEY,
     })
   );
-  console.log("Clerk auth ready (managed instance)");
+  console.log("Clerk auth ready");
 }

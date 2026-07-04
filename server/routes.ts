@@ -229,6 +229,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   await setupAuth(app);
   registerAuthRoutes(app);
 
+  if (process.env.NODE_ENV !== "production") {
+    app.get("/__clear", (_req, res) => {
+      res.send(
+        `<script>try{localStorage.clear();sessionStorage.clear();document.cookie.split(";").forEach(c=>{const n=c.split("=")[0].trim();document.cookie=n+"=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/";});}catch(e){}</script>cleared`
+      );
+    });
+  }
+
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');
   await fs.mkdir(downloadsDir, { recursive: true }).catch(() => {});

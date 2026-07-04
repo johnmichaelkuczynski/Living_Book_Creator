@@ -78,15 +78,60 @@ function Router() {
 
 const ENV_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
 
+function fapiHostFromKey(pk: string): string | null {
+  try {
+    const host = atob(pk.split("_")[2]).replace(/\$$/, "");
+    return host || null;
+  } catch {
+    return null;
+  }
+}
+
+// Dev instances: if the browser carries a stale __clerk_db_jwt cookie (e.g. after
+// the Clerk instance was re-provisioned), ClerkJS fails to initialize with
+// "dev_browser_unauthenticated" forever. Detect and purge the stale token first.
+async function purgeStaleDevBrowser(pk: string): Promise<void> {
+  if (!pk.startsWith("pk_test_")) return;
+  const host = fapiHostFromKey(pk);
+  if (!host) return;
+  const match = document.cookie.match(/(?:^|;\s*)__clerk_db_jwt=([^;]+)/);
+  if (!match) return;
+  try {
+    const res = await fetch(
+      `https://${host}/v1/environment?_clerk_js_version=5&__clerk_db_jwt=${encodeURIComponent(match[1])}`
+    );
+    if (res.status === 401) {
+      document.cookie.split(";").forEach((c) => {
+        const name = c.split("=")[0].trim();
+        if (name.startsWith("__clerk") || name.startsWith("__client") || name.startsWith("__session")) {
+          document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
+        }
+      });
+      Object.keys(localStorage)
+        .filter((k) => /clerk/i.test(k))
+        .forEach((k) => localStorage.removeItem(k));
+    }
+  } catch {
+    // network failure — let ClerkJS try anyway
+  }
+}
+
 function App() {
-  const [publishableKey, setPublishableKey] = useState<string | null>(ENV_PUBLISHABLE_KEY ?? null);
+  const [publishableKey, setPublishableKey] = useState<string | null>(null);
   const [configError, setConfigError] = useState(false);
 
   useEffect(() => {
-    if (ENV_PUBLISHABLE_KEY) return;
+    const init = async (key: string) => {
+      await purgeStaleDevBrowser(key);
+      setPublishableKey(key);
+    };
+    if (ENV_PUBLISHABLE_KEY) {
+      init(ENV_PUBLISHABLE_KEY);
+      return;
+    }
     fetch("/api/auth/config")
       .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data) => setPublishableKey(data.publishableKey))
+      .then((data) => init(data.publishableKey))
       .catch(() => setConfigError(true));
   }, []);
 
