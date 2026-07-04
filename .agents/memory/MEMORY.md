@@ -1,1 +1,1 @@
-- [Clerk auth setup](clerk-auth-setup.md) — use the user's own Clerk app via connector; scrub leftover CLERK_* env vars or prod hits handshake redirect loops; never run managed whitelabel setup.
+- [Clerk auth setup](clerk-auth-setup.md) — app now runs the Replit-MANAGED whitelabel instance (per-app keys, auto production swap at publish); Google-only enforced at the /api/__clerk proxy.

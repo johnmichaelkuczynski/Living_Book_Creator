@@ -1,8 +1,11 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { clerkProxy } from "./replit_integrations/auth";
 import { setupVite, serveStatic, log } from "./vite";
 
 const app = express();
+// Clerk Frontend API proxy — must be mounted BEFORE body parsers (raw bytes).
+app.use("/api/__clerk", clerkProxy);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: false, limit: '50mb' }));
 

@@ -10,9 +10,9 @@ function isAdminEmail(email: string | null): boolean {
 
 export function registerAuthRoutes(app: Express): void {
   // Public: Clerk publishable key for the frontend
-  app.get("/api/auth/config", async (_req, res) => {
+  app.get("/api/auth/config", async (req, res) => {
     try {
-      const { publishableKey } = await getClerkConfig();
+      const { publishableKey } = await getClerkConfig(req.hostname);
       res.json({ publishableKey });
     } catch (error) {
       console.error("Error fetching auth config:", error);

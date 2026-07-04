@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Switch, Route, Link } from "wouter";
 import { ClerkProvider, AuthenticateWithRedirectCallback } from "@clerk/clerk-react";
+import { publishableKeyFromHost } from "@clerk/shared/keys";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -123,12 +124,17 @@ function App() {
       await purgeStaleDevBrowser(key);
       setPublishableKey(key);
     };
-    // Always ask the server which key to use — the server resolves the
-    // user's real Clerk instance (env vars may contain stale keys).
-    fetch("/api/auth/config")
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data) => init(data.publishableKey))
-      .catch(() => setConfigError(true));
+    try {
+      // Replit-managed Clerk: production keys are derived from the host;
+      // dev falls back to the env key. FAPI traffic goes through our proxy.
+      const key = publishableKeyFromHost(
+        window.location.hostname,
+        import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+      );
+      init(key);
+    } catch {
+      setConfigError(true);
+    }
   }, []);
 
   if (configError) {
@@ -148,7 +154,17 @@ function App() {
   }
 
   return (
-    <ClerkProvider publishableKey={publishableKey} afterSignOutUrl="/">
+    <ClerkProvider
+      publishableKey={publishableKey}
+      // Production keys are host-derived and served through our own proxy.
+      // Dev instances talk to their *.clerk.accounts.dev FAPI directly.
+      proxyUrl={
+        publishableKey.startsWith("pk_test_")
+          ? undefined
+          : `${window.location.origin}/api/__clerk`
+      }
+      afterSignOutUrl="/"
+    >
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <TooltipProvider>

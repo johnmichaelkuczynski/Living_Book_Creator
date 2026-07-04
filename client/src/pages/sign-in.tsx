@@ -12,11 +12,33 @@ export default function SignInPage() {
     if (!signIn) return;
     setBusy(true);
     try {
-      await signIn.authenticateWithRedirect({
+      const inIframe = window.self !== window.top;
+      if (!inIframe) {
+        // Normal browser tab (production): straight redirect, 2-click flow.
+        await signIn.authenticateWithRedirect({
+          strategy: "oauth_google",
+          redirectUrl: "/sso-callback",
+          redirectUrlComplete: "/",
+        });
+        return;
+      }
+
+      // Embedded preview (iframe): Google blocks its sign-in page inside
+      // iframes (403). Build the OAuth URL and break out to the top window.
+      const attempt = await signIn.create({
         strategy: "oauth_google",
-        redirectUrl: "/sso-callback",
-        redirectUrlComplete: "/",
+        redirectUrl: `${window.location.origin}/sso-callback`,
+        actionCompleteRedirectUrl: "/",
       });
+      const url =
+        attempt.firstFactorVerification.externalVerificationRedirectURL;
+      if (!url) throw new Error("No OAuth redirect URL returned");
+      try {
+        window.top!.location.href = url.href;
+      } catch {
+        window.open(url.href, "_blank");
+        setBusy(false);
+      }
     } catch (err) {
       console.error("Google sign-in failed:", err);
       setBusy(false);

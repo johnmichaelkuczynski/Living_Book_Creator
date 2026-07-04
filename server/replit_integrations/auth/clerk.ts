@@ -1,101 +1,131 @@
-// Clerk authentication — uses the user's own Clerk account via the Replit connector.
-// The secret key comes from the connected Clerk integration at runtime;
-// the publishable key is derived from the instance's frontend API domain.
+// Clerk authentication — Replit-managed whitelabel instance (per-app credentials).
+// CLERK_SECRET_KEY / CLERK_PUBLISHABLE_KEY / VITE_CLERK_PUBLISHABLE_KEY are set by
+// the managed setup and are swapped to production credentials automatically at publish.
+// Frontend API traffic is proxied through this server at /api/__clerk so login
+// works on every domain (dev, .replit.app, custom domains).
 import { clerkMiddleware, getAuth, createClerkClient, type ClerkClient } from "@clerk/express";
-import type { Express, RequestHandler } from "express";
+import { publishableKeyFromHost } from "@clerk/shared/keys";
+import type { Express, Request, RequestHandler, Response } from "express";
 
-interface ClerkKeys {
-  secretKey: string;
-  publishableKey: string;
-}
+const PROXY_PATH = "/api/__clerk";
 
-let cachedKeys: ClerkKeys | null = null;
 let clerkClient: ClerkClient | null = null;
 
-async function fetchConnectorSecretKey(): Promise<string | null> {
+function fapiFromPublishableKey(pk: string): string | null {
   try {
-    const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-    if (!hostname) return null;
-    const xReplitToken = process.env.REPL_IDENTITY
-      ? "repl " + process.env.REPL_IDENTITY
-      : process.env.WEB_REPL_RENEWAL
-        ? "depl " + process.env.WEB_REPL_RENEWAL
-        : null;
-    if (!xReplitToken) return null;
-    const res = await fetch(
-      `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=clerk`,
-      { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.items?.[0]?.settings?.api_key ?? null;
+    const host = Buffer.from(pk.split("_")[2] ?? "", "base64").toString().replace(/\$$/, "");
+    return host || null;
   } catch {
     return null;
   }
 }
 
-async function derivePublishableKey(secretKey: string): Promise<string | null> {
+// Where the proxy forwards Frontend API requests.
+// Dev instances have a dedicated *.clerk.accounts.dev host; production
+// instances are served through Clerk's shared frontend-api host.
+function proxyTarget(): string {
+  const pk = process.env.CLERK_PUBLISHABLE_KEY || "";
+  const host = fapiFromPublishableKey(pk);
+  if (host && host.endsWith(".clerk.accounts.dev")) return host;
+  return "frontend-api.clerk.dev";
+}
+
+function readRawBody(req: Request): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+// Google-only enforcement (Rule 3): every production auth request flows
+// through this proxy, so reject any attempt to start or advance a
+// sign-in/sign-up with a non-Google strategy (password, email code, etc.).
+function violatesGoogleOnly(method: string, path: string, body: Buffer): boolean {
+  if (method !== "POST" && method !== "PATCH") return false;
+  if (!/^\/v1\/client\/sign_(ins|ups)/.test(path)) return false;
+  const params = new URLSearchParams(body.toString("utf8"));
+  const strategy = params.get("strategy");
+  if (strategy && strategy !== "oauth_google") return true;
+  if (params.get("password") !== null) return true;
+  // Starting a sign-in/up by identifier (email/phone/username) instead of OAuth
+  if (!strategy && /^\/v1\/client\/sign_(ins|ups)$/.test(path.split("?")[0])) {
+    if (params.get("identifier") || params.get("email_address") || params.get("phone_number")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Forwards Frontend API requests to Clerk with the proxy headers Clerk
+// requires. MUST be mounted before any body parsers (it forwards raw bytes).
+export const clerkProxy: RequestHandler = async (req: Request, res: Response) => {
   try {
-    const res = await fetch("https://api.clerk.com/v1/domains", {
-      headers: { Authorization: `Bearer ${secretKey}` },
+    const target = proxyTarget();
+    const suffix = req.originalUrl.slice(PROXY_PATH.length) || "/";
+    const url = `https://${target}${suffix}`;
+    const hasBody = !["GET", "HEAD"].includes(req.method);
+    const body = hasBody ? await readRawBody(req) : undefined;
+
+    const pathOnly = suffix.split("?")[0];
+    if (body && violatesGoogleOnly(req.method, pathOnly, body)) {
+      return res.status(403).json({
+        errors: [{ message: "Only Google sign-in is allowed", code: "strategy_not_allowed" }],
+      });
+    }
+
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (typeof value !== "string") continue;
+      const k = key.toLowerCase();
+      if (["host", "connection", "content-length", "accept-encoding"].includes(k)) continue;
+      headers[key] = value;
+    }
+    // Replit terminates TLS in front of the app; the public origin is
+    // always https (localhost dev never uses the proxy).
+    const scheme = req.hostname === "localhost" ? req.protocol : "https";
+    headers["Clerk-Proxy-Url"] = `${scheme}://${req.get("host")}${PROXY_PATH}`;
+    headers["Clerk-Secret-Key"] = process.env.CLERK_SECRET_KEY || "";
+    headers["X-Forwarded-For"] = req.ip || "";
+
+    const upstream = await fetch(url, {
+      method: req.method,
+      headers,
+      body,
+      redirect: "manual",
     });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const fapi: string | undefined = data.data?.[0]?.frontend_api_url;
-    if (!fapi) return null;
-    const host = fapi.replace(/^https?:\/\//, "");
-    const prefix = secretKey.startsWith("sk_live_") ? "pk_live_" : "pk_test_";
-    return prefix + Buffer.from(host + "$").toString("base64");
-  } catch {
-    return null;
+
+    res.status(upstream.status);
+    upstream.headers.forEach((value, key) => {
+      const k = key.toLowerCase();
+      if (
+        ["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"].includes(k)
+      )
+        return;
+      res.setHeader(key, value);
+    });
+    // Set-Cookie must be forwarded as separate headers (session cookies).
+    const cookies = upstream.headers.getSetCookie?.() ?? [];
+    if (cookies.length > 0) res.setHeader("Set-Cookie", cookies);
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.end(buf);
+  } catch (error) {
+    console.error("Clerk proxy error:", error);
+    res.status(502).json({ message: "Auth service unavailable" });
   }
+};
+
+export function resolvePublishableKey(host: string): string {
+  return publishableKeyFromHost(host, process.env.CLERK_PUBLISHABLE_KEY);
 }
 
-async function resolveKeys(): Promise<ClerkKeys | null> {
-  if (cachedKeys) return cachedKeys;
-
-  // 0. Production keys (sk_live_) provided via secrets take top priority —
-  // the connector currently holds a development-instance key, so once the
-  // user creates a Clerk production instance its live keys must win.
-  const liveSk = process.env.CLERK_SECRET_KEY;
-  if (liveSk?.startsWith("sk_live_")) {
-    const envPk = process.env.VITE_CLERK_PUBLISHABLE_KEY;
-    const pk = envPk?.startsWith("pk_live_") ? envPk : await derivePublishableKey(liveSk);
-    if (!pk) {
-      // Fail closed: never silently fall back to dev/test keys when
-      // production keys were explicitly provided.
-      throw new Error(
-        "CLERK_SECRET_KEY is a production (sk_live_) key but no matching pk_live_ publishable key could be resolved. Set VITE_CLERK_PUBLISHABLE_KEY to the pk_live_ key from the same Clerk production instance."
-      );
-    }
-    cachedKeys = { secretKey: liveSk, publishableKey: pk };
-    return cachedKeys;
-  }
-
-  // 1. Preferred: the user's own Clerk account via the Replit connector
-  const connectorSk = await fetchConnectorSecretKey();
-  if (connectorSk) {
-    const pk = await derivePublishableKey(connectorSk);
-    if (pk) {
-      cachedKeys = { secretKey: connectorSk, publishableKey: pk };
-      return cachedKeys;
-    }
-  }
-
-  // 2. Fallback: keys provided via secrets
-  const envSk = process.env.CLERK_SECRET_KEY;
-  const envPk = process.env.VITE_CLERK_PUBLISHABLE_KEY;
-  if (envSk && envPk) {
-    cachedKeys = { secretKey: envSk, publishableKey: envPk };
-    return cachedKeys;
-  }
-  return null;
-}
-
-export async function getClerkConfig(): Promise<{ publishableKey: string }> {
-  const keys = await resolveKeys();
-  if (!keys) throw new Error("Clerk is not configured");
-  return { publishableKey: keys.publishableKey };
+export async function getClerkConfig(host?: string): Promise<{ publishableKey: string }> {
+  const fallback = process.env.VITE_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY;
+  if (!fallback) throw new Error("Clerk is not configured");
+  const publishableKey = host ? publishableKeyFromHost(host, fallback) : fallback;
+  return { publishableKey };
 }
 
 export interface ClerkUserInfo {
@@ -138,39 +168,33 @@ export const isAuthenticated: RequestHandler = (req: any, res, next) => {
   next();
 };
 
-// Mounts Clerk's session middleware (reads __session cookie or Authorization header).
+// Mounts Clerk's session middleware (reads the __session cookie).
 export async function setupAuth(app: Express): Promise<void> {
-  const keys = await resolveKeys();
-  if (!keys) {
-    console.error("Clerk keys unavailable - auth will not work");
+  const secretKey = process.env.CLERK_SECRET_KEY;
+  const basePk = process.env.CLERK_PUBLISHABLE_KEY;
+  if (!secretKey || !basePk) {
+    console.error("Clerk env vars missing - auth will not work");
     return;
   }
-  // Scrub leftover env vars from the old managed Clerk setup — @clerk/express
-  // silently reads these and they can point at the wrong instance or a proxy
-  // that no longer exists, causing infinite handshake redirect loops.
-  for (const name of [
-    "CLERK_PROXY_URL",
-    "CLERK_DOMAIN",
-    "CLERK_IS_SATELLITE",
-    "CLERK_PUBLISHABLE_KEY",
-    "CLERK_SECRET_KEY",
-    "CLERK_SIGN_IN_URL",
-    "CLERK_SIGN_UP_URL",
-    "CLERK_JWT_KEY",
-    "CLERK_API_URL",
-  ]) {
-    delete process.env[name];
-  }
-  clerkClient = createClerkClient({
-    secretKey: keys.secretKey,
-    publishableKey: keys.publishableKey,
-  });
+
+  clerkClient = createClerkClient({ secretKey, publishableKey: basePk });
+
   app.use(
-    clerkMiddleware({
-      secretKey: keys.secretKey,
-      publishableKey: keys.publishableKey,
+    clerkMiddleware((req) => {
+      const publishableKey = resolvePublishableKey(req.hostname);
+      return {
+        secretKey,
+        publishableKey,
+        // Proxy only applies to production (host-derived) keys; dev
+        // instances use their *.clerk.accounts.dev FAPI directly.
+        proxyUrl: publishableKey.startsWith("pk_test_")
+          ? undefined
+          : `https://${req.get("host")}${PROXY_PATH}`,
+      };
     })
   );
-  const fapi = Buffer.from(keys.publishableKey.split("_")[2] ?? "", "base64").toString();
-  console.log(`Clerk auth ready (instance: ${fapi.replace(/\$$/, "")})`);
+
+  console.log(
+    `Clerk auth ready (managed instance: ${fapiFromPublishableKey(basePk) ?? "unknown"})`
+  );
 }
