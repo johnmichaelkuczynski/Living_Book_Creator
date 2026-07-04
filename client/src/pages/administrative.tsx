@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
@@ -86,39 +85,14 @@ function VisitChart({ title, data }: { title: string; data: SeriesPoint[] }) {
 }
 
 export default function AdministrativePage() {
-  const { user, isLoading: authLoading } = useAuth();
-
   const { data, isLoading, error } = useQuery<AdminData>({
     queryKey: ["/api/admin/visits"],
-    enabled: !!user?.isAdmin,
     queryFn: async () => {
       const res = await fetch("/api/admin/visits", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch visitor data");
       return res.json();
     },
   });
-
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-gray-500">
-        Loading...
-      </div>
-    );
-  }
-
-  if (!user?.isAdmin) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-center p-8">
-        <h1 className="text-2xl font-bold">Not authorized</h1>
-        <p className="text-gray-500">This page is only available to the site administrator.</p>
-        <Link href="/">
-          <Button variant="outline" data-testid="button-back-home">
-            <ArrowLeft className="w-4 h-4 mr-2" /> Back to app
-          </Button>
-        </Link>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-6 lg:p-10">

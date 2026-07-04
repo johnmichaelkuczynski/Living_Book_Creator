@@ -1,1 +1,1 @@
-- [Google OAuth auth](google-oauth-auth.md) — Clerk is GONE by owner mandate; direct Google OAuth with shared vault creds + HMAC cookie sessions; never reintroduce a third-party auth service.
+- [No login mandate](no-login-mandate.md) — owner ordered ALL login ripped out (July 4, 2026); app is fully open; never reintroduce any auth unless he explicitly asks.

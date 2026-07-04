@@ -1,49 +1,10 @@
 import type { Express } from "express";
 import { authStorage } from "./storage";
-import { isAuthenticated, type SessionUser } from "./google";
-
-const ADMIN_EMAIL = "johnmichaelkuczynski@gmail.com";
-
-function isAdminEmail(email: string | null): boolean {
-  return typeof email === "string" && email.toLowerCase() === ADMIN_EMAIL;
-}
 
 export function registerAuthRoutes(app: Express): void {
-  // Get current authenticated user (also records a throttled visit)
-  app.get("/api/auth/user", isAuthenticated, async (req: any, res) => {
+  // Visitor list + stats for the Administrative page.
+  app.get("/api/admin/visits", async (_req, res) => {
     try {
-      const session = req.authUser as SessionUser;
-      const user = await authStorage.getUser(session.uid);
-
-      // Record a visit (throttled to once per hour per user)
-      try {
-        await authStorage.recordVisit(session.uid, session.email, session.name);
-      } catch (err) {
-        console.error("Failed to record visit:", err);
-      }
-
-      res.json({
-        id: session.uid,
-        email: user?.email ?? session.email,
-        firstName: user?.firstName ?? null,
-        lastName: user?.lastName ?? null,
-        profileImageUrl: user?.profileImageUrl ?? null,
-        isAdmin: isAdminEmail(user?.email ?? session.email),
-      });
-    } catch (error) {
-      console.error("Error fetching user:", error);
-      res.status(500).json({ message: "Failed to fetch user" });
-    }
-  });
-
-  // Admin-only: visitor list + stats. Only the site owner account can access.
-  app.get("/api/admin/visits", isAuthenticated, async (req: any, res) => {
-    try {
-      const session = req.authUser as SessionUser;
-      if (!isAdminEmail(session.email)) {
-        return res.status(403).json({ message: "Forbidden" });
-      }
-
       const stats = await authStorage.getVisitStats();
       const now = Date.now();
       const DAY = 24 * 60 * 60 * 1000;

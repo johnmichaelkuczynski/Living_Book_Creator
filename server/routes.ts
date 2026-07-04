@@ -224,9 +224,8 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
-  // Direct Google OAuth login + visitor tracking
-  const { setupAuth, registerAuthRoutes } = await import("./replit_integrations/auth");
-  await setupAuth(app);
+  // Visitor tracking (no login — the app is fully open)
+  const { registerAuthRoutes } = await import("./replit_integrations/auth");
   registerAuthRoutes(app);
 
   if (process.env.NODE_ENV !== "production") {
@@ -256,20 +255,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // Auth Routes
-  // Legacy username/password auth is permanently disabled — Google is
-  // the only login method. These endpoints return 410 Gone so nothing can
-  // create legacy sessions.
-  app.post("/api/auth/register", (_req, res) => {
-    res.status(410).json({ error: "Registration is disabled. Sign in with Google." });
+  // No login. The app is fully open — all auth endpoints are gone.
+  // Explicit 410 for anything still calling /api/auth/* so callers get JSON,
+  // not the index.html fallback.
+  app.all("/api/auth/*", (_req, res) => {
+    res.status(410).json({ error: "Login has been removed from this app." });
   });
-
-  app.post("/api/auth/login", (_req, res) => {
-    res.status(410).json({ error: "Password login is disabled. Sign in with Google." });
-  });
-  
-  // /api/auth/logout and /api/auth/me are handled by the Google OAuth module
-  // (registered in setupAuth above).
 
   // Credit Management Routes
   

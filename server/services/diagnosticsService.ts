@@ -409,15 +409,14 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
     }),
   );
 
-  // 12. Auth check - registration page reachable (formal property: auth endpoint responds)
+  // 12. Visitor stats endpoint reachable (admin page data source)
   checks.push(
-    await timed("fn-auth-me", "Functional", "GET /api/auth/me (auth plumbing)", async () => {
-      const r = await fetch(`${baseUrl}/api/auth/me`);
-      // 200 or 401 are both valid: endpoint works, just not authenticated
-      if (r.status !== 200 && r.status !== 401) {
-        throw new Error(`Unexpected HTTP ${r.status}`);
-      }
-      return { status: "pass", message: `Auth endpoint responded (HTTP ${r.status})` };
+    await timed("fn-admin-visits", "Functional", "GET /api/admin/visits (visitor stats)", async () => {
+      const r = await fetch(`${baseUrl}/api/admin/visits`);
+      if (!r.ok) throw new Error(`Unexpected HTTP ${r.status}`);
+      const data: any = await r.json();
+      if (!data || typeof data !== "object" || !data.totals) throw new Error("Malformed stats payload");
+      return { status: "pass", message: `Visitor stats OK (allTime=${data.totals.allTime})` };
     }),
   );
 

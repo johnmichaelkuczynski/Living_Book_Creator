@@ -11,11 +11,10 @@ Preferred communication style: Simple, everyday language.
 ## Recent Changes
 
 **July 4, 2026**:
-- Removed Clerk entirely. Login is now direct Google OAuth 2.0 (hand-rolled authorization-code flow) using the owner's shared Google OAuth client (GOOGLE_OAUTH_CLIENT_ID/SECRET from Account Vault)
-- Sessions: HMAC-signed httpOnly SameSite=Lax cookies (SESSION_SECRET), 30-day expiry
-- Routes: GET /api/auth/google (302 to Google), GET /api/auth/google/callback (upsert user + login event + session), POST /api/auth/logout, GET /api/auth/me
-- Admin page unchanged; server-side email gate (johnmichaelkuczynski@gmail.com) now checks the session
-- Each domain's callback URL must be registered in the shared client's Authorized redirect URIs in Google Cloud Console
+- ALL LOGIN REMOVED per user request. The app is fully open — no sign-in page, no Google OAuth, no sessions, no auth endpoints
+- Deleted: Google OAuth module, sign-in page, use-auth hook, all /api/auth/* routes
+- /administrative page and /api/admin/visits are now ungated (open to anyone with the URL); visits table retains historical login data
+- AuthContext (legacy credits system) retained client-side but inert — no server auth endpoints exist
 
 **December 27, 2025**:
 - Added Structured Diagram feature: analyzes argumentative structure with main thesis, sub-theses, supporting arguments (with evidence/reasoning), auxiliary arguments, critiques/rebuttals, and concluding formulation
