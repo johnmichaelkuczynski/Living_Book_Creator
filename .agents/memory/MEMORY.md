@@ -1,0 +1,1 @@
+- [Clerk auth setup](clerk-auth-setup.md) — use the user's own Clerk app via connector; scrub leftover CLERK_* env vars or prod hits handshake redirect loops; never run managed whitelabel setup.

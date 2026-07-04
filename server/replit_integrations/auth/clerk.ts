@@ -127,6 +127,22 @@ export async function setupAuth(app: Express): Promise<void> {
     console.error("Clerk keys unavailable - auth will not work");
     return;
   }
+  // Scrub leftover env vars from the old managed Clerk setup — @clerk/express
+  // silently reads these and they can point at the wrong instance or a proxy
+  // that no longer exists, causing infinite handshake redirect loops.
+  for (const name of [
+    "CLERK_PROXY_URL",
+    "CLERK_DOMAIN",
+    "CLERK_IS_SATELLITE",
+    "CLERK_PUBLISHABLE_KEY",
+    "CLERK_SECRET_KEY",
+    "CLERK_SIGN_IN_URL",
+    "CLERK_SIGN_UP_URL",
+    "CLERK_JWT_KEY",
+    "CLERK_API_URL",
+  ]) {
+    delete process.env[name];
+  }
   clerkClient = createClerkClient({
     secretKey: keys.secretKey,
     publishableKey: keys.publishableKey,
