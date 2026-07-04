@@ -190,8 +190,8 @@ export function TwoDocumentPodcastModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose} modal={false}>
-      <DraggableDialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader data-dialog-drag-handle className="cursor-move select-none">
+      <DraggableDialogContent className="max-w-4xl max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden">
+        <DialogHeader data-dialog-drag-handle className="cursor-move select-none flex-shrink-0 p-6 pb-4 border-b">
           <DialogTitle className="flex items-center gap-2">
             <Volume2 className="w-5 h-5" />
             Two-Document Podcast
@@ -199,7 +199,7 @@ export function TwoDocumentPodcastModal({
           </DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-6">
+        <div className="space-y-6 flex-1 overflow-y-auto p-6 pt-4">
           {/* Source Content Info */}
           <Card>
             <CardHeader>
@@ -406,24 +406,25 @@ export function TwoDocumentPodcastModal({
             </Card>
           )}
 
-          {/* Action Buttons */}
-          <div className="flex-shrink-0 flex justify-between pt-4 border-t bg-white">
-            <Button variant="outline" onClick={handleClose}>
-              Close
-            </Button>
-            <Button 
-              onClick={handleGeneratePodcast}
-              disabled={isGenerating || ((mode === 'custom-single' || mode === 'custom-dialogue') && !customInstructions.trim())}
-              className="flex items-center gap-2"
-            >
-              {isGenerating ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Volume2 className="w-4 h-4" />
-              )}
-              {isGenerating ? 'Generating...' : 'Generate Podcast'}
-            </Button>
-          </div>
+        </div>
+
+        {/* Action Buttons - always visible, also draggable */}
+        <div data-dialog-drag-handle className="cursor-move select-none flex-shrink-0 flex justify-between p-6 pt-4 border-t bg-white">
+          <Button variant="outline" onClick={handleClose}>
+            Close
+          </Button>
+          <Button 
+            onClick={handleGeneratePodcast}
+            disabled={isGenerating || ((mode === 'custom-single' || mode === 'custom-dialogue') && !customInstructions.trim())}
+            className="flex items-center gap-2"
+          >
+            {isGenerating ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Volume2 className="w-4 h-4" />
+            )}
+            {isGenerating ? 'Generating...' : 'Generate Podcast'}
+          </Button>
         </div>
       </DraggableDialogContent>
     </Dialog>
