@@ -11,7 +11,7 @@ export interface AuthUserWithAdmin {
 }
 
 export function useAuth() {
-  const { isLoaded, isSignedIn, getToken } = useClerkAuth();
+  const { isLoaded, isSignedIn } = useClerkAuth();
   const clerk = useClerk();
 
   const { data: user, isLoading: userLoading } = useQuery<AuthUserWithAdmin | null>({
@@ -20,10 +20,7 @@ export function useAuth() {
     retry: false,
     staleTime: 1000 * 60 * 5,
     queryFn: async () => {
-      const token = await getToken();
-      const res = await fetch("/api/auth/user", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const res = await fetch("/api/auth/user", { credentials: "include" });
       if (res.status === 401) return null;
       if (!res.ok) throw new Error("Failed to fetch user");
       return res.json();
@@ -34,7 +31,6 @@ export function useAuth() {
     user: user ?? null,
     isLoading: !isLoaded || (!!isSignedIn && userLoading),
     isAuthenticated: !!isSignedIn,
-    getToken,
     signOut: () => clerk.signOut(),
   };
 }

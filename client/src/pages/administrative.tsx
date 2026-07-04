@@ -86,16 +86,13 @@ function VisitChart({ title, data }: { title: string; data: SeriesPoint[] }) {
 }
 
 export default function AdministrativePage() {
-  const { user, isLoading: authLoading, getToken } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
 
   const { data, isLoading, error } = useQuery<AdminData>({
     queryKey: ["/api/admin/visits"],
     enabled: !!user?.isAdmin,
     queryFn: async () => {
-      const token = await getToken();
-      const res = await fetch("/api/admin/visits", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const res = await fetch("/api/admin/visits", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch visitor data");
       return res.json();
     },

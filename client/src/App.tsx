@@ -76,8 +76,6 @@ function Router() {
   );
 }
 
-const ENV_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
-
 function fapiHostFromKey(pk: string): string | null {
   try {
     const host = atob(pk.split("_")[2]).replace(/\$$/, "");
@@ -125,10 +123,8 @@ function App() {
       await purgeStaleDevBrowser(key);
       setPublishableKey(key);
     };
-    if (ENV_PUBLISHABLE_KEY) {
-      init(ENV_PUBLISHABLE_KEY);
-      return;
-    }
+    // Always ask the server which key to use — the server resolves the
+    // user's real Clerk instance (env vars may contain stale keys).
     fetch("/api/auth/config")
       .then((res) => (res.ok ? res.json() : Promise.reject()))
       .then((data) => init(data.publishableKey))

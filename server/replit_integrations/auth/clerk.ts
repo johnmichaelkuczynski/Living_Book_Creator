@@ -1,20 +1,83 @@
-// Clerk authentication (Replit-managed whitelabel instance).
-// Uses CLERK_SECRET_KEY / CLERK_PUBLISHABLE_KEY env vars set by the managed setup.
-import { clerkMiddleware, getAuth, createClerkClient } from "@clerk/express";
+// Clerk authentication — uses the user's own Clerk account via the Replit connector.
+// The secret key comes from the connected Clerk integration at runtime;
+// the publishable key is derived from the instance's frontend API domain.
+import { clerkMiddleware, getAuth, createClerkClient, type ClerkClient } from "@clerk/express";
 import type { Express, RequestHandler } from "express";
 
-// Only use the keys the user provides: CLERK_SECRET_KEY + VITE_CLERK_PUBLISHABLE_KEY.
-// Deliberately ignore CLERK_PUBLISHABLE_KEY (leftover from an old auto-setup).
-const PUBLISHABLE_KEY = process.env.VITE_CLERK_PUBLISHABLE_KEY;
+interface ClerkKeys {
+  secretKey: string;
+  publishableKey: string;
+}
 
-const clerkClient = createClerkClient({
-  secretKey: process.env.CLERK_SECRET_KEY,
-  publishableKey: PUBLISHABLE_KEY,
-});
+let cachedKeys: ClerkKeys | null = null;
+let clerkClient: ClerkClient | null = null;
+
+async function fetchConnectorSecretKey(): Promise<string | null> {
+  try {
+    const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+    if (!hostname) return null;
+    const xReplitToken = process.env.REPL_IDENTITY
+      ? "repl " + process.env.REPL_IDENTITY
+      : process.env.WEB_REPL_RENEWAL
+        ? "depl " + process.env.WEB_REPL_RENEWAL
+        : null;
+    if (!xReplitToken) return null;
+    const res = await fetch(
+      `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=clerk`,
+      { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.items?.[0]?.settings?.api_key ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function derivePublishableKey(secretKey: string): Promise<string | null> {
+  try {
+    const res = await fetch("https://api.clerk.com/v1/domains", {
+      headers: { Authorization: `Bearer ${secretKey}` },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const fapi: string | undefined = data.data?.[0]?.frontend_api_url;
+    if (!fapi) return null;
+    const host = fapi.replace(/^https?:\/\//, "");
+    const prefix = secretKey.startsWith("sk_live_") ? "pk_live_" : "pk_test_";
+    return prefix + Buffer.from(host + "$").toString("base64");
+  } catch {
+    return null;
+  }
+}
+
+async function resolveKeys(): Promise<ClerkKeys | null> {
+  if (cachedKeys) return cachedKeys;
+
+  // 1. Preferred: the user's own Clerk account via the Replit connector
+  const connectorSk = await fetchConnectorSecretKey();
+  if (connectorSk) {
+    const pk = await derivePublishableKey(connectorSk);
+    if (pk) {
+      cachedKeys = { secretKey: connectorSk, publishableKey: pk };
+      return cachedKeys;
+    }
+  }
+
+  // 2. Fallback: keys provided via secrets
+  const envSk = process.env.CLERK_SECRET_KEY;
+  const envPk = process.env.VITE_CLERK_PUBLISHABLE_KEY;
+  if (envSk && envPk) {
+    cachedKeys = { secretKey: envSk, publishableKey: envPk };
+    return cachedKeys;
+  }
+  return null;
+}
 
 export async function getClerkConfig(): Promise<{ publishableKey: string }> {
-  if (!PUBLISHABLE_KEY) throw new Error("Clerk publishable key is not configured");
-  return { publishableKey: PUBLISHABLE_KEY };
+  const keys = await resolveKeys();
+  if (!keys) throw new Error("Clerk is not configured");
+  return { publishableKey: keys.publishableKey };
 }
 
 export interface ClerkUserInfo {
@@ -31,6 +94,7 @@ const USER_CACHE_MS = 5 * 60 * 1000;
 export async function getClerkUser(userId: string): Promise<ClerkUserInfo> {
   const cached = userCache.get(userId);
   if (cached && Date.now() - cached.at < USER_CACHE_MS) return cached.user;
+  if (!clerkClient) throw new Error("Clerk is not initialized");
 
   const u = await clerkClient.users.getUser(userId);
   const primaryEmail =
@@ -58,15 +122,21 @@ export const isAuthenticated: RequestHandler = (req: any, res, next) => {
 
 // Mounts Clerk's session middleware (reads __session cookie or Authorization header).
 export async function setupAuth(app: Express): Promise<void> {
-  if (!process.env.CLERK_SECRET_KEY || !PUBLISHABLE_KEY) {
-    console.error("Clerk env vars missing - auth will not work");
+  const keys = await resolveKeys();
+  if (!keys) {
+    console.error("Clerk keys unavailable - auth will not work");
     return;
   }
+  clerkClient = createClerkClient({
+    secretKey: keys.secretKey,
+    publishableKey: keys.publishableKey,
+  });
   app.use(
     clerkMiddleware({
-      secretKey: process.env.CLERK_SECRET_KEY,
-      publishableKey: PUBLISHABLE_KEY,
+      secretKey: keys.secretKey,
+      publishableKey: keys.publishableKey,
     })
   );
-  console.log("Clerk auth ready");
+  const fapi = Buffer.from(keys.publishableKey.split("_")[2] ?? "", "base64").toString();
+  console.log(`Clerk auth ready (instance: ${fapi.replace(/\$$/, "")})`);
 }
