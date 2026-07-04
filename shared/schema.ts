@@ -174,3 +174,6 @@ export type InsertCreditTransaction = z.infer<typeof insertCreditTransactionSche
 export type CreditTransaction = typeof creditTransactions.$inferSelect;
 export type InsertUserSession = z.infer<typeof insertUserSessionSchema>;
 export type UserSession = typeof userSessions.$inferSelect;
+
+// Replit Auth (Google login) visitor tracking tables
+export * from "./models/auth";

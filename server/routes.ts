@@ -224,6 +224,11 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
+  // Clerk auth (Google login) + visitor tracking
+  const { setupAuth, registerAuthRoutes } = await import("./replit_integrations/auth");
+  await setupAuth(app);
+  registerAuthRoutes(app);
+
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');
   await fs.mkdir(downloadsDir, { recursive: true }).catch(() => {});
