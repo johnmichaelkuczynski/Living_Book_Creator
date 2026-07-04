@@ -54,6 +54,24 @@ async function derivePublishableKey(secretKey: string): Promise<string | null> {
 async function resolveKeys(): Promise<ClerkKeys | null> {
   if (cachedKeys) return cachedKeys;
 
+  // 0. Production keys (sk_live_) provided via secrets take top priority —
+  // the connector currently holds a development-instance key, so once the
+  // user creates a Clerk production instance its live keys must win.
+  const liveSk = process.env.CLERK_SECRET_KEY;
+  if (liveSk?.startsWith("sk_live_")) {
+    const envPk = process.env.VITE_CLERK_PUBLISHABLE_KEY;
+    const pk = envPk?.startsWith("pk_live_") ? envPk : await derivePublishableKey(liveSk);
+    if (!pk) {
+      // Fail closed: never silently fall back to dev/test keys when
+      // production keys were explicitly provided.
+      throw new Error(
+        "CLERK_SECRET_KEY is a production (sk_live_) key but no matching pk_live_ publishable key could be resolved. Set VITE_CLERK_PUBLISHABLE_KEY to the pk_live_ key from the same Clerk production instance."
+      );
+    }
+    cachedKeys = { secretKey: liveSk, publishableKey: pk };
+    return cachedKeys;
+  }
+
   // 1. Preferred: the user's own Clerk account via the Replit connector
   const connectorSk = await fetchConnectorSecretKey();
   if (connectorSk) {

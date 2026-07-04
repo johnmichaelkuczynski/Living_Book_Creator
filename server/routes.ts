@@ -257,136 +257,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
   
   // Auth Routes
-  
-  // Register new user
-  app.post("/api/auth/register", async (req, res) => {
-    try {
-      const { username, password } = req.body;
-      
-      if (!username || !password) {
-        return res.status(400).json({ error: "Username and password are required" });
-      }
-      
-      if (password.length < 6) {
-        return res.status(400).json({ error: "Password must be at least 6 characters" });
-      }
-      
-      // Check if user already exists
-      const existingUser = await storage.getUserByUsername(username);
-      if (existingUser) {
-        return res.status(400).json({ error: "Username already taken" });
-      }
-      
-      // Hash password
-      const hashedPassword = await bcrypt.hash(password, 10);
-      
-      // Special debug user: jmk (case insensitive) - unlimited credits
-      const isDebugUser = username.toLowerCase() === 'jmk';
-      
-      // Create user
-      const userData = insertUserSchema.parse({ username, password: hashedPassword });
-      const user = await storage.createUser(userData);
-      
-      // For debug user jmk, set unlimited credits (999,999,999)
-      if (isDebugUser) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      
-      // Create session
-      const sessionToken = generateSessionToken();
-      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-      await storage.createUserSession({
-        userId: user.id,
-        sessionToken,
-        expiresAt
-      });
-      
-      res.json({
-        user: {
-          id: user.id,
-          username: user.username,
-          credits: user.credits
-        },
-        sessionToken
-      });
-      
-    } catch (error) {
-      console.error("Register error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to register" 
-      });
-    }
+  // Legacy username/password auth is permanently disabled — Google (Clerk) is
+  // the only login method. These endpoints return 410 Gone so nothing can
+  // create legacy sessions.
+  app.post("/api/auth/register", (_req, res) => {
+    res.status(410).json({ error: "Registration is disabled. Sign in with Google." });
   });
-  
-  // Login
-  app.post("/api/auth/login", async (req, res) => {
-    try {
-      const { username, password } = req.body;
-      
-      if (!username) {
-        return res.status(400).json({ error: "Username is required" });
-      }
-      
-      // Special debug user: jmk (case insensitive) - no password required, unlimited credits
-      const isDebugUser = username.toLowerCase() === 'jmk';
-      
-      if (!isDebugUser && !password) {
-        return res.status(400).json({ error: "Password is required" });
-      }
-      
-      // Find user - for jmk debug user, try lowercase first
-      let user = await storage.getUserByUsername(username);
-      if (!user && isDebugUser) {
-        // Try lowercase lookup for jmk debug user
-        user = await storage.getUserByUsername(username.toLowerCase());
-        if (!user) {
-          // Try uppercase
-          user = await storage.getUserByUsername(username.toUpperCase());
-        }
-      }
-      if (!user) {
-        return res.status(401).json({ error: "Invalid username or password" });
-      }
-      
-      // Check password (skip for debug user)
-      if (!isDebugUser) {
-        const validPassword = await bcrypt.compare(password, user.password);
-        if (!validPassword) {
-          return res.status(401).json({ error: "Invalid username or password" });
-        }
-      }
-      
-      // For debug user jmk, ensure unlimited credits (999,999,999)
-      if (isDebugUser && user.credits < 999999999) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      
-      // Create session
-      const sessionToken = generateSessionToken();
-      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-      await storage.createUserSession({
-        userId: user.id,
-        sessionToken,
-        expiresAt
-      });
-      
-      res.json({
-        user: {
-          id: user.id,
-          username: user.username,
-          credits: user.credits
-        },
-        sessionToken
-      });
-      
-    } catch (error) {
-      console.error("Login error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to login" 
-      });
-    }
+
+  app.post("/api/auth/login", (_req, res) => {
+    res.status(410).json({ error: "Password login is disabled. Sign in with Google." });
   });
   
   // Logout
