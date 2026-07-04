@@ -167,10 +167,10 @@ export default function StructuredDiagramModal({
   const isGeneratingState = externalIsGenerating || isLoading;
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl p-0">
+    <Dialog open={isOpen} onOpenChange={(open) = modal={false}> !open && onClose()}>
+      <DraggableDialogContent className="max-w-4xl p-0">
         <div className="flex flex-col max-h-[85vh] overflow-hidden">
-          <DialogHeader className="flex flex-row items-center justify-between gap-2 p-6 pb-4 border-b">
+          <DialogHeader data-dialog-drag-handle className="cursor-move select-none flex flex-row items-center justify-between gap-2 p-6 pb-4 border-b">
             <DialogTitle className="text-xl font-bold">Structured Argument Diagram</DialogTitle>
             <div className="flex items-center gap-2">
               <Button
@@ -314,7 +314,7 @@ export default function StructuredDiagramModal({
           ) : null}
           </div>
         </div>
-      </DialogContent>
+      </DraggableDialogContent>
     </Dialog>
   );
 }

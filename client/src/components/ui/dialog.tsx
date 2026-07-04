@@ -53,6 +53,70 @@ const DialogContent = React.forwardRef<
 ))
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
+const DraggableDialogContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
+>(({ className, children, ...props }, ref) => {
+  const [offset, setOffset] = React.useState({ x: 0, y: 0 })
+  const dragState = React.useRef<{
+    startX: number
+    startY: number
+    baseX: number
+    baseY: number
+  } | null>(null)
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement
+    if (!target.closest("[data-dialog-drag-handle]")) return
+    if (target.closest("button, input, textarea, select, a")) return
+    dragState.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      baseX: offset.x,
+      baseY: offset.y,
+    }
+    const onMove = (ev: PointerEvent) => {
+      if (!dragState.current) return
+      setOffset({
+        x: dragState.current.baseX + (ev.clientX - dragState.current.startX),
+        y: dragState.current.baseY + (ev.clientY - dragState.current.startY),
+      })
+    }
+    const onUp = () => {
+      dragState.current = null
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerup", onUp)
+    }
+    window.addEventListener("pointermove", onMove)
+    window.addEventListener("pointerup", onUp)
+  }
+
+  return (
+    <DialogPortal>
+      <DialogPrimitive.Content
+        ref={ref}
+        onPointerDown={onPointerDown}
+        onInteractOutside={(e) => e.preventDefault()}
+        style={{
+          transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`,
+        }}
+        className={cn(
+          "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg gap-4 border bg-background p-6 shadow-lg sm:rounded-lg",
+          className
+        )}
+        {...props}
+      >
+        {children}
+        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+          <X className="h-4 w-4" />
+          <span className="sr-only">Close</span>
+        </DialogPrimitive.Close>
+      </DialogPrimitive.Content>
+    </DialogPortal>
+  )
+})
+DraggableDialogContent.displayName = "DraggableDialogContent"
+
 const DialogHeader = ({
   className,
   ...props
@@ -115,6 +179,7 @@ export {
   DialogClose,
   DialogTrigger,
   DialogContent,
+  DraggableDialogContent,
   DialogHeader,
   DialogFooter,
   DialogTitle,

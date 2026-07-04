@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DraggableDialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -135,9 +135,9 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
-        <DialogHeader className="flex-shrink-0">
+    <Dialog open={isOpen} onOpenChange={handleClose} modal={false}>
+      <DraggableDialogContent className="max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
+        <DialogHeader data-dialog-drag-handle className="cursor-move select-none flex-shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <FileEdit className="w-5 h-5" />
             Rewrite Content
@@ -289,7 +289,7 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
             )}
           </Button>
         </div>
-      </DialogContent>
+      </DraggableDialogContent>
     </Dialog>
   );
 }

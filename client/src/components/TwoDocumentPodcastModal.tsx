@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DraggableDialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
@@ -189,12 +189,13 @@ export function TwoDocumentPodcastModal({
   const { titleA, titleB } = getConsolidatedContent();
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+    <Dialog open={isOpen} onOpenChange={handleClose} modal={false}>
+      <DraggableDialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader data-dialog-drag-handle className="cursor-move select-none">
           <DialogTitle className="flex items-center gap-2">
             <Volume2 className="w-5 h-5" />
             Two-Document Podcast
+            <span className="text-xs font-normal text-muted-foreground ml-2">(drag to move)</span>
           </DialogTitle>
         </DialogHeader>
 
@@ -424,7 +425,7 @@ export function TwoDocumentPodcastModal({
             </Button>
           </div>
         </div>
-      </DialogContent>
+      </DraggableDialogContent>
     </Dialog>
   );
 }

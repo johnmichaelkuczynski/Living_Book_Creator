@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DraggableDialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -143,12 +143,13 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+    <Dialog open={isOpen} onOpenChange={handleClose} modal={false}>
+      <DraggableDialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader data-dialog-drag-handle className="cursor-move select-none">
           <DialogTitle className="flex items-center gap-2">
             <Volume2 className="w-5 h-5" />
             Generate Podcast
+            <span className="text-xs font-normal text-muted-foreground ml-2">(drag to move)</span>
           </DialogTitle>
         </DialogHeader>
 
@@ -371,7 +372,7 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
             </Button>
           </div>
         </div>
-      </DialogContent>
+      </DraggableDialogContent>
     </Dialog>
   );
 }
