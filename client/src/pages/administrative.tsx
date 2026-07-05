@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
-import { ArrowLeft, Users, Clock, CalendarDays, CalendarRange } from "lucide-react";
+import { ArrowLeft, Users, Clock, CalendarDays, CalendarRange, LogIn } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
 import {
   ResponsiveContainer,
   BarChart,
@@ -14,8 +15,8 @@ import {
 } from "recharts";
 
 interface VisitRow {
+  id: number;
   email: string | null;
-  name: string | null;
   visitedAt: string;
 }
 
@@ -25,14 +26,14 @@ interface SeriesPoint {
 }
 
 interface AdminData {
-  visits: VisitRow[];
-  totals: { allTime: number; last24h: number; lastMonth: number; lastYear: number };
+  stats: { allTime: number; last24Hours: number; lastMonth: number; lastYear: number };
   series: {
-    last24h: SeriesPoint[];
+    last24Hours: SeriesPoint[];
     lastMonth: SeriesPoint[];
     lastYear: SeriesPoint[];
     allTime: SeriesPoint[];
   };
+  visits: VisitRow[];
 }
 
 function StatCard({
@@ -85,14 +86,20 @@ function VisitChart({ title, data }: { title: string; data: SeriesPoint[] }) {
 }
 
 export default function AdministrativePage() {
+  const { isAuthenticated, isLoading: authLoading, signIn } = useAuth();
+
   const { data, isLoading, error } = useQuery<AdminData>({
     queryKey: ["/api/admin/visits"],
     queryFn: async () => {
       const res = await fetch("/api/admin/visits", { credentials: "include" });
+      if (res.status === 403) throw new Error("forbidden");
       if (!res.ok) throw new Error("Failed to fetch visitor data");
       return res.json();
     },
+    retry: false,
   });
+
+  const forbidden = error instanceof Error && error.message === "forbidden";
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-6 lg:p-10">
@@ -111,8 +118,28 @@ export default function AdministrativePage() {
           </Link>
         </div>
 
-        {isLoading && <div className="text-gray-500">Loading visitor data...</div>}
-        {error && (
+        {(isLoading || authLoading) && !forbidden && (
+          <div className="text-gray-500">Loading visitor data...</div>
+        )}
+
+        {forbidden && (
+          <Card>
+            <CardContent className="py-10 text-center space-y-4">
+              <p className="text-gray-600 dark:text-gray-300" data-testid="text-admin-forbidden">
+                {isAuthenticated
+                  ? "This page is restricted to the site owner."
+                  : "This page is restricted to the site owner. Sign in with the owner's Google account to view it."}
+              </p>
+              {!isAuthenticated && (
+                <Button onClick={signIn} data-testid="button-admin-signin">
+                  <LogIn className="w-4 h-4 mr-2" /> Sign in with Google
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {error && !forbidden && (
           <div className="text-red-600">Failed to load visitor data. Try refreshing.</div>
         )}
 
@@ -121,35 +148,35 @@ export default function AdministrativePage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <StatCard
                 title="All Time Visitors"
-                value={data.totals.allTime}
+                value={data.stats.allTime}
                 icon={Users}
                 testId="stat-all-time"
               />
               <StatCard
                 title="Last 24 Hours"
-                value={data.totals.last24h}
+                value={data.stats.last24Hours}
                 icon={Clock}
                 testId="stat-24h"
               />
               <StatCard
                 title="Last Month"
-                value={data.totals.lastMonth}
+                value={data.stats.lastMonth}
                 icon={CalendarDays}
                 testId="stat-month"
               />
               <StatCard
                 title="Last Year"
-                value={data.totals.lastYear}
+                value={data.stats.lastYear}
                 icon={CalendarRange}
                 testId="stat-year"
               />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <VisitChart title="Visits — Last 24 Hours (by hour)" data={data.series.last24h} />
+              <VisitChart title="Visits — Last 24 Hours (by hour)" data={data.series.last24Hours} />
               <VisitChart title="Visits — Last Month (by day)" data={data.series.lastMonth} />
               <VisitChart title="Visits — Last Year (by month)" data={data.series.lastYear} />
-              <VisitChart title="Visits — All Time (by month)" data={data.series.allTime} />
+              <VisitChart title="Visits — All Time" data={data.series.allTime} />
             </div>
 
             <Card>
@@ -165,15 +192,13 @@ export default function AdministrativePage() {
                       <thead>
                         <tr className="border-b text-left text-gray-500">
                           <th className="py-2 pr-4">Email</th>
-                          <th className="py-2 pr-4">Name</th>
                           <th className="py-2">When</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {data.visits.map((v, i) => (
-                          <tr key={i} className="border-b last:border-0" data-testid={`row-visit-${i}`}>
+                        {data.visits.map((v) => (
+                          <tr key={v.id} className="border-b last:border-0" data-testid={`row-visit-${v.id}`}>
                             <td className="py-2 pr-4 font-medium">{v.email || "(no email)"}</td>
-                            <td className="py-2 pr-4">{v.name || "—"}</td>
                             <td className="py-2 text-gray-500">
                               {new Date(v.visitedAt).toLocaleString()}
                             </td>

@@ -28,12 +28,14 @@ import DualTextSelectionInterface from "@/components/DualTextSelectionInterface"
 import ComparativeDiagramModal from "@/components/ComparativeDiagramModal";
 import ProgressModal from "@/components/ProgressModal";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAuth as useGoogleAuth } from "@/hooks/use-auth";
 
 // Using any type to match existing codebase pattern
 type Document = any;
 
 export default function ComparePage() {
   const { user, logout } = useAuth();
+  const { user: googleUser, signIn, signOut } = useGoogleAuth();
   const [documentA, setDocumentA] = useState<Document | null>(null);
   const [documentB, setDocumentB] = useState<Document | null>(null);
   const [isUploadingA, setIsUploadingA] = useState(false);
@@ -1022,7 +1024,21 @@ export default function ComparePage() {
                     <LogOut className="w-4 h-4" />
                   </Button>
                 </div>
-              ) : null}
+              ) : googleUser ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-gray-900" data-testid="text-google-user">
+                    {googleUser.displayName || googleUser.email || googleUser.username}
+                  </span>
+                  <Button variant="outline" size="sm" onClick={signOut} data-testid="button-google-signout">
+                    <LogOut className="w-4 h-4 mr-2" />
+                    Sign out
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="outline" size="sm" onClick={signIn} data-testid="button-google-signin">
+                  Sign in with Google
+                </Button>
+              )}
             </div>
           </div>
         </div>

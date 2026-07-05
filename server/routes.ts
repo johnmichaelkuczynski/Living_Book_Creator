@@ -224,9 +224,9 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
-  // Visitor tracking (no login — the app is fully open)
-  const { registerAuthRoutes } = await import("./replit_integrations/auth");
-  registerAuthRoutes(app);
+  // Google OAuth login (optional — the app itself is fully open) + admin analytics
+  const { setupAuth } = await import("./auth");
+  setupAuth(app);
 
   if (process.env.NODE_ENV !== "production") {
     app.get("/__clear", (_req, res) => {
@@ -255,12 +255,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // No login. The app is fully open — all auth endpoints are gone.
-  // Explicit 410 for anything still calling /api/auth/* so callers get JSON,
-  // not the index.html fallback.
-  app.all("/api/auth/*", (_req, res) => {
-    res.status(410).json({ error: "Login has been removed from this app." });
-  });
+  // Auth endpoints (/api/auth/google, callback, /api/auth/user, /api/auth/me,
+  // /api/auth/logout, /api/admin/visits) are registered in setupAuth above.
 
   // Credit Management Routes
   

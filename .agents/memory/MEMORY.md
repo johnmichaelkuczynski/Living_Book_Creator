@@ -1,1 +1,1 @@
-- [No login mandate](no-login-mandate.md) — owner ordered ALL login ripped out (July 4, 2026); app is fully open; never reintroduce any auth unless he explicitly asks.
+- [Canonical Google auth mandate](canonical-google-auth.md) — server/auth.ts is owner-supplied and verbatim-only (domain values may change); login optional, app stays open.

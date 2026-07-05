@@ -107,8 +107,11 @@ export type ComparisonMessage = typeof comparisonMessages.$inferSelect;
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
   username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+  password: text("password"),
   credits: integer("credits").default(0).notNull(),
+  googleId: text("google_id").unique(),
+  email: text("email"),
+  displayName: text("display_name"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -123,7 +126,9 @@ export const creditTransactions = pgTable("credit_transactions", {
   timestamp: timestamp("timestamp").defaultNow().notNull(),
 });
 
-export const userSessions = pgTable("user_sessions", {
+// Renamed: the physical table name "user_sessions" is reserved for
+// connect-pg-simple's session store used by server/auth.ts.
+export const userSessions = pgTable("legacy_user_sessions", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").references(() => users.id).notNull(),
   sessionToken: text("session_token").notNull().unique(),

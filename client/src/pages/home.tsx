@@ -12,6 +12,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAuth as useGoogleAuth } from '@/hooks/use-auth';
 import { AddCreditsDialog } from '@/components/AddCreditsDialog';
 import FileUpload from '@/components/FileUpload';
 import SmartDocumentViewer from '@/components/SmartDocumentViewer';
@@ -93,6 +94,7 @@ export default function Home() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { user, logout, updateCredits } = useAuth();
+  const { user: googleUser, signIn, signOut } = useGoogleAuth();
   const [showAddCreditsDialog, setShowAddCreditsDialog] = useState(false);
 
   // Simple client-side chunking function
@@ -1209,7 +1211,31 @@ Speaker 1: [dialogue]
                     <LogOut className="w-5 h-5" />
                   </Button>
                 </div>
-              ) : null}
+              ) : googleUser ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-gray-900" data-testid="text-google-user">
+                    {googleUser.displayName || googleUser.email || googleUser.username}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={signOut}
+                    data-testid="button-google-signout"
+                  >
+                    <LogOut className="w-4 h-4 mr-2" />
+                    Sign out
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={signIn}
+                  data-testid="button-google-signin"
+                >
+                  Sign in with Google
+                </Button>
+              )}
             </div>
           </div>
         </div>

@@ -409,14 +409,22 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
     }),
   );
 
-  // 12. Visitor stats endpoint reachable (admin page data source)
+  // 12. Auth plumbing: /api/auth/user always responds (open endpoint), and
+  // admin analytics is correctly gated (403 when not signed in as the owner).
   checks.push(
-    await timed("fn-admin-visits", "Functional", "GET /api/admin/visits (visitor stats)", async () => {
-      const r = await fetch(`${baseUrl}/api/admin/visits`);
+    await timed("fn-auth-user", "Functional", "GET /api/auth/user (auth plumbing)", async () => {
+      const r = await fetch(`${baseUrl}/api/auth/user`);
       if (!r.ok) throw new Error(`Unexpected HTTP ${r.status}`);
       const data: any = await r.json();
-      if (!data || typeof data !== "object" || !data.totals) throw new Error("Malformed stats payload");
-      return { status: "pass", message: `Visitor stats OK (allTime=${data.totals.allTime})` };
+      if (typeof data?.authenticated !== "boolean") throw new Error("Malformed auth payload");
+      return { status: "pass", message: `Auth endpoint OK (authenticated=${data.authenticated})` };
+    }),
+  );
+  checks.push(
+    await timed("fn-admin-gate", "Functional", "GET /api/admin/visits (admin gate)", async () => {
+      const r = await fetch(`${baseUrl}/api/admin/visits`);
+      if (r.status !== 403 && r.status !== 200) throw new Error(`Unexpected HTTP ${r.status}`);
+      return { status: "pass", message: r.status === 403 ? "Admin analytics correctly gated (403 anonymous)" : "Admin analytics returned data" };
     }),
   );
 
