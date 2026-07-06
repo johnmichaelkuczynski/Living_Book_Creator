@@ -244,7 +244,10 @@ async function checkProviders(): Promise<DiagnosticCheck[]> {
   ]);
 }
 
-async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
+async function checkFunctional(baseUrl: string, cookie?: string): Promise<DiagnosticCheck[]> {
+  // Forward the caller's session cookie so gated /api routes accept these probes
+  const dfetch = (url: string, init: any = {}) =>
+    fetch(url, cookie ? { ...init, headers: { ...(init.headers || {}), cookie } } : init);
   const checks: DiagnosticCheck[] = [];
   let createdId: number | null = null;
 
@@ -257,7 +260,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   // 1. Create document via real HTTP route
   checks.push(
     await timed("fn-create-doc", "Functional", "POST /api/documents/create-from-text", async () => {
-      const r = await fetch(`${baseUrl}/api/documents/create-from-text`, {
+      const r = await dfetch(`${baseUrl}/api/documents/create-from-text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: `Diagnostic Probe ${Date.now()}`, content: probeText }),
@@ -274,7 +277,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   checks.push(
     await timed("fn-fetch-doc", "Functional", "GET /api/documents/:id", async () => {
       if (!createdId) return { status: "skip", message: "No document id from previous step" };
-      const r = await fetch(`${baseUrl}/api/documents/${createdId}`);
+      const r = await dfetch(`${baseUrl}/api/documents/${createdId}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data: any = await r.json();
       if (data?.id !== createdId) throw new Error("Document id mismatch on fetch");
@@ -285,7 +288,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   // 3. List documents
   checks.push(
     await timed("fn-list-docs", "Functional", "GET /api/documents", async () => {
-      const r = await fetch(`${baseUrl}/api/documents`);
+      const r = await dfetch(`${baseUrl}/api/documents`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data: any = await r.json();
       if (!Array.isArray(data)) throw new Error("Expected array");
@@ -296,7 +299,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   // 4. Format text endpoint
   checks.push(
     await timed("fn-format", "Functional", "POST /api/format-text", async () => {
-      const r = await fetch(`${baseUrl}/api/format-text`, {
+      const r = await dfetch(`${baseUrl}/api/format-text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: "Hello world. The value is x = 2.", instruction: "Keep as-is." }),
@@ -310,7 +313,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   checks.push(
     await timed("fn-chat-selection", "Functional", "POST /api/chat/selection (Grok plumbing)", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/chat/selection`, {
+      const r = await dfetch(`${baseUrl}/api/chat/selection`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -330,7 +333,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   checks.push(
     await timed("fn-summary-thesis", "Functional", "POST /api/summary-thesis", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/summary-thesis`, {
+      const r = await dfetch(`${baseUrl}/api/summary-thesis`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" }),
@@ -344,7 +347,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   checks.push(
     await timed("fn-study-guide", "Functional", "POST /api/study-guide", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/study-guide`, {
+      const r = await dfetch(`${baseUrl}/api/study-guide`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" }),
@@ -358,7 +361,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   checks.push(
     await timed("fn-generate-test", "Functional", "POST /api/generate-test", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/generate-test`, {
+      const r = await dfetch(`${baseUrl}/api/generate-test`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok", difficulty: "easy" }),
@@ -372,7 +375,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   checks.push(
     await timed("fn-strict-outline", "Functional", "POST /api/generate-strict-outline", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/generate-strict-outline`, {
+      const r = await dfetch(`${baseUrl}/api/generate-strict-outline`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: probeText }),
@@ -386,7 +389,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   checks.push(
     await timed("fn-compare-contrast-reach", "Functional", "POST /api/compare-contrast (reachability)", async () => {
       // Send empty body — confirms route is mounted and responds with the expected 400
-      const r = await fetch(`${baseUrl}/api/compare-contrast`, {
+      const r = await dfetch(`${baseUrl}/api/compare-contrast`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -401,7 +404,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   // 11. Compare chat session message retrieval (formal property: messages stored & retrievable)
   checks.push(
     await timed("fn-compare-messages", "Functional", "GET /api/compare/messages/:sessionId", async () => {
-      const r = await fetch(`${baseUrl}/api/compare/messages/${sessionId}`);
+      const r = await dfetch(`${baseUrl}/api/compare/messages/${sessionId}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data: any = await r.json();
       if (!Array.isArray(data)) throw new Error("Expected array");
@@ -413,7 +416,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   // admin analytics is correctly gated (403 when not signed in as the owner).
   checks.push(
     await timed("fn-auth-user", "Functional", "GET /api/auth/user (auth plumbing)", async () => {
-      const r = await fetch(`${baseUrl}/api/auth/user`);
+      const r = await dfetch(`${baseUrl}/api/auth/user`);
       if (!r.ok) throw new Error(`Unexpected HTTP ${r.status}`);
       const data: any = await r.json();
       if (typeof data?.authenticated !== "boolean") throw new Error("Malformed auth payload");
@@ -422,7 +425,7 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   );
   checks.push(
     await timed("fn-admin-gate", "Functional", "GET /api/admin/visits (admin gate)", async () => {
-      const r = await fetch(`${baseUrl}/api/admin/visits`);
+      const r = await dfetch(`${baseUrl}/api/admin/visits`);
       if (r.status !== 403 && r.status !== 200) throw new Error(`Unexpected HTTP ${r.status}`);
       return { status: "pass", message: r.status === 403 ? "Admin analytics correctly gated (403 anonymous)" : "Admin analytics returned data" };
     }),
@@ -431,14 +434,14 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   return checks;
 }
 
-export async function runFullDiagnostic(baseUrl: string): Promise<DiagnosticReport> {
+export async function runFullDiagnostic(baseUrl: string, cookie?: string): Promise<DiagnosticReport> {
   const startedAt = new Date();
   const start = Date.now();
 
   const [systemChecks, providerChecks, functionalChecks] = await Promise.all([
     checkSystem(),
     checkProviders(),
-    checkFunctional(baseUrl),
+    checkFunctional(baseUrl, cookie),
   ]);
 
   const checks = [...systemChecks, ...providerChecks, ...functionalChecks];

@@ -10,6 +10,13 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+**July 6, 2026**:
+- HARD LOGIN WALL: users who do not sign in with Google see nothing — App.tsx wraps all routes in an AuthGate that renders a full-page "Sign in with Google" screen when unauthenticated
+- Server-side gate: `app.use("/api", requireLogin)` in routes.ts right after setupAuth; all /api routes 401 for anonymous users except the auth endpoints registered inside setupAuth (`/api/auth/*`, `/api/admin/visits`)
+- New `/api/admin/analytics` endpoint in routes.ts (owner-only via isAdmin, canonical auth.ts untouched): login stats + graph series for last DAY, WEEK, MONTH, YEAR, ALL TIME plus the who-logged-in list
+- Administrative page upgraded: 5 stat cards + 5 bar charts (day/week/month/year/all-time) + gmail/when table; 401 treated like 403 (sign-in prompt); owner-only "Administrative" button in home header
+- Diagnostics fixed for the gate: internal HTTP probes forward the caller's session cookie (`runFullDiagnostic(baseUrl, cookie)`)
+
 **July 5, 2026**:
 - OPTIONAL Google login re-added using the owner's canonical `server/auth.ts` (verbatim from textsurgeonplus.xyz, only domain values changed to livingbookcreator.xyz). passport-google-oauth20 + express-session + connect-pg-simple sessions in the `user_sessions` table
 - The app itself stays fully open — login is optional. Sign in/out buttons in home and compare headers via `client/src/hooks/use-auth.ts`

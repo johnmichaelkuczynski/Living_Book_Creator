@@ -26,9 +26,16 @@ interface SeriesPoint {
 }
 
 interface AdminData {
-  stats: { allTime: number; last24Hours: number; lastMonth: number; lastYear: number };
+  stats: {
+    lastDay: number;
+    lastWeek: number;
+    lastMonth: number;
+    lastYear: number;
+    allTime: number;
+  };
   series: {
-    last24Hours: SeriesPoint[];
+    lastDay: SeriesPoint[];
+    lastWeek: SeriesPoint[];
     lastMonth: SeriesPoint[];
     lastYear: SeriesPoint[];
     allTime: SeriesPoint[];
@@ -89,10 +96,10 @@ export default function AdministrativePage() {
   const { isAuthenticated, isLoading: authLoading, signIn } = useAuth();
 
   const { data, isLoading, error } = useQuery<AdminData>({
-    queryKey: ["/api/admin/visits"],
+    queryKey: ["/api/admin/analytics"],
     queryFn: async () => {
-      const res = await fetch("/api/admin/visits", { credentials: "include" });
-      if (res.status === 403) throw new Error("forbidden");
+      const res = await fetch("/api/admin/analytics", { credentials: "include" });
+      if (res.status === 403 || res.status === 401) throw new Error("forbidden");
       if (!res.ok) throw new Error("Failed to fetch visitor data");
       return res.json();
     },
@@ -145,18 +152,18 @@ export default function AdministrativePage() {
 
         {data && (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               <StatCard
-                title="All Time Visitors"
-                value={data.stats.allTime}
-                icon={Users}
-                testId="stat-all-time"
+                title="Last Day"
+                value={data.stats.lastDay}
+                icon={Clock}
+                testId="stat-day"
               />
               <StatCard
-                title="Last 24 Hours"
-                value={data.stats.last24Hours}
-                icon={Clock}
-                testId="stat-24h"
+                title="Last Week"
+                value={data.stats.lastWeek}
+                icon={CalendarDays}
+                testId="stat-week"
               />
               <StatCard
                 title="Last Month"
@@ -170,13 +177,20 @@ export default function AdministrativePage() {
                 icon={CalendarRange}
                 testId="stat-year"
               />
+              <StatCard
+                title="All Time"
+                value={data.stats.allTime}
+                icon={Users}
+                testId="stat-all-time"
+              />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <VisitChart title="Visits — Last 24 Hours (by hour)" data={data.series.last24Hours} />
-              <VisitChart title="Visits — Last Month (by day)" data={data.series.lastMonth} />
-              <VisitChart title="Visits — Last Year (by month)" data={data.series.lastYear} />
-              <VisitChart title="Visits — All Time" data={data.series.allTime} />
+              <VisitChart title="Logins — Last Day (by hour)" data={data.series.lastDay} />
+              <VisitChart title="Logins — Last Week (by day)" data={data.series.lastWeek} />
+              <VisitChart title="Logins — Last Month (by day)" data={data.series.lastMonth} />
+              <VisitChart title="Logins — Last Year (by month)" data={data.series.lastYear} />
+              <VisitChart title="Logins — All Time" data={data.series.allTime} />
             </div>
 
             <Card>

@@ -225,8 +225,86 @@ const upload = multer({
 export async function registerRoutes(app: Express): Promise<Server> {
   
   // Google OAuth login (optional — the app itself is fully open) + admin analytics
-  const { setupAuth } = await import("./auth");
+  const { setupAuth, isAuthenticated: requireLogin, isAdmin } = await import("./auth");
   setupAuth(app);
+
+  // HARD LOGIN WALL: every /api route below this point requires a signed-in
+  // Google user. Auth endpoints themselves (/api/auth/*, /api/admin/visits)
+  // were registered inside setupAuth above, so they stay reachable.
+  app.use("/api", (req, res, next) => {
+    if (req.path.startsWith("/auth/")) return next();
+    return requireLogin(req, res, next);
+  });
+
+  // Admin analytics with day/week/month/year/all-time buckets (owner only).
+  // Kept outside server/auth.ts so the canonical auth file stays verbatim.
+  app.get("/api/admin/analytics", isAdmin, async (_req, res) => {
+    try {
+      const now = Date.now();
+      const HOUR = 60 * 60 * 1000;
+      const DAY = 24 * HOUR;
+
+      const [visitList, allTimestamps] = await Promise.all([
+        storage.getVisits(500),
+        storage.getVisitTimestampsSince(null),
+      ]);
+
+      const times = allTimestamps.map((t) => new Date(t).getTime());
+      const countSince = (ms: number) => times.filter((t) => t >= now - ms).length;
+      const stats = {
+        lastDay: countSince(DAY),
+        lastWeek: countSince(7 * DAY),
+        lastMonth: countSince(30 * DAY),
+        lastYear: countSince(365 * DAY),
+        allTime: times.length,
+      };
+
+      const buildSeries = (start: number, bucketMs: number, buckets: number, labelFn: (d: Date) => string) => {
+        const counts = new Array(buckets).fill(0);
+        for (const t of times) {
+          if (t >= start) {
+            const idx = Math.min(Math.floor((t - start) / bucketMs), buckets - 1);
+            counts[idx]++;
+          }
+        }
+        return counts.map((count, i) => ({
+          label: labelFn(new Date(start + i * bucketMs)),
+          count,
+        }));
+      };
+
+      const series = {
+        lastDay: buildSeries(now - DAY, HOUR, 24, (d) =>
+          d.toLocaleTimeString("en-US", { hour: "numeric", hour12: true })),
+        lastWeek: buildSeries(now - 7 * DAY, DAY, 7, (d) =>
+          d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })),
+        lastMonth: buildSeries(now - 30 * DAY, DAY, 30, (d) =>
+          d.toLocaleDateString("en-US", { month: "short", day: "numeric" })),
+        lastYear: buildSeries(now - 365 * DAY, (365 / 12) * DAY, 12, (d) =>
+          d.toLocaleDateString("en-US", { month: "short", year: "2-digit" })),
+        allTime: (() => {
+          const earliest = times.length ? Math.min(...times) : now;
+          const span = Math.max(now - earliest, DAY);
+          const buckets = Math.min(24, Math.max(6, Math.ceil(span / (30 * DAY))));
+          return buildSeries(earliest, span / buckets, buckets, (d) =>
+            d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }));
+        })(),
+      };
+
+      res.json({
+        stats,
+        series,
+        visits: visitList.map((v) => ({
+          id: v.id,
+          email: v.email,
+          visitedAt: v.visitedAt,
+        })),
+      });
+    } catch (error) {
+      console.error("Admin analytics error:", error);
+      res.status(500).json({ error: "Failed to load analytics" });
+    }
+  });
 
   if (process.env.NODE_ENV !== "production") {
     app.get("/__clear", (_req, res) => {
@@ -247,7 +325,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "http";
       const host = req.headers["x-forwarded-host"] || req.headers.host;
       const baseUrl = `${proto}://${host}`;
-      const report = await runFullDiagnostic(baseUrl);
+      const report = await runFullDiagnostic(baseUrl, req.headers.cookie);
       res.json(report);
     } catch (err) {
       console.error("Diagnostic run error:", err);
