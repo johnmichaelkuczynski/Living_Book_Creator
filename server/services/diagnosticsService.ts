@@ -244,10 +244,8 @@ async function checkProviders(): Promise<DiagnosticCheck[]> {
   ]);
 }
 
-async function checkFunctional(baseUrl: string, cookie?: string): Promise<DiagnosticCheck[]> {
-  // Forward the caller's session cookie so gated /api routes accept these probes
-  const dfetch = (url: string, init: any = {}) =>
-    fetch(url, cookie ? { ...init, headers: { ...(init.headers || {}), cookie } } : init);
+async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
+  const dfetch = (url: string, init: any = {}) => fetch(url, init);
   const checks: DiagnosticCheck[] = [];
   let createdId: number | null = null;
 
@@ -412,36 +410,17 @@ async function checkFunctional(baseUrl: string, cookie?: string): Promise<Diagno
     }),
   );
 
-  // 12. Auth plumbing: /api/auth/user always responds (open endpoint), and
-  // admin analytics is correctly gated (403 when not signed in as the owner).
-  checks.push(
-    await timed("fn-auth-user", "Functional", "GET /api/auth/user (auth plumbing)", async () => {
-      const r = await dfetch(`${baseUrl}/api/auth/user`);
-      if (!r.ok) throw new Error(`Unexpected HTTP ${r.status}`);
-      const data: any = await r.json();
-      if (typeof data?.authenticated !== "boolean") throw new Error("Malformed auth payload");
-      return { status: "pass", message: `Auth endpoint OK (authenticated=${data.authenticated})` };
-    }),
-  );
-  checks.push(
-    await timed("fn-admin-gate", "Functional", "GET /api/admin/visits (admin gate)", async () => {
-      const r = await dfetch(`${baseUrl}/api/admin/visits`);
-      if (r.status !== 403 && r.status !== 200) throw new Error(`Unexpected HTTP ${r.status}`);
-      return { status: "pass", message: r.status === 403 ? "Admin analytics correctly gated (403 anonymous)" : "Admin analytics returned data" };
-    }),
-  );
-
   return checks;
 }
 
-export async function runFullDiagnostic(baseUrl: string, cookie?: string): Promise<DiagnosticReport> {
+export async function runFullDiagnostic(baseUrl: string): Promise<DiagnosticReport> {
   const startedAt = new Date();
   const start = Date.now();
 
   const [systemChecks, providerChecks, functionalChecks] = await Promise.all([
     checkSystem(),
     checkProviders(),
-    checkFunctional(baseUrl, cookie),
+    checkFunctional(baseUrl),
   ]);
 
   const checks = [...systemChecks, ...providerChecks, ...functionalChecks];

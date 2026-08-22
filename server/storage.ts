@@ -1,38 +1,8 @@
-import { documents, chatSessions, chatMessages, comparisonSessions, comparisonMessages, users, userSessions, creditTransactions, questionSets, type Document, type ChatSession, type ChatMessage, type ComparisonSession, type ComparisonMessage, type User, type UserSession, type CreditTransaction, type QuestionSet, type InsertDocument, type InsertChatSession, type InsertChatMessage, type InsertComparisonSession, type InsertComparisonMessage, type InsertUser, type InsertUserSession, type InsertCreditTransaction, type InsertQuestionSet } from "@shared/schema";
-import { visits, type Visit } from "@shared/models/auth";
+import { documents, chatSessions, chatMessages, comparisonSessions, comparisonMessages, questionSets, type Document, type ChatSession, type ChatMessage, type ComparisonSession, type ComparisonMessage, type QuestionSet, type InsertDocument, type InsertChatSession, type InsertChatMessage, type InsertComparisonSession, type InsertComparisonMessage, type InsertQuestionSet } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc } from "drizzle-orm";
+import { desc, eq, isNull } from "drizzle-orm";
 
 export interface IStorage {
-  // User methods
-  getUser(id: number): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
-  updateUser(id: number, updates: Partial<User>): Promise<User>;
-
-  // Google OAuth user methods (database-backed, used by server/auth.ts)
-  getUserById(id: number): Promise<User | undefined>;
-  getUserByGoogleId(googleId: string): Promise<User | undefined>;
-  getUserByEmail(email: string): Promise<User | undefined>;
-  createUserWithGoogle(data: { username: string; googleId: string; email: string | null; displayName: string | null }): Promise<User>;
-  updateUserGoogle(id: number, updates: { googleId?: string; displayName?: string | null }): Promise<User>;
-
-  // Visit tracking (used by server/auth.ts and the admin analytics page)
-  recordVisit(userId: number, email: string | null): Promise<void>;
-  getVisits(limit: number): Promise<Visit[]>;
-  getVisitTimestampsSince(since: Date | null): Promise<Date[]>;
-  
-  // User session methods
-  createUserSession(session: InsertUserSession): Promise<UserSession>;
-  getUserSession(sessionToken: string): Promise<UserSession | undefined>;
-  deleteUserSession(sessionToken: string): Promise<void>;
-  deleteExpiredSessions(): Promise<void>;
-  
-  // Credit transaction methods
-  createCreditTransaction(transaction: InsertCreditTransaction): Promise<CreditTransaction>;
-  getCreditTransactions(userId: number): Promise<CreditTransaction[]>;
-  getCreditTransactionByPaymentIntentId(paymentIntentId: string): Promise<CreditTransaction | undefined>;
-  
   // Document methods
   createDocument(document: InsertDocument): Promise<Document>;
   getDocument(id: number): Promise<Document | undefined>;
@@ -59,24 +29,18 @@ export interface IStorage {
   
   // Question set methods
   createQuestionSet(questionSet: InsertQuestionSet): Promise<QuestionSet>;
+  getPublicQuestionSets(): Promise<QuestionSet[]>;
   getQuestionSet(id: number): Promise<QuestionSet | undefined>;
-  getQuestionSetsByUserId(userId: number): Promise<QuestionSet[]>;
   updateQuestionSet(id: number, updates: Partial<QuestionSet>): Promise<QuestionSet>;
   deleteQuestionSet(id: number): Promise<void>;
 }
 
 export class MemStorage implements IStorage {
-  private users: Map<number, User>;
-  private userSessions: Map<string, UserSession>;
-  private creditTransactions: Map<number, CreditTransaction>;
   private documents: Map<number, Document>;
   private chatSessions: Map<number, ChatSession>;
   private chatMessages: Map<number, ChatMessage>;
   private comparisonSessions: Map<number, ComparisonSession>;
   private comparisonMessages: Map<number, ComparisonMessage>;
-  private currentUserId: number;
-  private currentUserSessionId: number;
-  private currentCreditTransactionId: number;
   private currentDocumentId: number;
   private currentSessionId: number;
   private currentMessageId: number;
@@ -84,42 +48,19 @@ export class MemStorage implements IStorage {
   private currentComparisonMessageId: number;
 
   constructor() {
-    this.users = new Map();
-    this.userSessions = new Map();
-    this.creditTransactions = new Map();
     this.documents = new Map();
     this.chatSessions = new Map();
     this.chatMessages = new Map();
     this.comparisonSessions = new Map();
     this.comparisonMessages = new Map();
-    this.currentUserId = 1;
-    this.currentUserSessionId = 1;
-    this.currentCreditTransactionId = 1;
     this.currentDocumentId = 1;
     this.currentSessionId = 1;
     this.currentMessageId = 1;
     this.currentComparisonSessionId = 1;
     this.currentComparisonMessageId = 1;
     
-    // Add debug user for development/testing
-    this.addDebugUser();
-    
     // Add a test document for functionality verification
     this.addTestDocument();
-  }
-  
-  private addDebugUser() {
-    // Create JMK debug user with unlimited credits and no password requirement
-    const debugUser: User = {
-      id: 1,
-      username: 'jmk',
-      password: '', // Empty password - login code will skip password check for jmk
-      credits: 999999999,
-      createdAt: new Date()
-    };
-    
-    this.users.set(1, debugUser);
-    this.currentUserId = 2; // Start other user IDs from 2
   }
   
   private addTestDocument() {
@@ -164,165 +105,6 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
     this.chatSessions.set(1, chatSession);
     this.currentDocumentId = 2;
     this.currentSessionId = 2;
-  }
-
-  async getUser(id: number): Promise<User | undefined> {
-    return this.users.get(id);
-  }
-
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = this.currentUserId++;
-    const user: User = { 
-      ...insertUser, 
-      id,
-      credits: 0,
-      createdAt: new Date()
-    };
-    this.users.set(id, user);
-    return user;
-  }
-
-  async updateUser(id: number, updates: Partial<User>): Promise<User> {
-    const existingUser = this.users.get(id);
-    if (!existingUser) {
-      throw new Error(`User with id ${id} not found`);
-    }
-    const updatedUser = { ...existingUser, ...updates };
-    this.users.set(id, updatedUser);
-    return updatedUser;
-  }
-
-  // --- Google OAuth users: persisted in the database so sessions survive restarts ---
-
-  async getUserById(id: number): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.id, id));
-    return user;
-  }
-
-  async getUserByGoogleId(googleId: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.googleId, googleId));
-    return user;
-  }
-
-  async getUserByEmail(email: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.email, email));
-    return user;
-  }
-
-  async createUserWithGoogle(data: { username: string; googleId: string; email: string | null; displayName: string | null }): Promise<User> {
-    try {
-      const [user] = await db
-        .insert(users)
-        .values({
-          username: data.username,
-          googleId: data.googleId,
-          email: data.email,
-          displayName: data.displayName,
-        })
-        .returning();
-      return user;
-    } catch (err: any) {
-      // Username collision — retry once with a unique suffix
-      if (err?.code === "23505") {
-        const [user] = await db
-          .insert(users)
-          .values({
-            username: `${data.username}_${data.googleId.substring(0, 6)}`,
-            googleId: data.googleId,
-            email: data.email,
-            displayName: data.displayName,
-          })
-          .returning();
-        return user;
-      }
-      throw err;
-    }
-  }
-
-  async updateUserGoogle(id: number, updates: { googleId?: string; displayName?: string | null }): Promise<User> {
-    const [user] = await db.update(users).set(updates).where(eq(users.id, id)).returning();
-    if (!user) {
-      throw new Error(`User with id ${id} not found`);
-    }
-    return user;
-  }
-
-  // --- Visit tracking ---
-
-  async recordVisit(userId: number, email: string | null): Promise<void> {
-    await db.insert(visits).values({ userId: String(userId), email });
-  }
-
-  async getVisits(limit: number): Promise<Visit[]> {
-    return await db.select().from(visits).orderBy(desc(visits.visitedAt)).limit(limit);
-  }
-
-  async getVisitTimestampsSince(_since: Date | null): Promise<Date[]> {
-    const rows = await db.select({ visitedAt: visits.visitedAt }).from(visits);
-    return rows.map((r) => r.visitedAt);
-  }
-
-  async createUserSession(insertSession: InsertUserSession): Promise<UserSession> {
-    const id = this.currentUserSessionId++;
-    const session: UserSession = {
-      ...insertSession,
-      id,
-      createdAt: new Date()
-    };
-    this.userSessions.set(insertSession.sessionToken, session);
-    return session;
-  }
-
-  async getUserSession(sessionToken: string): Promise<UserSession | undefined> {
-    const session = this.userSessions.get(sessionToken);
-    if (session && session.expiresAt < new Date()) {
-      this.userSessions.delete(sessionToken);
-      return undefined;
-    }
-    return session;
-  }
-
-  async deleteUserSession(sessionToken: string): Promise<void> {
-    this.userSessions.delete(sessionToken);
-  }
-
-  async deleteExpiredSessions(): Promise<void> {
-    const now = new Date();
-    for (const [token, session] of Array.from(this.userSessions.entries())) {
-      if (session.expiresAt < now) {
-        this.userSessions.delete(token);
-      }
-    }
-  }
-
-  async createCreditTransaction(insertTransaction: InsertCreditTransaction): Promise<CreditTransaction> {
-    const id = this.currentCreditTransactionId++;
-    const transaction: CreditTransaction = {
-      ...insertTransaction,
-      id,
-      paymentIntentId: insertTransaction.paymentIntentId ?? null,
-      timestamp: new Date()
-    };
-    this.creditTransactions.set(id, transaction);
-    return transaction;
-  }
-
-  async getCreditTransactions(userId: number): Promise<CreditTransaction[]> {
-    return Array.from(this.creditTransactions.values())
-      .filter((transaction) => transaction.userId === userId)
-      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  }
-
-  async getCreditTransactionByPaymentIntentId(paymentIntentId: string): Promise<CreditTransaction | undefined> {
-    return Array.from(this.creditTransactions.values()).find(
-      (transaction) => transaction.paymentIntentId === paymentIntentId
-    );
   }
 
   async createDocument(insertDocument: InsertDocument): Promise<Document> {
@@ -447,15 +229,17 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
     return questionSet;
   }
 
+  async getPublicQuestionSets(): Promise<QuestionSet[]> {
+    return await db
+      .select()
+      .from(questionSets)
+      .where(isNull(questionSets.userId))
+      .orderBy(desc(questionSets.createdAt));
+  }
+
   async getQuestionSet(id: number): Promise<QuestionSet | undefined> {
     const [questionSet] = await db.select().from(questionSets).where(eq(questionSets.id, id));
     return questionSet;
-  }
-
-  async getQuestionSetsByUserId(userId: number): Promise<QuestionSet[]> {
-    return await db.select().from(questionSets)
-      .where(eq(questionSets.userId, userId))
-      .orderBy(desc(questionSets.createdAt));
   }
 
   async updateQuestionSet(id: number, updates: Partial<QuestionSet>): Promise<QuestionSet> {

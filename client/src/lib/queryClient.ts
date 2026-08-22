@@ -13,13 +13,7 @@ export async function apiRequest(
   data?: unknown | undefined,
 ): Promise<Response> {
   const headers: Record<string, string> = data ? { "Content-Type": "application/json" } : {};
-  
-  // Add Authorization header if user is logged in
-  const sessionToken = localStorage.getItem('sessionToken');
-  if (sessionToken) {
-    headers['Authorization'] = `Bearer ${sessionToken}`;
-  }
-  
+
   const res = await fetch(url, {
     method,
     headers,

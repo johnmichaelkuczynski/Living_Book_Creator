@@ -1,1 +1,0 @@
-- [Canonical Google auth mandate](canonical-google-auth.md) — server/auth.ts is owner-supplied and verbatim-only (domain values may change); login optional, app stays open.

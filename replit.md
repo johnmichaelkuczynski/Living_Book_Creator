@@ -10,23 +10,10 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
-**July 6, 2026**:
-- HARD LOGIN WALL: users who do not sign in with Google see nothing — App.tsx wraps all routes in an AuthGate that renders a full-page "Sign in with Google" screen when unauthenticated
-- Server-side gate: `app.use("/api", requireLogin)` in routes.ts right after setupAuth; all /api routes 401 for anonymous users except the auth endpoints registered inside setupAuth (`/api/auth/*`, `/api/admin/visits`)
-- New `/api/admin/analytics` endpoint in routes.ts (owner-only via isAdmin, canonical auth.ts untouched): login stats + graph series for last DAY, WEEK, MONTH, YEAR, ALL TIME plus the who-logged-in list
-- Administrative page upgraded: 5 stat cards + 5 bar charts (day/week/month/year/all-time) + gmail/when table; 401 treated like 403 (sign-in prompt); owner-only "Administrative" button in home header
-- Diagnostics fixed for the gate: internal HTTP probes forward the caller's session cookie (`runFullDiagnostic(baseUrl, cookie)`)
-
-**July 5, 2026**:
-- OPTIONAL Google login re-added using the owner's canonical `server/auth.ts` (verbatim from textsurgeonplus.xyz, only domain values changed to livingbookcreator.xyz). passport-google-oauth20 + express-session + connect-pg-simple sessions in the `user_sessions` table
-- The app itself stays fully open — login is optional. Sign in/out buttons in home and compare headers via `client/src/hooks/use-auth.ts`
-- `/api/admin/visits` is gated again: only johnmichaelkuczynski@gmail.com (isAdmin in server/auth.ts); /administrative shows a sign-in prompt on 403
-- Schema: users.password now nullable; users gained google_id/email/display_name; legacy drizzle sessions table renamed to `legacy_user_sessions` (physical) so connect-pg-simple owns `user_sessions`
-- Secrets: expects GOOGLE_LOGIN_CLIENT_ID/GOOGLE_LOGIN_CLIENT_SECRET (falls back to GOOGLE_OAUTH_* / GOOGLE_*); without them login is disabled but the app runs normally
-- Callback path is `/auth/google/callback` (plus `/api/auth/google/callback` alias) — each domain used for login must be registered in the owner's Google Cloud Console
-
-**July 4, 2026**:
-- ALL LOGIN REMOVED per user request (superseded July 5 — optional login restored)
+**August 21, 2026**:
+- Removed all login, account, admin-login analytics, session, credit, and payment setup.
+- The entire application and its APIs are public; there are no sign-in or sign-out controls.
+- Historical database records were retained, but no runtime code reads or writes login/session/visit data.
 
 **December 27, 2025**:
 - Added Structured Diagram feature: analyzes argumentative structure with main thesis, sub-theses, supporting arguments (with evidence/reasoning), auxiliary arguments, critiques/rebuttals, and concluding formulation
@@ -70,7 +57,6 @@ Preferred communication style: Simple, everyday language.
 - **Study Tools**: Features include Study Guide generation, Test Me (customizable difficulty, varied question types for single and two-document modes), Suggested Readings, Thesis Deep-Dive, Dialectical Analysis, Position Statement Generators, and Structured Diagram (argumentative structure analysis).
 - **Two-Document Comparison**: Supports side-by-side comparison with comprehensive dual-document functions including Test Me, Podcast generation, Compare & Contrast, Mentalities, Question Set, Create Dialogue, Rewrite, Synthesize, and Mind Map generation. All functions support auto-complete for short documents and manual text selection.
 - **User Experience**: Employs a clean UI with a popup toolbar for text selection, toast notifications, and flexible input options. Chat input and content generation buttons are persistently accessible.
-- **Credit System**: Implemented user authentication, credit tracking, and Stripe payment integration for AI operations.
 
 ## External Dependencies
 

@@ -176,14 +176,7 @@ Purpose: One-click 27-check self-test: env vars, DB connection, every AI provide
 Endpoint: POST /api/diagnostics/run
 Output: Color-coded pass/fail/warn/skip report with per-check timing
 
-31. AUTHENTICATION & CREDITS
-Endpoints:
-  POST /api/auth/register, POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me
-  GET /api/credits/transactions, POST /api/credits/add, POST /api/credits/deduct
-  POST /api/create-payment-intent (Stripe-ready)
-Storage: users, credit_transactions tables
-
-32. EMAIL (optional)
+31. EMAIL (optional)
 Endpoint: POST /api/email/send
 Service: server/services/email.ts (currently SendGrid-disabled stub)
 
@@ -206,7 +199,7 @@ PART 2: COMPLETE FILE TREE
 ├── /client/                            # FRONTEND (React 18 + TypeScript + Vite)
 │   ├── index.html                      # Vite HTML entry
 │   ├── /src/
-│   │   ├── App.tsx                     # Root: QueryClientProvider, AuthProvider, Router (wouter)
+│   │   ├── App.tsx                     # Root: QueryClientProvider and Router (wouter)
 │   │   ├── main.tsx                    # React entry point
 │   │   ├── index.css                   # Tailwind + global styles
 │   │   │
@@ -259,8 +252,6 @@ PART 2: COMPLETE FILE TREE
 │   │   │   ├── TwoDocumentQuestionSetModal.tsx # Two-doc question set
 │   │   │   ├── ProgressModal.tsx               # Long-op progress
 │   │   │   ├── LoadingIndicator.tsx            # Spinner/skeleton
-│   │   │   ├── AuthDialog.tsx                  # Login/register dialog
-│   │   │   ├── AddCreditsDialog.tsx            # Credit purchase dialog
 │   │   │   ├── MathRenderer.tsx                # KaTeX/MathJax wrapper
 │   │   │   ├── KaTeXRenderer.tsx               # KaTeX-specific renderer
 │   │   │   ├── SimpleMathRenderer.tsx          # Lightweight math
@@ -271,9 +262,6 @@ PART 2: COMPLETE FILE TREE
 │   │   │       ├── toast.tsx, toaster.tsx, tooltip.tsx, badge.tsx
 │   │   │       ├── resizable.tsx, scroll-area.tsx, sidebar.tsx
 │   │   │       └── ... (47 UI primitives total)
-│   │   │
-│   │   ├── /contexts/                  # React contexts
-│   │   │   └── AuthContext.tsx         # Auth state provider
 │   │   │
 │   │   ├── /hooks/                     # React hooks
 │   │   │   ├── use-toast.ts            # Toast notifications
@@ -341,7 +329,7 @@ SERVER FILES
 File                                                | Purpose
 ----------------------------------------------------|------------------------------------------------------------
 server/index.ts                                     | Express server entry. Bootstraps app, mounts routes, starts on port 5000.
-server/routes.ts                                    | MAIN FILE: All 60+ API endpoints. Auth, docs, chat, every analysis tool, diagnostics.
+server/routes.ts                                    | MAIN FILE: All public API endpoints for docs, chat, analysis tools, and diagnostics.
 server/storage.ts                                   | IStorage interface + DatabaseStorage impl. CRUD for documents, chunks, chat & comparison sessions/messages, users, credits, question sets.
 server/db.ts                                        | Drizzle ORM connection to Neon PostgreSQL via @neondatabase/serverless Pool.
 server/vite.ts                                      | Vite dev-server middleware integration for Express.
@@ -381,7 +369,7 @@ CLIENT PAGES
 
 File                                | Purpose
 ------------------------------------|------------------------------------------------------------
-client/src/App.tsx                  | Root component. Mounts QueryClientProvider, AuthProvider, Toaster, TooltipProvider, and wouter Router.
+client/src/App.tsx                  | Root component. Mounts QueryClientProvider, Toaster, TooltipProvider, and wouter Router.
 client/src/pages/home.tsx           | Main single-doc workspace. Upload, viewer, chat, all analysis modals, navigation header.
 client/src/pages/compare.tsx        | Two-document workspace. Dual viewers, comparison chat, two-doc toolset, header with shared nav.
 client/src/pages/compare-fixed.tsx  | Alternate compare layout (legacy/experimental).
@@ -432,8 +420,6 @@ client/src/components/QuestionSetModal.tsx                    | Single-doc quest
 client/src/components/TwoDocumentQuestionSetModal.tsx         | Two-doc question set CRUD.
 client/src/components/ProgressModal.tsx                       | Long-op progress dialog.
 client/src/components/LoadingIndicator.tsx                    | Spinner/skeleton.
-client/src/components/AuthDialog.tsx                          | Login/register dialog.
-client/src/components/AddCreditsDialog.tsx                    | Credit-purchase dialog (Stripe-ready).
 client/src/components/MathRenderer.tsx                        | KaTeX/MathJax wrapper.
 client/src/components/KaTeXRenderer.tsx                       | KaTeX-only renderer.
 client/src/components/SimpleMathRenderer.tsx                  | Lightweight math renderer.
@@ -457,26 +443,12 @@ chat_sessions         | id, document_id, user_id, created_at
 chat_messages         | id, session_id, role ('user'|'assistant'), content, timestamp
 comparison_sessions   | id, document_a_id, document_b_id, user_id, created_at
 comparison_messages   | id, session_id, role, content, timestamp
-users                 | id, username (unique), password, credits, created_at
-credit_transactions   | id, user_id, amount, type ('purchase'|'usage'|'refund'), description, [created_at]
-question_sets         | id, user_id, document_id, title, questions (JSON), created_at, updated_at
+question_sets         | id, user_id (nullable for public sets), title, questions (JSON), created_at, updated_at
 
 Migration management: `npm run db:push` (drizzle-kit push). Schema source of truth: shared/schema.ts.
 
 
 PART 5: API ENDPOINTS SUMMARY
-
-Authentication
-  POST   /api/auth/register             - Create user account
-  POST   /api/auth/login                - Login (session cookie)
-  POST   /api/auth/logout               - Logout
-  GET    /api/auth/me                   - Current user (200 or 401)
-
-Credits & Payments
-  GET    /api/credits/transactions      - List transactions
-  POST   /api/credits/add               - Add credits (admin/manual)
-  POST   /api/credits/deduct            - Deduct credits (per AI call)
-  POST   /api/create-payment-intent     - Stripe PaymentIntent
 
 Documents
   POST   /api/upload                    - Upload PDF/DOCX/TXT (multipart)
@@ -624,7 +596,7 @@ AI PROVIDERS (5 checks) — live "say OK" pings (5 tokens each, ~free)
   - DeepSeek
   - Perplexity
 
-FUNCTIONAL (12 checks) — real HTTP calls to own endpoints
+FUNCTIONAL — real HTTP calls to own endpoints
   - POST /api/documents/create-from-text
   - GET  /api/documents/:id
   - GET  /api/documents
@@ -636,7 +608,6 @@ FUNCTIONAL (12 checks) — real HTTP calls to own endpoints
   - POST /api/generate-strict-outline
   - POST /api/compare-contrast         (reachability/validation only — full run is 2 min)
   - GET  /api/compare/messages/:sessionId
-  - GET  /api/auth/me                  (200 or 401 are both passes)
 
 Each check has a 45s timeout. Total run: ~50–60s. Report shows pass/fail/warn/skip with per-check timing and detail.
 
@@ -649,7 +620,6 @@ PART 9: STORAGE & PERSISTENCE PRINCIPLES
 - All persistent state lives in Neon PostgreSQL through Drizzle ORM. No SQLite, no local JSON databases, no Replit Key-Value.
 - File uploads land in /uploads (server-side) and are also stored as text content in the documents table.
 - Generated artifacts (DOCX exports, podcast MP3s) land in /downloads with a UUID-based filename and are served via dedicated GET endpoints.
-- Auth uses session cookies; password storage is bcrypt-hashed in the users table.
 - Comparison and chat sessions are persisted so multi-turn conversations survive reloads.
 
 
@@ -670,7 +640,6 @@ ENVIRONMENT VARIABLES (all configured via Replit Secrets)
   PERPLEXITY_API_KEY    - Optional alternative provider
   AZURE_SPEECH_KEY      - Required for podcast audio synthesis
   AZURE_SPEECH_REGION   - Required for podcast audio synthesis
-  STRIPE_SECRET_KEY     - Optional, for credit purchases
   SENDGRID_API_KEY      - Optional, for email (stub currently)
 
 
@@ -683,7 +652,7 @@ Frontend routes (wouter, client/src/App.tsx)
   /diagnostic  → System Diagnostic console
   *            → NotFound (404)
 
-Cross-page navigation: every page header includes consistent buttons — Diagnostic, Compare Docs / Single Document, Formatter, plus context-sensitive actions (Upload, Start Fresh, Clear All, Auth).
+Cross-page navigation: every page header includes consistent buttons — Diagnostic, Compare Docs / Single Document, Formatter, plus context-sensitive actions (Upload, Start Fresh, Clear All).
 
 
 PART 12: DESIGN CONVENTIONS

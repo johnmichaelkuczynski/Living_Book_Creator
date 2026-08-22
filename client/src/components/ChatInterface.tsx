@@ -10,7 +10,6 @@ import { processMathNotation, containsMath } from '@/lib/mathUtils';
 import MathRenderer from './MathRenderer';
 import KaTeXRenderer from './KaTeXRenderer';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { downloadAIResponseAsWord } from '@/utils/wordGenerator';
@@ -59,7 +58,6 @@ export default function ChatInterface({ document, showInputInline = true, onMess
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { updateCredits } = useAuth();
 
   // Debounced message update to prevent excessive re-renders during typing
   const debouncedSetMessage = useDebouncedCallback((value: string) => {
@@ -95,16 +93,6 @@ export default function ChatInterface({ document, showInputInline = true, onMess
       setMessage('');
       setIsTyping(false);
       
-      // Update credits if new balance is provided
-      if (data.newBalance !== undefined) {
-        updateCredits(data.newBalance);
-        if (data.creditsUsed) {
-          toast({
-            title: "Credits used",
-            description: `${data.creditsUsed.toLocaleString()} credits used. Balance: ${data.newBalance.toLocaleString()}`,
-          });
-        }
-      }
     },
     onError: (error: any) => {
       console.error('Chat error:', error);
@@ -113,10 +101,7 @@ export default function ChatInterface({ document, showInputInline = true, onMess
       let errorDescription = "Please try again.";
       
       if (error instanceof Error) {
-        if (error.message.includes("Insufficient credits")) {
-          errorTitle = "Insufficient credits";
-          errorDescription = error.message + " Please add credits to continue.";
-        } else if (error.message.includes("Document not found")) {
+        if (error.message.includes("Document not found")) {
           errorTitle = "Document not found";
           errorDescription = "The document you're trying to chat with no longer exists. Please refresh the page and upload your document again.";
         } else if (error.message.includes("Invalid document ID")) {

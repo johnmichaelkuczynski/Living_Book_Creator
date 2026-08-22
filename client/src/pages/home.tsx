@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3, GitBranch } from 'lucide-react';
+import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3, GitBranch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,9 +11,6 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/contexts/AuthContext';
-import { useAuth as useGoogleAuth } from '@/hooks/use-auth';
-import { AddCreditsDialog } from '@/components/AddCreditsDialog';
 import FileUpload from '@/components/FileUpload';
 import SmartDocumentViewer from '@/components/SmartDocumentViewer';
 import ChunkedDocumentViewer from '@/components/ChunkedDocumentViewer';
@@ -93,9 +90,6 @@ export default function Home() {
   const chatSectionRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { user, logout, updateCredits } = useAuth();
-  const { user: googleUser, signIn, signOut } = useGoogleAuth();
-  const [showAddCreditsDialog, setShowAddCreditsDialog] = useState(false);
 
   // Simple client-side chunking function
   const chunkDocumentClient = (content: string, maxWords: number = 10000) => {
@@ -1132,19 +1126,6 @@ Speaker 1: [dialogue]
 
             </div>
             <div className="flex items-center space-x-4">
-              {googleUser?.email?.toLowerCase() === "johnmichaelkuczynski@gmail.com" && (
-                <Button
-                  variant="outline"
-                  onClick={() => window.location.href = '/administrative'}
-                  className="text-blue-700 border-blue-400 hover:bg-blue-50"
-                  data-testid="button-administrative"
-                >
-                  <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                  </svg>
-                  Administrative
-                </Button>
-              )}
               <Button
                 variant="outline"
                 onClick={() => window.location.href = '/diagnostic'}
@@ -1198,67 +1179,10 @@ Speaker 1: [dialogue]
               <Button variant="ghost" size="sm">
                 <Settings className="w-5 h-5" />
               </Button>
-              {user ? (
-                <div className="flex items-center gap-4">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setShowAddCreditsDialog(true)}
-                    data-testid="button-add-credits"
-                    className="text-green-600 border-green-600 hover:bg-green-50"
-                  >
-                    + Add Credits
-                  </Button>
-                  <div className="flex flex-col items-end">
-                    <span className="text-sm font-medium text-gray-900">{user.username}</span>
-                    <span className="text-xs font-semibold text-blue-600" data-testid="text-credits">
-                      {user.credits.toLocaleString()} credits
-                    </span>
-                  </div>
-                  <Button 
-                    variant="ghost" 
-                    size="sm" 
-                    onClick={logout}
-                    data-testid="button-logout"
-                  >
-                    <LogOut className="w-5 h-5" />
-                  </Button>
-                </div>
-              ) : googleUser ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-gray-900" data-testid="text-google-user">
-                    {googleUser.displayName || googleUser.email || googleUser.username}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={signOut}
-                    data-testid="button-google-signout"
-                  >
-                    <LogOut className="w-4 h-4 mr-2" />
-                    Sign out
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={signIn}
-                  data-testid="button-google-signin"
-                >
-                  Sign in with Google
-                </Button>
-              )}
             </div>
           </div>
         </div>
       </header>
-      
-      <AddCreditsDialog 
-        open={showAddCreditsDialog} 
-        onOpenChange={setShowAddCreditsDialog}
-        onCreditsAdded={updateCredits}
-      />
 
       {/* Hidden file input */}
       <input

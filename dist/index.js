@@ -15,26 +15,20 @@ __export(schema_exports, {
   chatSessions: () => chatSessions,
   comparisonMessages: () => comparisonMessages,
   comparisonSessions: () => comparisonSessions,
-  creditTransactions: () => creditTransactions,
   documentChunks: () => documentChunks,
   documents: () => documents,
   insertChatMessageSchema: () => insertChatMessageSchema,
   insertChatSessionSchema: () => insertChatSessionSchema,
   insertComparisonMessageSchema: () => insertComparisonMessageSchema,
   insertComparisonSessionSchema: () => insertComparisonSessionSchema,
-  insertCreditTransactionSchema: () => insertCreditTransactionSchema,
   insertDocumentChunkSchema: () => insertDocumentChunkSchema,
   insertDocumentSchema: () => insertDocumentSchema,
   insertQuestionSetSchema: () => insertQuestionSetSchema,
-  insertUserSchema: () => insertUserSchema,
-  insertUserSessionSchema: () => insertUserSessionSchema,
-  questionSets: () => questionSets,
-  userSessions: () => userSessions,
-  users: () => users
+  questionSets: () => questionSets
 });
 import { pgTable, text, serial, integer, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
-var documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, users, creditTransactions, userSessions, questionSets, insertQuestionSetSchema, insertUserSchema, insertCreditTransactionSchema, insertUserSessionSchema;
+var documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, questionSets, insertQuestionSetSchema;
 var init_schema = __esm({
   "shared/schema.ts"() {
     "use strict";
@@ -48,7 +42,7 @@ var init_schema = __esm({
       isChunked: boolean("is_chunked").default(false).notNull(),
       chunkCount: integer("chunk_count").default(1).notNull(),
       totalWords: integer("total_words").notNull(),
-      userId: integer("user_id").references(() => users.id),
+      userId: integer("user_id"),
       uploadedAt: timestamp("uploaded_at").defaultNow().notNull()
     });
     documentChunks = pgTable("document_chunks", {
@@ -65,14 +59,14 @@ var init_schema = __esm({
     chatSessions = pgTable("chat_sessions", {
       id: serial("id").primaryKey(),
       documentId: integer("document_id").references(() => documents.id).notNull(),
-      userId: integer("user_id").references(() => users.id),
+      userId: integer("user_id"),
       createdAt: timestamp("created_at").defaultNow().notNull()
     });
     comparisonSessions = pgTable("comparison_sessions", {
       id: serial("id").primaryKey(),
       documentAId: integer("document_a_id").references(() => documents.id),
       documentBId: integer("document_b_id").references(() => documents.id),
-      userId: integer("user_id").references(() => users.id),
+      userId: integer("user_id"),
       createdAt: timestamp("created_at").defaultNow().notNull()
     });
     comparisonMessages = pgTable("comparison_messages", {
@@ -117,35 +111,9 @@ var init_schema = __esm({
       id: true,
       timestamp: true
     });
-    users = pgTable("users", {
-      id: serial("id").primaryKey(),
-      username: text("username").notNull().unique(),
-      password: text("password").notNull(),
-      credits: integer("credits").default(0).notNull(),
-      createdAt: timestamp("created_at").defaultNow().notNull()
-    });
-    creditTransactions = pgTable("credit_transactions", {
-      id: serial("id").primaryKey(),
-      userId: integer("user_id").references(() => users.id).notNull(),
-      amount: integer("amount").notNull(),
-      type: text("type").notNull(),
-      // 'purchase', 'usage', 'refund'
-      description: text("description").notNull(),
-      balanceAfter: integer("balance_after").notNull(),
-      paymentIntentId: text("payment_intent_id"),
-      // For tracking Stripe payments (prevents replay attacks)
-      timestamp: timestamp("timestamp").defaultNow().notNull()
-    });
-    userSessions = pgTable("user_sessions", {
-      id: serial("id").primaryKey(),
-      userId: integer("user_id").references(() => users.id).notNull(),
-      sessionToken: text("session_token").notNull().unique(),
-      expiresAt: timestamp("expires_at").notNull(),
-      createdAt: timestamp("created_at").defaultNow().notNull()
-    });
     questionSets = pgTable("question_sets", {
       id: serial("id").primaryKey(),
-      userId: integer("user_id").references(() => users.id).notNull(),
+      userId: integer("user_id"),
       name: text("name").notNull(),
       questions: text("questions").array().notNull(),
       answerLength: text("answer_length").default("medium").notNull(),
@@ -161,19 +129,6 @@ var init_schema = __esm({
       id: true,
       createdAt: true,
       updatedAt: true
-    });
-    insertUserSchema = createInsertSchema(users).omit({
-      id: true,
-      credits: true,
-      createdAt: true
-    });
-    insertCreditTransactionSchema = createInsertSchema(creditTransactions).omit({
-      id: true,
-      timestamp: true
-    });
-    insertUserSessionSchema = createInsertSchema(userSessions).omit({
-      id: true,
-      createdAt: true
     });
   }
 });
@@ -197,7 +152,7 @@ var init_db = __esm({
 });
 
 // server/storage.ts
-import { eq, desc } from "drizzle-orm";
+import { desc, eq, isNull } from "drizzle-orm";
 var MemStorage, storage;
 var init_storage = __esm({
   "server/storage.ts"() {
@@ -205,53 +160,28 @@ var init_storage = __esm({
     init_schema();
     init_db();
     MemStorage = class {
-      users;
-      userSessions;
-      creditTransactions;
       documents;
       chatSessions;
       chatMessages;
       comparisonSessions;
       comparisonMessages;
-      currentUserId;
-      currentUserSessionId;
-      currentCreditTransactionId;
       currentDocumentId;
       currentSessionId;
       currentMessageId;
       currentComparisonSessionId;
       currentComparisonMessageId;
       constructor() {
-        this.users = /* @__PURE__ */ new Map();
-        this.userSessions = /* @__PURE__ */ new Map();
-        this.creditTransactions = /* @__PURE__ */ new Map();
         this.documents = /* @__PURE__ */ new Map();
         this.chatSessions = /* @__PURE__ */ new Map();
         this.chatMessages = /* @__PURE__ */ new Map();
         this.comparisonSessions = /* @__PURE__ */ new Map();
         this.comparisonMessages = /* @__PURE__ */ new Map();
-        this.currentUserId = 1;
-        this.currentUserSessionId = 1;
-        this.currentCreditTransactionId = 1;
         this.currentDocumentId = 1;
         this.currentSessionId = 1;
         this.currentMessageId = 1;
         this.currentComparisonSessionId = 1;
         this.currentComparisonMessageId = 1;
-        this.addDebugUser();
         this.addTestDocument();
-      }
-      addDebugUser() {
-        const debugUser = {
-          id: 1,
-          username: "jmk",
-          password: "",
-          // Empty password - login code will skip password check for jmk
-          credits: 999999999,
-          createdAt: /* @__PURE__ */ new Date()
-        };
-        this.users.set(1, debugUser);
-        this.currentUserId = 2;
       }
       addTestDocument() {
         const testDoc = {
@@ -291,82 +221,6 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
         this.chatSessions.set(1, chatSession);
         this.currentDocumentId = 2;
         this.currentSessionId = 2;
-      }
-      async getUser(id) {
-        return this.users.get(id);
-      }
-      async getUserByUsername(username) {
-        return Array.from(this.users.values()).find(
-          (user) => user.username === username
-        );
-      }
-      async createUser(insertUser) {
-        const id = this.currentUserId++;
-        const user = {
-          ...insertUser,
-          id,
-          credits: 0,
-          createdAt: /* @__PURE__ */ new Date()
-        };
-        this.users.set(id, user);
-        return user;
-      }
-      async updateUser(id, updates) {
-        const existingUser = this.users.get(id);
-        if (!existingUser) {
-          throw new Error(`User with id ${id} not found`);
-        }
-        const updatedUser = { ...existingUser, ...updates };
-        this.users.set(id, updatedUser);
-        return updatedUser;
-      }
-      async createUserSession(insertSession) {
-        const id = this.currentUserSessionId++;
-        const session = {
-          ...insertSession,
-          id,
-          createdAt: /* @__PURE__ */ new Date()
-        };
-        this.userSessions.set(insertSession.sessionToken, session);
-        return session;
-      }
-      async getUserSession(sessionToken) {
-        const session = this.userSessions.get(sessionToken);
-        if (session && session.expiresAt < /* @__PURE__ */ new Date()) {
-          this.userSessions.delete(sessionToken);
-          return void 0;
-        }
-        return session;
-      }
-      async deleteUserSession(sessionToken) {
-        this.userSessions.delete(sessionToken);
-      }
-      async deleteExpiredSessions() {
-        const now = /* @__PURE__ */ new Date();
-        for (const [token, session] of Array.from(this.userSessions.entries())) {
-          if (session.expiresAt < now) {
-            this.userSessions.delete(token);
-          }
-        }
-      }
-      async createCreditTransaction(insertTransaction) {
-        const id = this.currentCreditTransactionId++;
-        const transaction = {
-          ...insertTransaction,
-          id,
-          paymentIntentId: insertTransaction.paymentIntentId ?? null,
-          timestamp: /* @__PURE__ */ new Date()
-        };
-        this.creditTransactions.set(id, transaction);
-        return transaction;
-      }
-      async getCreditTransactions(userId) {
-        return Array.from(this.creditTransactions.values()).filter((transaction) => transaction.userId === userId).sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-      }
-      async getCreditTransactionByPaymentIntentId(paymentIntentId) {
-        return Array.from(this.creditTransactions.values()).find(
-          (transaction) => transaction.paymentIntentId === paymentIntentId
-        );
       }
       async createDocument(insertDocument) {
         const id = this.currentDocumentId++;
@@ -469,12 +323,12 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
         const [questionSet] = await db.insert(questionSets).values(insertQuestionSet).returning();
         return questionSet;
       }
+      async getPublicQuestionSets() {
+        return await db.select().from(questionSets).where(isNull(questionSets.userId)).orderBy(desc(questionSets.createdAt));
+      }
       async getQuestionSet(id) {
         const [questionSet] = await db.select().from(questionSets).where(eq(questionSets.id, id));
         return questionSet;
-      }
-      async getQuestionSetsByUserId(userId) {
-        return await db.select().from(questionSets).where(eq(questionSets.userId, userId)).orderBy(desc(questionSets.createdAt));
       }
       async updateQuestionSet(id, updates) {
         const [updatedSet] = await db.update(questionSets).set({ ...updates, updatedAt: /* @__PURE__ */ new Date() }).where(eq(questionSets.id, id)).returning();
@@ -1703,13 +1557,14 @@ async function checkProviders() {
   ]);
 }
 async function checkFunctional(baseUrl) {
+  const dfetch = (url, init = {}) => fetch(url, init);
   const checks = [];
   let createdId = null;
   const probeText = "Diagnostic probe document. This document exists solely so the system can verify that uploads, retrievals, and AI-driven generation endpoints respond correctly. Topic: brevity.";
   const sessionId = `diagnostic-${Date.now()}`;
   checks.push(
     await timed("fn-create-doc", "Functional", "POST /api/documents/create-from-text", async () => {
-      const r = await fetch(`${baseUrl}/api/documents/create-from-text`, {
+      const r = await dfetch(`${baseUrl}/api/documents/create-from-text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: `Diagnostic Probe ${Date.now()}`, content: probeText })
@@ -1724,7 +1579,7 @@ async function checkFunctional(baseUrl) {
   checks.push(
     await timed("fn-fetch-doc", "Functional", "GET /api/documents/:id", async () => {
       if (!createdId) return { status: "skip", message: "No document id from previous step" };
-      const r = await fetch(`${baseUrl}/api/documents/${createdId}`);
+      const r = await dfetch(`${baseUrl}/api/documents/${createdId}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data = await r.json();
       if (data?.id !== createdId) throw new Error("Document id mismatch on fetch");
@@ -1733,7 +1588,7 @@ async function checkFunctional(baseUrl) {
   );
   checks.push(
     await timed("fn-list-docs", "Functional", "GET /api/documents", async () => {
-      const r = await fetch(`${baseUrl}/api/documents`);
+      const r = await dfetch(`${baseUrl}/api/documents`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data = await r.json();
       if (!Array.isArray(data)) throw new Error("Expected array");
@@ -1742,7 +1597,7 @@ async function checkFunctional(baseUrl) {
   );
   checks.push(
     await timed("fn-format", "Functional", "POST /api/format-text", async () => {
-      const r = await fetch(`${baseUrl}/api/format-text`, {
+      const r = await dfetch(`${baseUrl}/api/format-text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: "Hello world. The value is x = 2.", instruction: "Keep as-is." })
@@ -1754,7 +1609,7 @@ async function checkFunctional(baseUrl) {
   checks.push(
     await timed("fn-chat-selection", "Functional", "POST /api/chat/selection (Grok plumbing)", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/chat/selection`, {
+      const r = await dfetch(`${baseUrl}/api/chat/selection`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1772,7 +1627,7 @@ async function checkFunctional(baseUrl) {
   checks.push(
     await timed("fn-summary-thesis", "Functional", "POST /api/summary-thesis", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/summary-thesis`, {
+      const r = await dfetch(`${baseUrl}/api/summary-thesis`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" })
@@ -1784,7 +1639,7 @@ async function checkFunctional(baseUrl) {
   checks.push(
     await timed("fn-study-guide", "Functional", "POST /api/study-guide", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/study-guide`, {
+      const r = await dfetch(`${baseUrl}/api/study-guide`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" })
@@ -1796,7 +1651,7 @@ async function checkFunctional(baseUrl) {
   checks.push(
     await timed("fn-generate-test", "Functional", "POST /api/generate-test", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/generate-test`, {
+      const r = await dfetch(`${baseUrl}/api/generate-test`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok", difficulty: "easy" })
@@ -1808,7 +1663,7 @@ async function checkFunctional(baseUrl) {
   checks.push(
     await timed("fn-strict-outline", "Functional", "POST /api/generate-strict-outline", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await fetch(`${baseUrl}/api/generate-strict-outline`, {
+      const r = await dfetch(`${baseUrl}/api/generate-strict-outline`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: probeText })
@@ -1819,7 +1674,7 @@ async function checkFunctional(baseUrl) {
   );
   checks.push(
     await timed("fn-compare-contrast-reach", "Functional", "POST /api/compare-contrast (reachability)", async () => {
-      const r = await fetch(`${baseUrl}/api/compare-contrast`, {
+      const r = await dfetch(`${baseUrl}/api/compare-contrast`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({})
@@ -1832,20 +1687,11 @@ async function checkFunctional(baseUrl) {
   );
   checks.push(
     await timed("fn-compare-messages", "Functional", "GET /api/compare/messages/:sessionId", async () => {
-      const r = await fetch(`${baseUrl}/api/compare/messages/${sessionId}`);
+      const r = await dfetch(`${baseUrl}/api/compare/messages/${sessionId}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data = await r.json();
       if (!Array.isArray(data)) throw new Error("Expected array");
       return { status: "pass", message: `Session messages retrievable (${data.length} stored)` };
-    })
-  );
-  checks.push(
-    await timed("fn-auth-me", "Functional", "GET /api/auth/me (auth plumbing)", async () => {
-      const r = await fetch(`${baseUrl}/api/auth/me`);
-      if (r.status !== 200 && r.status !== 401) {
-        throw new Error(`Unexpected HTTP ${r.status}`);
-      }
-      return { status: "pass", message: `Auth endpoint responded (HTTP ${r.status})` };
     })
   );
   return checks;
@@ -4403,106 +4249,6 @@ async function generateComparativeDiagram(textA, textB, titleA, titleB) {
 }
 
 // server/routes.ts
-import bcrypt from "bcrypt";
-import crypto from "crypto";
-import Stripe from "stripe";
-if (!process.env.STRIPE_SECRET_KEY) {
-  console.warn("Warning: STRIPE_SECRET_KEY not set. Payment features will not work.");
-}
-var stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-08-27.basil" }) : null;
-function generateSessionToken() {
-  return crypto.randomBytes(32).toString("hex");
-}
-var ZHI_TIERS = {
-  "zhi-1": {
-    name: "ZHI 1",
-    packages: {
-      "5": { price: 5, credits: 4275e3 },
-      "10": { price: 10, credits: 8977500 },
-      "25": { price: 25, credits: 23512500 },
-      "50": { price: 50, credits: 513e5 },
-      "100": { price: 100, credits: 115425e3 }
-    }
-  },
-  "zhi-2": {
-    name: "ZHI 2",
-    packages: {
-      "5": { price: 5, credits: 106840 },
-      "10": { price: 10, credits: 224360 },
-      "25": { price: 25, credits: 587625 },
-      "50": { price: 50, credits: 1282100 },
-      "100": { price: 100, credits: 2883400 }
-    }
-  },
-  "zhi-3": {
-    name: "ZHI 3",
-    packages: {
-      "5": { price: 5, credits: 702e3 },
-      "10": { price: 10, credits: 1474200 },
-      "25": { price: 25, credits: 3861e3 },
-      "50": { price: 50, credits: 8424e3 },
-      "100": { price: 100, credits: 18954e3 }
-    }
-  },
-  "zhi-4": {
-    name: "ZHI 4",
-    packages: {
-      "5": { price: 5, credits: 6410255 },
-      "10": { price: 10, credits: 13461530 },
-      "25": { price: 25, credits: 35256400 },
-      "50": { price: 50, credits: 76923050 },
-      "100": { price: 100, credits: 173176900 }
-    }
-  },
-  "zhi-5": {
-    name: "ZHI 5 (Grok)",
-    packages: {
-      "5": { price: 5, credits: 833333 },
-      "10": { price: 10, credits: 175e4 },
-      "25": { price: 25, credits: 4583333 },
-      "50": { price: 50, credits: 1e7 },
-      "100": { price: 100, credits: 225e5 }
-    }
-  }
-};
-async function deductCreditsForOperation(sessionToken, wordCount, description) {
-  if (!sessionToken) {
-    return { success: true };
-  }
-  try {
-    const session = await storage.getUserSession(sessionToken);
-    if (!session) {
-      return { success: true };
-    }
-    const user = await storage.getUser(session.userId);
-    if (!user) {
-      return { success: true };
-    }
-    if (user.username.toLowerCase() === "jmk") {
-      return { success: true, newBalance: user.credits };
-    }
-    const cost = wordCount;
-    if (user.credits < cost) {
-      return {
-        success: false,
-        error: `Insufficient credits. You need ${cost.toLocaleString()} credits but have ${user.credits.toLocaleString()}.`
-      };
-    }
-    const newBalance = user.credits - cost;
-    await storage.updateUser(user.id, { credits: newBalance });
-    await storage.createCreditTransaction({
-      userId: user.id,
-      amount: -cost,
-      type: "usage",
-      description,
-      balanceAfter: newBalance
-    });
-    return { success: true, newBalance };
-  } catch (error) {
-    console.error("Credit deduction error:", error);
-    return { success: true };
-  }
-}
 function removeMarkupSymbols(text2) {
   let cleaned = text2.replace(/\*\*/g, "").replace(/\*/g, "").replace(/#{1,6}\s?/g, "").replace(/`{1,3}/g, "").replace(/^\s*[-\*\+]\s+/gm, "").replace(/^\s*\d+\.\s+/gm, "").replace(/\[([^\]]+)\]\([^\)]+\)/g, "$1").replace(/^\s*>\s?/gm, "").replace(/\|/g, " ").replace(/---+/g, "").replace(/\n{3,}/g, "\n\n").trim();
   cleaned = cleaned.replace(/\(.*continues.*\)$/gi, "").replace(/\(.*debate.*continues.*\)$/gi, "").replace(/\(.*reader.*to.*weigh.*\)$/gi, "").replace(/\(.*leaving.*reader.*\)$/gi, "").replace(/\(.*end.*of.*rewrite.*\)$/gi, "").replace(/\(.*note:.*\)$/gi, "").replace(/\(.*commentary.*\)$/gi, "").replace(/\(.*analysis.*\)$/gi, "").replace(/\s*\.\s*\)$/g, ".").trim();
@@ -4546,353 +4292,24 @@ async function registerRoutes(app2) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
-  app2.post("/api/auth/register", async (req, res) => {
+  app2.get("/api/question-sets", async (_req, res) => {
     try {
-      const { username, password } = req.body;
-      if (!username || !password) {
-        return res.status(400).json({ error: "Username and password are required" });
-      }
-      if (password.length < 6) {
-        return res.status(400).json({ error: "Password must be at least 6 characters" });
-      }
-      const existingUser = await storage.getUserByUsername(username);
-      if (existingUser) {
-        return res.status(400).json({ error: "Username already taken" });
-      }
-      const hashedPassword = await bcrypt.hash(password, 10);
-      const isDebugUser = username.toLowerCase() === "jmk";
-      const userData = insertUserSchema.parse({ username, password: hashedPassword });
-      const user = await storage.createUser(userData);
-      if (isDebugUser) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      const sessionToken = generateSessionToken();
-      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3);
-      await storage.createUserSession({
-        userId: user.id,
-        sessionToken,
-        expiresAt
-      });
-      res.json({
-        user: {
-          id: user.id,
-          username: user.username,
-          credits: user.credits
-        },
-        sessionToken
-      });
+      res.json(await storage.getPublicQuestionSets());
     } catch (error) {
-      console.error("Register error:", error);
+      console.error("List question sets error:", error);
       res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to register"
-      });
-    }
-  });
-  app2.post("/api/auth/login", async (req, res) => {
-    try {
-      const { username, password } = req.body;
-      if (!username) {
-        return res.status(400).json({ error: "Username is required" });
-      }
-      const isDebugUser = username.toLowerCase() === "jmk";
-      if (!isDebugUser && !password) {
-        return res.status(400).json({ error: "Password is required" });
-      }
-      let user = await storage.getUserByUsername(username);
-      if (!user && isDebugUser) {
-        user = await storage.getUserByUsername(username.toLowerCase());
-        if (!user) {
-          user = await storage.getUserByUsername(username.toUpperCase());
-        }
-      }
-      if (!user) {
-        return res.status(401).json({ error: "Invalid username or password" });
-      }
-      if (!isDebugUser) {
-        const validPassword = await bcrypt.compare(password, user.password);
-        if (!validPassword) {
-          return res.status(401).json({ error: "Invalid username or password" });
-        }
-      }
-      if (isDebugUser && user.credits < 999999999) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      const sessionToken = generateSessionToken();
-      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3);
-      await storage.createUserSession({
-        userId: user.id,
-        sessionToken,
-        expiresAt
-      });
-      res.json({
-        user: {
-          id: user.id,
-          username: user.username,
-          credits: user.credits
-        },
-        sessionToken
-      });
-    } catch (error) {
-      console.error("Login error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to login"
-      });
-    }
-  });
-  app2.post("/api/auth/logout", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (sessionToken) {
-        await storage.deleteUserSession(sessionToken);
-      }
-      res.json({ success: true });
-    } catch (error) {
-      console.error("Logout error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to logout"
-      });
-    }
-  });
-  app2.get("/api/auth/me", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(401).json({ error: "User not found" });
-      }
-      if (user.username.toLowerCase() === "jmk" && user.credits < 999999999) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      res.json({
-        id: user.id,
-        username: user.username,
-        credits: user.credits
-      });
-    } catch (error) {
-      console.error("Get user error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to get user"
-      });
-    }
-  });
-  app2.post("/api/create-payment-intent", async (req, res) => {
-    try {
-      if (!stripe) {
-        return res.status(500).json({ error: "Payment system not configured" });
-      }
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const { tierId, packagePrice } = req.body;
-      if (!tierId || !packagePrice) {
-        return res.status(400).json({ error: "Tier ID and package price required" });
-      }
-      const tier = ZHI_TIERS[tierId];
-      if (!tier) {
-        return res.status(400).json({ error: "Invalid tier ID" });
-      }
-      const pkg = tier.packages[packagePrice.toString()];
-      if (!pkg) {
-        return res.status(400).json({ error: "Invalid package price" });
-      }
-      const amount = pkg.price;
-      const credits = pkg.credits;
-      const description = `${tier.name} - $${amount} package`;
-      const paymentIntent = await stripe.paymentIntents.create({
-        amount: Math.round(amount * 100),
-        // Convert dollars to cents
-        currency: "usd",
-        metadata: {
-          userId: session.userId.toString(),
-          credits: credits.toString(),
-          price: amount.toString(),
-          tierId,
-          description
-        }
-      });
-      console.log(`\u{1F4B3} Payment intent created: User ${session.userId} - ${credits.toLocaleString()} credits for $${amount}`);
-      res.json({ clientSecret: paymentIntent.client_secret });
-    } catch (error) {
-      console.error("Create payment intent error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to create payment intent"
-      });
-    }
-  });
-  app2.post("/api/credits/add", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const { paymentIntentId } = req.body;
-      if (!paymentIntentId) {
-        return res.status(400).json({ error: "Payment intent ID required" });
-      }
-      if (!stripe) {
-        return res.status(500).json({ error: "Payment system not configured" });
-      }
-      const existingTransaction = await storage.getCreditTransactionByPaymentIntentId(paymentIntentId);
-      if (existingTransaction) {
-        console.warn(`\u26A0\uFE0F Replay attack detected: Payment intent ${paymentIntentId} already used by user ${session.userId}`);
-        return res.status(400).json({
-          error: "This payment has already been processed",
-          credits: existingTransaction.balanceAfter
-        });
-      }
-      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-      if (paymentIntent.status !== "succeeded") {
-        return res.status(400).json({ error: "Payment not completed" });
-      }
-      if (paymentIntent.metadata.userId !== session.userId.toString()) {
-        return res.status(403).json({ error: "Payment verification failed" });
-      }
-      const credits = parseInt(paymentIntent.metadata.credits || "0");
-      const description = paymentIntent.metadata.description || "Credit purchase";
-      if (!credits || credits <= 0) {
-        return res.status(400).json({ error: "Invalid payment metadata" });
-      }
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
-      const newBalance = user.credits + credits;
-      await storage.updateUser(user.id, { credits: newBalance });
-      await storage.createCreditTransaction({
-        userId: user.id,
-        amount: credits,
-        type: "purchase",
-        description,
-        balanceAfter: newBalance,
-        paymentIntentId
-        // SECURITY: Track payment intent to prevent replay
-      });
-      console.log(`\u2705 Credits added: User ${user.id} purchased ${credits} credits for $${paymentIntent.amount / 100}`);
-      res.json({
-        credits: newBalance,
-        added: credits
-      });
-    } catch (error) {
-      console.error("Add credits error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to add credits"
-      });
-    }
-  });
-  app2.post("/api/credits/deduct", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const { amount, description } = req.body;
-      if (!amount || amount <= 0) {
-        return res.status(400).json({ error: "Invalid amount" });
-      }
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
-      if (user.credits < amount) {
-        return res.status(402).json({ error: "Insufficient credits" });
-      }
-      const newBalance = user.credits - amount;
-      await storage.updateUser(user.id, { credits: newBalance });
-      await storage.createCreditTransaction({
-        userId: user.id,
-        amount: -amount,
-        type: "usage",
-        description: description || "AI operation",
-        balanceAfter: newBalance
-      });
-      res.json({
-        credits: newBalance,
-        deducted: amount
-      });
-    } catch (error) {
-      console.error("Deduct credits error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to deduct credits"
-      });
-    }
-  });
-  app2.get("/api/credits/transactions", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const transactions = await storage.getCreditTransactions(session.userId);
-      res.json(transactions);
-    } catch (error) {
-      console.error("Get transactions error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to get transactions"
-      });
-    }
-  });
-  app2.get("/api/question-sets", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const questionSets2 = await storage.getQuestionSetsByUserId(session.userId);
-      res.json(questionSets2);
-    } catch (error) {
-      console.error("Get question sets error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to get question sets"
+        error: error instanceof Error ? error.message : "Failed to load question sets"
       });
     }
   });
   app2.post("/api/question-sets", async (req, res) => {
     try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
       const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
       if (!name || !questions || !Array.isArray(questions) || questions.length === 0) {
         return res.status(400).json({ error: "Name and questions are required" });
       }
       const questionSet = await storage.createQuestionSet({
-        userId: session.userId,
+        userId: null,
         name,
         questions,
         answerLength: answerLength || "medium",
@@ -4909,21 +4326,10 @@ async function registerRoutes(app2) {
   });
   app2.put("/api/question-sets/:id", async (req, res) => {
     try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
       const setId = parseInt(req.params.id);
       const existingSet = await storage.getQuestionSet(setId);
-      if (!existingSet) {
+      if (!existingSet || existingSet.userId !== null) {
         return res.status(404).json({ error: "Question set not found" });
-      }
-      if (existingSet.userId !== session.userId) {
-        return res.status(403).json({ error: "Access denied" });
       }
       const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
       const updatedSet = await storage.updateQuestionSet(setId, {
@@ -4943,21 +4349,10 @@ async function registerRoutes(app2) {
   });
   app2.delete("/api/question-sets/:id", async (req, res) => {
     try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
       const setId = parseInt(req.params.id);
       const existingSet = await storage.getQuestionSet(setId);
-      if (!existingSet) {
+      if (!existingSet || existingSet.userId !== null) {
         return res.status(404).json({ error: "Question set not found" });
-      }
-      if (existingSet.userId !== session.userId) {
-        return res.status(403).json({ error: "Access denied" });
       }
       await storage.deleteQuestionSet(setId);
       res.json({ success: true });
@@ -4970,7 +4365,6 @@ async function registerRoutes(app2) {
   });
   app2.post("/api/question-sets/generate", async (req, res) => {
     try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
       const { questions, documentContent, provider, answerLength, depthLevel, sophisticationLevel } = req.body;
       if (!questions || !Array.isArray(questions) || questions.length === 0) {
         return res.status(400).json({ error: "Questions are required" });
@@ -5047,10 +4441,6 @@ Question: ${question}`;
         }
         answers.push({ question, answer });
       }
-      if (sessionToken) {
-        const totalWords = answers.reduce((sum, a) => sum + a.answer.split(/\s+/).length, 0);
-        await deductCreditsForOperation(sessionToken, totalWords, "Question set generation");
-      }
       res.json({ answers });
     } catch (error) {
       console.error("Generate question set answers error:", error);
@@ -5060,7 +4450,6 @@ Question: ${question}`;
     }
   });
   app2.post("/api/question-sets/generate-stream", async (req, res) => {
-    const sessionToken = req.headers.authorization?.replace("Bearer ", "");
     const { questions, documentContent, provider, answerLength, depthLevel, sophisticationLevel } = req.body;
     if (!questions || !Array.isArray(questions) || questions.length === 0) {
       return res.status(400).json({ error: "Questions are required" });
@@ -5154,9 +4543,6 @@ Question: ${question}`;
       if (i < questions.length - 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-    }
-    if (sessionToken) {
-      await deductCreditsForOperation(sessionToken, totalWords, "Question set generation (streaming)");
     }
     res.write(`data: ${JSON.stringify({ type: "complete", totalWords })}
 
@@ -5870,23 +5256,8 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
-      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Contextual chat (${wordCount} words)`
-      );
-      if (!creditResult.success) {
-        return res.status(402).json({
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
       res.json({
-        response: cleanedResponse,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        response: cleanedResponse
       });
     } catch (error) {
       console.error("Contextual chat error:", error);
@@ -5958,19 +5329,6 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
-      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Chat message (${wordCount} words)`
-      );
-      if (!creditResult.success) {
-        return res.status(402).json({
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
       const aiMessageData = {
         sessionId: session.id,
         role: "assistant",
@@ -5982,9 +5340,7 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        timestamp: savedAiMessage.timestamp
       });
     } catch (error) {
       console.error("Chat error:", error);
@@ -6086,19 +5442,6 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
-      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Chat with document (${wordCount} words)`
-      );
-      if (!creditResult.success) {
-        return res.status(402).json({
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
       const aiMessageData = {
         sessionId: session.id,
         role: "assistant",
@@ -6110,9 +5453,7 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        timestamp: savedAiMessage.timestamp
       });
     } catch (error) {
       console.error("Chat error:", error);
