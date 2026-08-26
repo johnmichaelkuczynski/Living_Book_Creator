@@ -27,6 +27,7 @@ import SynthesizeDocumentsModal from "@/components/SynthesizeDocumentsModal";
 import DualTextSelectionInterface from "@/components/DualTextSelectionInterface";
 import ComparativeDiagramModal from "@/components/ComparativeDiagramModal";
 import ProgressModal from "@/components/ProgressModal";
+import zhiLogo from "@/assets/zhi-logo.png";
 
 // Using any type to match existing codebase pattern
 type Document = any;
@@ -957,12 +958,24 @@ export default function ComparePage() {
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <a 
-              href="mailto:zhi@zhisystems.org"
-              className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium transition-colors"
-            >
-              Contact Us
-            </a>
+            <div className="flex items-center gap-3">
+              <a
+                href="https://zhisystems.ai/"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Visit ZHI Systems"
+                title="Visit ZHI Systems"
+                className="rounded-md ring-1 ring-gray-200 shadow-sm transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <img src={zhiLogo} alt="ZHI Systems" className="h-8 w-8 rounded-md object-cover" />
+              </a>
+              <a
+                href="mailto:johnmichaelkuczynski@gmail.com"
+                className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium transition-colors"
+              >
+                Contact Us
+              </a>
+            </div>
             <div className="flex items-center space-x-3">
               <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
                 <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
