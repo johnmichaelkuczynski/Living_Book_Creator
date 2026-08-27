@@ -1,0 +1,1 @@
+- [Large-document linear scans](large-document-linear-scans.md) — use single-pass boundary/token scans; avoid whole-document lazy regexes and token arrays.

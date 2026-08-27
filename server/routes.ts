@@ -37,6 +37,8 @@ import { createTwoDocDialogue } from "./services/twoDocDialogueService";
 import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
 import { generateStructuredDiagram } from "./services/structuredDiagramService";
 import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramService";
+import { registerCoherenceRoutes } from "./coherenceRoutes";
+import { recoverPendingJobs } from "./coherence/engine";
 
 // Helper function to clean markup symbols and metadata from AI responses
 function removeMarkupSymbols(text: string): string {
@@ -74,8 +76,8 @@ function removeMarkupSymbols(text: string): string {
 const upload = multer({
   dest: "uploads/",
   limits: {
-    fileSize: 50 * 1024 * 1024, // 50MB limit for large documents
-    fieldSize: 50 * 1024 * 1024, // 50MB field size limit
+    fileSize: 250 * 1024 * 1024,
+    fieldSize: 250 * 1024 * 1024,
   },
   fileFilter: (req, file, cb) => {
     const allowedTypes = [
@@ -97,6 +99,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');
   await fs.mkdir(downloadsDir, { recursive: true }).catch(() => {});
+  registerCoherenceRoutes(app);
+  void recoverPendingJobs().catch(error => {
+    console.error("Coherence job recovery failed:", error);
+  });
 
   // ============ Diagnostics ============
   app.post("/api/diagnostics/run", async (req, res) => {
@@ -492,6 +498,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         fileType: document.fileType,
         fileSize: document.fileSize,
         content: document.content,
+        totalWords: document.totalWords,
+        chunkCount: document.chunkCount,
+        isChunked: document.isChunked,
         uploadedAt: document.uploadedAt
       });
       

@@ -18,17 +18,13 @@ function SmartDocumentViewer({
   const shouldVirtualize = useMemo(() => {
     if (!content) return false;
     
-    // Count approximate words (split by whitespace)
-    const wordCount = content.split(/\s+/).filter(word => word.length > 0).length;
-    
-    // Use virtualization for documents over 2000 words or 50KB
-    const isLargeByWords = wordCount > 2000;
-    const isLargeBySize = content.length > 50000; // 50KB
+    // Character size is a cheap proxy and avoids allocating millions of word strings.
+    const isLargeBySize = content.length > 50000;
     
     // Reduced console logging to prevent spam during re-renders
     // console.log(`📊 SMART DOCUMENT VIEWER - Word count: ${wordCount}, Size: ${content.length} chars, Virtualizing: ${isLargeByWords || isLargeBySize}`);
     
-    return isLargeByWords || isLargeBySize;
+    return isLargeBySize;
   }, [content]);
 
   // Use virtualized viewer for large documents, regular viewer for small ones

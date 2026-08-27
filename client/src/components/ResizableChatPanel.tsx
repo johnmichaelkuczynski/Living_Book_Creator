@@ -16,16 +16,22 @@ interface Message {
 
 interface ResizableChatPanelProps {
   documentContent: string | null;
+  documentId?: number;
+  documentWordCount?: number;
   documentTitle?: string;
   isCollapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
+  onLargeDocumentQuery?: (message: string) => void;
 }
 
 export default function ResizableChatPanel({ 
   documentContent, 
+  documentId,
+  documentWordCount = 0,
   documentTitle = 'Document',
   isCollapsed,
-  onCollapsedChange
+  onCollapsedChange,
+  onLargeDocumentQuery,
 }: ResizableChatPanelProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputMessage, setInputMessage] = useState('');
@@ -52,6 +58,11 @@ export default function ResizableChatPanel({
         description: "Please upload a document first to chat about it.",
         variant: "destructive",
       });
+      return;
+    }
+    if (documentId && documentWordCount > 3000 && onLargeDocumentQuery) {
+      onLargeDocumentQuery(inputMessage.trim());
+      setInputMessage('');
       return;
     }
 
