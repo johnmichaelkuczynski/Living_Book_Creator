@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Download,
   FileText,
   GripHorizontal,
   Loader2,
@@ -174,6 +175,7 @@ export default function LargeDocumentWorkspace({
   const isComposite = Boolean(secondaryDocument);
   const totalWords = sourceDocument.totalWords + (secondaryDocument?.totalWords || 0);
   const totalSegments = sourceDocument.chunkCount + (secondaryDocument?.chunkCount || 0);
+  const operationLabel = operations.find(item => item.value === operation)?.label ?? "operation";
 
   useEffect(() => {
     if (openRequest === undefined) return;
@@ -189,6 +191,17 @@ export default function LargeDocumentWorkspace({
     ? Math.max(1, sourceDocument.chunkCount)
     : Math.max(1, toSegment - fromSegment + 1);
   const isActive = job?.status === "queued" || job?.status === "running";
+  const downloadOutput = () => {
+    if (!job?.output) return;
+    const filenameBase = sourceDocument.originalName.replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_") || "document";
+    const blob = new Blob([job.output], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = window.document.createElement("a");
+    link.href = url;
+    link.download = `${filenameBase}-${operation}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   const needsInstruction = operation === "query" || operation === "document-chat";
   const fallbackPlan = useMemo(() => ({
     order: ["Map document", `Process ${selectedSegments} segment${selectedSegments === 1 ? "" : "s"}`, "Check coherence", "Compose result"],
@@ -405,7 +418,12 @@ export default function LargeDocumentWorkspace({
           {job.output && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-3 text-sm" data-testid="coherence-final-output">{job.output}</pre>}
         </div>}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void start()} disabled={isActive} data-testid="button-start-coherence"><Play />Start</Button>
+          <Button onClick={() => void start()} disabled={isActive} title={`Run ${operationLabel.toLowerCase()} using the current settings`} data-testid="button-start-coherence">
+            <Play />{job?.status === "completed" ? "Run again" : `Run ${operationLabel}`}
+          </Button>
+          {job?.status === "completed" && job.output && <Button variant="outline" onClick={downloadOutput} data-testid="button-download-coherence">
+            <Download />Download result
+          </Button>}
           {isActive && <Button variant="outline" onClick={() => void jobAction("cancel")} data-testid="button-cancel-coherence"><Square />Cancel</Button>}
           {canRetry && <Button variant="outline" onClick={() => void jobAction("resume")} data-testid="button-resume-coherence"><RotateCcw />{job.status === "failed" ? "Retry" : "Resume"}</Button>}
           <Button variant="ghost" size="sm" onClick={() => setMinimized(true)} data-testid="button-hide-coherence"><ChevronDown />Hide</Button>
