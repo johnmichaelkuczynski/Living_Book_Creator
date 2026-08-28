@@ -1,4 +1,4 @@
-import { chat } from "./openai";
+import { chat } from "../../openai";
 
 export interface StrictOutline {
   summary: string;
