@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Dialog, DraggableDialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
@@ -237,10 +237,10 @@ export default function ComparativeDiagramModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose} modal={false}>
-      <DraggableDialogContent className="max-w-6xl p-0">
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent className="max-w-6xl p-0">
         <div className="flex flex-col max-h-[85vh] overflow-hidden">
-          <DialogHeader data-dialog-drag-handle className="cursor-move select-none p-6 pb-4 border-b">
+          <DialogHeader className="p-6 pb-4 border-b">
             <div className="flex items-center justify-between gap-2">
               <DialogTitle className="text-lg">Comparative Diagram</DialogTitle>
               <div className="flex items-center gap-2">
@@ -490,7 +490,7 @@ export default function ComparativeDiagramModal({
           ) : null}
           </div>
         </div>
-      </DraggableDialogContent>
+      </DialogContent>
     </Dialog>
   );
 }

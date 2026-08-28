@@ -1,74 +1,4 @@
 import * as sdk from 'microsoft-cognitiveservices-speech-sdk';
-import { spawn } from 'child_process';
-
-export async function finalizeMp3(input: Buffer): Promise<Buffer> {
-  return new Promise((resolve) => {
-    const ffmpeg = spawn('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error',
-      '-i', 'pipe:0',
-      '-c:a', 'libmp3lame', '-b:a', '64k',
-      '-write_xing', '1',
-      '-f', 'mp3', 'pipe:1',
-    ]);
-    const chunks: Buffer[] = [];
-    const errChunks: Buffer[] = [];
-    let settled = false;
-    const finish = (result: Buffer) => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(result);
-      }
-    };
-    const timer = setTimeout(() => {
-      console.error('❌ ffmpeg remux timed out after 120s, returning raw audio');
-      ffmpeg.kill('SIGKILL');
-      finish(input);
-    }, 120000);
-    ffmpeg.stdout.on('data', (d) => chunks.push(d));
-    ffmpeg.stderr.on('data', (d) => errChunks.push(d));
-    ffmpeg.on('error', (err) => {
-      console.error('❌ ffmpeg spawn failed, returning raw audio:', err.message);
-      finish(input);
-    });
-    ffmpeg.on('close', (code) => {
-      const output = Buffer.concat(chunks);
-      if (code === 0 && output.length > 0) {
-        console.log(`🎛️ Remuxed audio: ${input.length} -> ${output.length} bytes (clean MP3 with correct duration)`);
-        finish(output);
-      } else {
-        console.error(`❌ ffmpeg exited with code ${code}: ${Buffer.concat(errChunks).toString().slice(0, 500)}`);
-        finish(input);
-      }
-    });
-    ffmpeg.stdin.on('error', () => {});
-    ffmpeg.stdin.write(input);
-    ffmpeg.stdin.end();
-  });
-}
-
-let cachedSilence: Buffer | null = null;
-
-export async function getSilenceMp3(durationSeconds: number = 0.5): Promise<Buffer> {
-  if (cachedSilence) return cachedSilence;
-  const silence = await new Promise<Buffer>((resolve) => {
-    const ffmpeg = spawn('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error',
-      '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono',
-      '-t', String(durationSeconds),
-      '-c:a', 'libmp3lame', '-b:a', '32k',
-      '-f', 'mp3', 'pipe:1',
-    ]);
-    const chunks: Buffer[] = [];
-    ffmpeg.stdout.on('data', (d) => chunks.push(d));
-    ffmpeg.on('error', () => resolve(Buffer.alloc(0)));
-    ffmpeg.on('close', (code) => {
-      resolve(code === 0 ? Buffer.concat(chunks) : Buffer.alloc(0));
-    });
-  });
-  if (silence.length > 0) cachedSilence = silence;
-  return silence;
-}
 
 const speechKey = process.env.AZURE_SPEECH_KEY;
 const speechRegion = process.env.AZURE_SPEECH_REGION;
@@ -214,9 +144,9 @@ export async function generateDialogueAudio(dialogue: string): Promise<Buffer> {
           const audioBuffer = await generateSimpleAudio(text, voice);
           audioBuffers.push(audioBuffer);
           
-          // Add small pause between speakers (valid MP3 silence)
-          const silenceBuffer = await getSilenceMp3();
-          if (silenceBuffer.length > 0) audioBuffers.push(silenceBuffer);
+          // Add small pause between speakers
+          const silenceBuffer = Buffer.alloc(1500);
+          audioBuffers.push(silenceBuffer);
         } catch (error) {
           console.error(`❌ Failed to generate audio for Speaker ${speakerNum}:`, error);
         }
@@ -233,5 +163,5 @@ export async function generateDialogueAudio(dialogue: string): Promise<Buffer> {
   const combinedBuffer = Buffer.concat(audioBuffers);
   console.log(`🎵 Combined audio: ${combinedBuffer.length} bytes from ${Math.floor(audioBuffers.length/2)} speaker segments`);
   
-  return finalizeMp3(combinedBuffer);
+  return combinedBuffer;
 }

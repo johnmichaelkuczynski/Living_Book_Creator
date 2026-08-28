@@ -63,6 +63,7 @@ export default function QuestionSetModal({
   const [isLoadingSets, setIsLoadingSets] = useState(false);
   const [copied, setCopied] = useState(false);
   const [streamProgress, setStreamProgress] = useState<{ current: number; total: number; currentQuestion: string } | null>(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -73,10 +74,27 @@ export default function QuestionSetModal({
   const loadSavedSets = async () => {
     setIsLoadingSets(true);
     try {
-      const response = await fetch('/api/question-sets');
+      const sessionToken = localStorage.getItem('sessionToken');
+      if (!sessionToken) {
+        setIsLoggedIn(false);
+        setSavedSets([]);
+        return;
+      }
+      
+      setIsLoggedIn(true);
+      
+      const response = await fetch('/api/question-sets', {
+        headers: {
+          'Authorization': `Bearer ${sessionToken}`
+        }
+      });
+      
       if (response.ok) {
         const sets = await response.json();
         setSavedSets(sets);
+      } else if (response.status === 401) {
+        setIsLoggedIn(false);
+        setSavedSets([]);
       }
     } catch (error) {
       console.error('Error loading question sets:', error);
@@ -130,10 +148,21 @@ export default function QuestionSetModal({
 
     setIsSaving(true);
     try {
+      const sessionToken = localStorage.getItem('sessionToken');
+      if (!sessionToken) {
+        toast({
+          title: "Login required",
+          description: "Please log in to save question sets.",
+          variant: "destructive"
+        });
+        return;
+      }
+
       const response = await fetch('/api/question-sets', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${sessionToken}`
         },
         body: JSON.stringify({
           name: setName.trim(),
@@ -184,8 +213,14 @@ export default function QuestionSetModal({
 
   const handleDeleteSet = async (setId: number) => {
     try {
+      const sessionToken = localStorage.getItem('sessionToken');
+      if (!sessionToken) return;
+
       const response = await fetch(`/api/question-sets/${setId}`, {
         method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${sessionToken}`
+        }
       });
 
       if (response.ok) {
@@ -221,9 +256,17 @@ export default function QuestionSetModal({
     setShowAnswers(true);
 
     try {
+      const sessionToken = localStorage.getItem('sessionToken');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      if (sessionToken) {
+        headers['Authorization'] = `Bearer ${sessionToken}`;
+      }
+
       const response = await fetch('/api/question-sets/generate-stream', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           questions,
           documentContent,
@@ -496,6 +539,8 @@ export default function QuestionSetModal({
                         </div>
                       ))}
                     </div>
+                  ) : !isLoggedIn ? (
+                    <p className="text-sm text-amber-600 text-center py-2">Log in to save/load sets</p>
                   ) : (
                     <p className="text-sm text-gray-500 text-center py-2">No saved sets</p>
                   )}

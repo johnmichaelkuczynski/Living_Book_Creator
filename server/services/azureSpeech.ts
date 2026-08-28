@@ -111,15 +111,13 @@ export async function generatePodcastAudio(
       const audioBuffer = await synthesizeSpeech(segment.text, voiceName);
       audioBuffers.push(audioBuffer);
 
-      // Add brief pause between speakers (0.5 seconds of valid MP3 silence)
-      const { getSilenceMp3 } = await import('./azureTTSSimple');
-      const silenceBuffer = await getSilenceMp3();
-      if (silenceBuffer.length > 0) audioBuffers.push(silenceBuffer);
+      // Add brief pause between speakers (0.5 seconds of silence)
+      const silenceBuffer = Buffer.alloc(8000); // Approximate 0.5s silence for 16kHz
+      audioBuffers.push(silenceBuffer);
     }
 
-    // Combine all audio buffers and remux into a clean MP3 with correct duration headers
-    const { finalizeMp3 } = await import('./azureTTSSimple');
-    return finalizeMp3(Buffer.concat(audioBuffers));
+    // Combine all audio buffers
+    return Buffer.concat(audioBuffers);
   } catch (error) {
     console.error('Error generating podcast audio:', error);
     throw error;

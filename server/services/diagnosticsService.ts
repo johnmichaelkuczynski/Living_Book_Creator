@@ -76,7 +76,7 @@ async function checkSystem(): Promise<DiagnosticCheck[]> {
   const checks: DiagnosticCheck[] = [];
 
   checks.push(
-    await timed("env-database", "System", "NEON_DATABASE_URL configured", async () => envCheck("NEON_DATABASE_URL")),
+    await timed("env-database", "System", "DATABASE_URL configured", async () => envCheck("DATABASE_URL")),
   );
 
   checks.push(
@@ -244,14 +244,7 @@ async function checkProviders(): Promise<DiagnosticCheck[]> {
   ]);
 }
 
-async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<DiagnosticCheck[]> {
-  const dfetch = (url: string, init: RequestInit = {}) => fetch(url, {
-    ...init,
-    headers: {
-      ...(init.headers ?? {}),
-      ...(cookieHeader ? { Cookie: cookieHeader } : {}),
-    },
-  });
+async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   const checks: DiagnosticCheck[] = [];
   let createdId: number | null = null;
 
@@ -264,7 +257,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   // 1. Create document via real HTTP route
   checks.push(
     await timed("fn-create-doc", "Functional", "POST /api/documents/create-from-text", async () => {
-      const r = await dfetch(`${baseUrl}/api/documents/create-from-text`, {
+      const r = await fetch(`${baseUrl}/api/documents/create-from-text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: `Diagnostic Probe ${Date.now()}`, content: probeText }),
@@ -281,7 +274,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   checks.push(
     await timed("fn-fetch-doc", "Functional", "GET /api/documents/:id", async () => {
       if (!createdId) return { status: "skip", message: "No document id from previous step" };
-      const r = await dfetch(`${baseUrl}/api/documents/${createdId}`);
+      const r = await fetch(`${baseUrl}/api/documents/${createdId}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data: any = await r.json();
       if (data?.id !== createdId) throw new Error("Document id mismatch on fetch");
@@ -292,7 +285,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   // 3. List documents
   checks.push(
     await timed("fn-list-docs", "Functional", "GET /api/documents", async () => {
-      const r = await dfetch(`${baseUrl}/api/documents`);
+      const r = await fetch(`${baseUrl}/api/documents`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data: any = await r.json();
       if (!Array.isArray(data)) throw new Error("Expected array");
@@ -303,7 +296,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   // 4. Format text endpoint
   checks.push(
     await timed("fn-format", "Functional", "POST /api/format-text", async () => {
-      const r = await dfetch(`${baseUrl}/api/format-text`, {
+      const r = await fetch(`${baseUrl}/api/format-text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: "Hello world. The value is x = 2.", instruction: "Keep as-is." }),
@@ -317,7 +310,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   checks.push(
     await timed("fn-chat-selection", "Functional", "POST /api/chat/selection (Grok plumbing)", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await dfetch(`${baseUrl}/api/chat/selection`, {
+      const r = await fetch(`${baseUrl}/api/chat/selection`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -337,7 +330,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   checks.push(
     await timed("fn-summary-thesis", "Functional", "POST /api/summary-thesis", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await dfetch(`${baseUrl}/api/summary-thesis`, {
+      const r = await fetch(`${baseUrl}/api/summary-thesis`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" }),
@@ -351,7 +344,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   checks.push(
     await timed("fn-study-guide", "Functional", "POST /api/study-guide", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await dfetch(`${baseUrl}/api/study-guide`, {
+      const r = await fetch(`${baseUrl}/api/study-guide`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" }),
@@ -365,7 +358,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   checks.push(
     await timed("fn-generate-test", "Functional", "POST /api/generate-test", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await dfetch(`${baseUrl}/api/generate-test`, {
+      const r = await fetch(`${baseUrl}/api/generate-test`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedText: probeText, aiProvider: "grok", difficulty: "easy" }),
@@ -379,7 +372,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   checks.push(
     await timed("fn-strict-outline", "Functional", "POST /api/generate-strict-outline", async () => {
       if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
-      const r = await dfetch(`${baseUrl}/api/generate-strict-outline`, {
+      const r = await fetch(`${baseUrl}/api/generate-strict-outline`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: probeText }),
@@ -393,7 +386,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   checks.push(
     await timed("fn-compare-contrast-reach", "Functional", "POST /api/compare-contrast (reachability)", async () => {
       // Send empty body — confirms route is mounted and responds with the expected 400
-      const r = await dfetch(`${baseUrl}/api/compare-contrast`, {
+      const r = await fetch(`${baseUrl}/api/compare-contrast`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -408,7 +401,7 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
   // 11. Compare chat session message retrieval (formal property: messages stored & retrievable)
   checks.push(
     await timed("fn-compare-messages", "Functional", "GET /api/compare/messages/:sessionId", async () => {
-      const r = await dfetch(`${baseUrl}/api/compare/messages/${sessionId}`);
+      const r = await fetch(`${baseUrl}/api/compare/messages/${sessionId}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
       const data: any = await r.json();
       if (!Array.isArray(data)) throw new Error("Expected array");
@@ -416,17 +409,29 @@ async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<
     }),
   );
 
+  // 12. Auth check - registration page reachable (formal property: auth endpoint responds)
+  checks.push(
+    await timed("fn-auth-me", "Functional", "GET /api/auth/me (auth plumbing)", async () => {
+      const r = await fetch(`${baseUrl}/api/auth/me`);
+      // 200 or 401 are both valid: endpoint works, just not authenticated
+      if (r.status !== 200 && r.status !== 401) {
+        throw new Error(`Unexpected HTTP ${r.status}`);
+      }
+      return { status: "pass", message: `Auth endpoint responded (HTTP ${r.status})` };
+    }),
+  );
+
   return checks;
 }
 
-export async function runFullDiagnostic(baseUrl: string, cookieHeader?: string): Promise<DiagnosticReport> {
+export async function runFullDiagnostic(baseUrl: string): Promise<DiagnosticReport> {
   const startedAt = new Date();
   const start = Date.now();
 
   const [systemChecks, providerChecks, functionalChecks] = await Promise.all([
     checkSystem(),
     checkProviders(),
-    checkFunctional(baseUrl, cookieHeader),
+    checkFunctional(baseUrl),
   ]);
 
   const checks = [...systemChecks, ...providerChecks, ...functionalChecks];

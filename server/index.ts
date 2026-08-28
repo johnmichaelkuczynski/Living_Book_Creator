@@ -1,14 +1,10 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
-import { enforceGuestGenerationLimit, registerAuthRoutes, requireAuth } from "./auth";
 
 const app = express();
-app.use(express.json({ limit: '250mb' }));
-app.use(express.urlencoded({ extended: false, limit: '250mb' }));
-app.set("trust proxy", 1);
-registerAuthRoutes(app);
-app.use("/api", requireAuth, enforceGuestGenerationLimit);
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: false, limit: '50mb' }));
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -48,17 +44,13 @@ app.use((req, res, next) => {
     const message = err.message || "Internal Server Error";
 
     res.status(status).json({ message });
-    console.error(err);
+    throw err;
   });
 
   // importantly only setup vite in development and after
   // setting up all the other routes so the catch-all route
   // doesn't interfere with the other routes
-  // Only use the Vite dev server when explicitly running in development
-  // outside of a Replit deployment. In production (deployments) always
-  // serve the pre-built static files, regardless of NODE_ENV.
-  const isDeployment = !!process.env.REPLIT_DEPLOYMENT;
-  if (process.env.NODE_ENV === "development" && !isDeployment) {
+  if (app.get("env") === "development") {
     await setupVite(app, server);
   } else {
     serveStatic(app);

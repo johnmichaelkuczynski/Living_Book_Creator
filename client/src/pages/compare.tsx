@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FileText, Upload, MessageSquare, Send, X, BookOpen, Download, Plus, Settings } from "lucide-react";
+import { FileText, Upload, MessageSquare, Send, X, BookOpen, Download, Plus, Settings, User, LogOut } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import DocumentViewerIframe from "@/components/DocumentViewerIframe";
 import ComparisonChatInterface from "@/components/ComparisonChatInterface";
@@ -27,13 +27,15 @@ import SynthesizeDocumentsModal from "@/components/SynthesizeDocumentsModal";
 import DualTextSelectionInterface from "@/components/DualTextSelectionInterface";
 import ComparativeDiagramModal from "@/components/ComparativeDiagramModal";
 import ProgressModal from "@/components/ProgressModal";
-import LargeDocumentWorkspace, { type CoherenceOperation } from "@/components/coherence/LargeDocumentWorkspace";
-import zhiLogo from "@/assets/zhi-logo.png";
+import { AuthDialog } from "@/components/AuthDialog";
+import { useAuth } from "@/contexts/AuthContext";
 
 // Using any type to match existing codebase pattern
 type Document = any;
 
 export default function ComparePage() {
+  const { user, logout } = useAuth();
+  const [showAuthDialog, setShowAuthDialog] = useState(false);
   const [documentA, setDocumentA] = useState<Document | null>(null);
   const [documentB, setDocumentB] = useState<Document | null>(null);
   const [isUploadingA, setIsUploadingA] = useState(false);
@@ -89,7 +91,6 @@ export default function ComparePage() {
   // Chat state
   const [message, setMessage] = useState("");
   const [provider, setProvider] = useState("openai");
-  const [coherenceLaunch, setCoherenceLaunch] = useState<{ requestId: number; operation: CoherenceOperation; instruction: string } | null>(null);
   const [chatFontSize, setChatFontSize] = useState<'xs' | 'sm' | 'base' | 'lg'>('sm');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   
@@ -113,17 +114,6 @@ export default function ComparePage() {
   // Function to count words in a string
   const countWords = (text: string): number => {
     return text.trim().split(/\s+/).filter(word => word.length > 0).length;
-  };
-
-  const combinedDocumentWordCount = () => {
-    if (!documentA || !documentB) return 0;
-    const wordsA = Number(documentA.totalWords) || countWords(cleanHtmlText(documentA.content || ''));
-    const wordsB = Number(documentB.totalWords) || countWords(cleanHtmlText(documentB.content || ''));
-    return wordsA + wordsB;
-  };
-
-  const openCoherenceWorkspace = (operation: CoherenceOperation, instruction: string) => {
-    setCoherenceLaunch({ requestId: Date.now(), operation, instruction });
   };
 
   // Handle text submission
@@ -317,20 +307,12 @@ export default function ComparePage() {
   // Multi-document handlers for both documents
   const handleSynthesizeDocuments = () => {
     if (!documentA || !documentB) return;
-    if (combinedDocumentWordCount() > 3000) {
-      openCoherenceWorkspace("synthesize", "Synthesize the two documents, preserving their key agreements, differences, and supporting evidence.");
-      return;
-    }
     setShowSynthesizeModal(true);
   };
 
   // Compare & Contrast handler
   const handleCompareContrast = async () => {
     if (!documentA || !documentB) return;
-    if (combinedDocumentWordCount() > 3000) {
-      openCoherenceWorkspace("query", "Compare and contrast these two documents. Identify their central claims, agreements, differences, and evidence.");
-      return;
-    }
     setIsGeneratingCompareContrast(true);
     setCompareContrastContent('');
     setShowCompareContrastModal(true);
@@ -363,10 +345,6 @@ export default function ComparePage() {
   // Compare Mentalities handler
   const handleCompareMentalities = async () => {
     if (!documentA || !documentB) return;
-    if (combinedDocumentWordCount() > 3000) {
-      openCoherenceWorkspace("query", "Compare the mentalities and underlying assumptions expressed in these two documents.");
-      return;
-    }
     setIsGeneratingCompareMentalities(true);
     setCompareMentalitiesContent('');
     setShowCompareMentalitiesModal(true);
@@ -399,10 +377,6 @@ export default function ComparePage() {
   // Create Dialogue handler
   const handleCreateDialogue = async () => {
     if (!documentA || !documentB) return;
-    if (combinedDocumentWordCount() > 3000) {
-      openCoherenceWorkspace("query", "Create a thoughtful dialogue between the two documents' perspectives, including points of agreement and disagreement.");
-      return;
-    }
     setIsGeneratingCreateDialogue(true);
     setCreateDialogueContent('');
     setShowCreateDialogueModal(true);
@@ -646,12 +620,6 @@ export default function ComparePage() {
     if (!message.trim() || !documentA || !documentB) return;
     
     const userMessage = message.trim();
-    if (combinedDocumentWordCount() > 3000) {
-      openCoherenceWorkspace("query", userMessage);
-      setMessage('');
-      toast({ title: "Opened coherence workspace", description: "Your question is ready to run across both documents." });
-      return;
-    }
     setMessage(''); // Clear input immediately
     
     try {
@@ -993,24 +961,12 @@ export default function ComparePage() {
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center gap-3">
-              <a
-                href="https://zhisystems.ai/"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Visit ZHI Systems"
-                title="Visit ZHI Systems"
-                className="rounded-md ring-1 ring-gray-200 shadow-sm transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <img src={zhiLogo} alt="ZHI Systems" className="h-8 w-8 rounded-md object-cover" />
-              </a>
-              <a
-                href="mailto:johnmichaelkuczynski@gmail.com"
-                className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium transition-colors"
-              >
-                Contact Us
-              </a>
-            </div>
+            <a 
+              href="mailto:zhi@zhisystems.org"
+              className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium transition-colors"
+            >
+              Contact Us
+            </a>
             <div className="flex items-center space-x-3">
               <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
                 <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1060,6 +1016,25 @@ export default function ComparePage() {
                 <X className="w-4 h-4" />
                 Clear All
               </Button>
+              {user ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-gray-900">{user.username}</span>
+                  <span className="text-xs font-semibold text-blue-600">{user.credits?.toLocaleString() || 0} credits</span>
+                  <Button variant="ghost" size="sm" onClick={logout} data-testid="button-logout">
+                    <LogOut className="w-4 h-4" />
+                  </Button>
+                </div>
+              ) : (
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  onClick={() => setShowAuthDialog(true)}
+                  data-testid="button-open-auth"
+                >
+                  <User className="w-4 h-4 mr-2" />
+                  Login
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -1148,23 +1123,6 @@ export default function ComparePage() {
                 {documentA && documentB && (
                   <div className="flex-shrink-0 space-y-2">
                     <h3 className="text-xs font-medium text-gray-700 dark:text-gray-300">Both Documents:</h3>
-                    <LargeDocumentWorkspace
-                      document={{
-                        id: documentA.id,
-                        originalName: documentA.originalName || documentA.title || "Document A",
-                        totalWords: Number(documentA.totalWords) || countWords(cleanHtmlText(documentA.content || "")),
-                        chunkCount: Number(documentA.chunkCount) || documentChunksA.length || 1,
-                      }}
-                      secondaryDocument={{
-                        id: documentB.id,
-                        originalName: documentB.originalName || documentB.title || "Document B",
-                        totalWords: Number(documentB.totalWords) || countWords(cleanHtmlText(documentB.content || "")),
-                        chunkCount: Number(documentB.chunkCount) || documentChunksB.length || 1,
-                      }}
-                      openRequest={coherenceLaunch?.requestId}
-                      defaultOperation={coherenceLaunch?.operation || "synthesize"}
-                      initialInstruction={coherenceLaunch?.instruction || ""}
-                    />
                     
                     {/* Auto-complete indicator for short documents */}
                     {((documentA && (!documentA.isChunked || documentA.chunkCount <= 1)) ||
@@ -1175,12 +1133,6 @@ export default function ComparePage() {
                     )}
                     
                     <div className="grid grid-cols-2 gap-1">
-                      <Button onClick={() => openCoherenceWorkspace("query", "")} size="sm" variant="outline" className="text-xs h-6">
-                        Query
-                      </Button>
-                      <Button onClick={() => openCoherenceWorkspace("tractatus-tree", "Build a document-wide Tractatus tree for both documents.")} size="sm" variant="outline" className="text-xs h-6">
-                        Tractatus Tree
-                      </Button>
                       <Button onClick={handleSynthesizeDocuments} size="sm" variant="outline" className="text-xs h-6">
                         Synthesize
                       </Button>
@@ -1569,6 +1521,8 @@ export default function ComparePage() {
             </div>
           </div>
         )}
+
+        <AuthDialog open={showAuthDialog} onOpenChange={setShowAuthDialog} />
 
         {/* Comparative Diagram Modal */}
         <ComparativeDiagramModal

@@ -5,6 +5,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MessageSquare, Send, Bot, User, Trash2, Copy, ChevronRight, ChevronLeft } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/contexts/AuthContext';
 import { apiRequest } from '@/lib/queryClient';
 
 interface Message {
@@ -16,22 +17,16 @@ interface Message {
 
 interface ResizableChatPanelProps {
   documentContent: string | null;
-  documentId?: number;
-  documentWordCount?: number;
   documentTitle?: string;
   isCollapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
-  onLargeDocumentQuery?: (message: string) => void;
 }
 
 export default function ResizableChatPanel({ 
   documentContent, 
-  documentId,
-  documentWordCount = 0,
   documentTitle = 'Document',
   isCollapsed,
-  onCollapsedChange,
-  onLargeDocumentQuery,
+  onCollapsedChange
 }: ResizableChatPanelProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputMessage, setInputMessage] = useState('');
@@ -40,6 +35,7 @@ export default function ResizableChatPanel({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { toast } = useToast();
+  const { user, updateCredits } = useAuth();
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -58,11 +54,6 @@ export default function ResizableChatPanel({
         description: "Please upload a document first to chat about it.",
         variant: "destructive",
       });
-      return;
-    }
-    if (documentId && documentWordCount > 3000 && onLargeDocumentQuery) {
-      onLargeDocumentQuery(inputMessage.trim());
-      setInputMessage('');
       return;
     }
 
@@ -102,10 +93,17 @@ export default function ResizableChatPanel({
 
       setMessages(prev => [...prev, assistantMessage]);
 
+      if (data.newBalance !== undefined) {
+        updateCredits(data.newBalance);
+      }
+
     } catch (error: any) {
       console.error('Chat error:', error);
       
-      const errorMessage = "Failed to get response. Please try again.";
+      let errorMessage = "Failed to get response. Please try again.";
+      if (error.message?.includes("Insufficient credits")) {
+        errorMessage = "You don't have enough credits. Please add more credits to continue.";
+      }
       
       toast({
         title: "Chat Error",

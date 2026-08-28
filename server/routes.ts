@@ -4,7 +4,6 @@ import multer from "multer";
 import path from "path";
 import fs from "fs/promises";
 import { createReadStream } from "fs";
-import { randomUUID } from "node:crypto";
 import { storage } from "./storage";
 import { extractTextFromDocument, processMathNotation } from "./services/documentProcessor";
 import { chunkDocument } from "./services/documentChunker";
@@ -17,7 +16,7 @@ import * as veniceService from "./services/venice";
 import * as emailService from "./services/email";
 import * as azureSpeechService from "./services/azureSpeech";
 
-import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema } from "@shared/schema";
+import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertUserSchema } from "@shared/schema";
 import { generateStrictOutline, StrictOutline } from "./services/strictOutlineService";
 import { generateFullDocument } from "./services/fullDocumentService";
 import { rewriteText } from "./services/rewriteService";
@@ -38,8 +37,136 @@ import { createTwoDocDialogue } from "./services/twoDocDialogueService";
 import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
 import { generateStructuredDiagram } from "./services/structuredDiagramService";
 import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramService";
-import { registerCoherenceRoutes } from "./coherenceRoutes";
-import { recoverPendingJobs } from "./coherence/engine";
+import bcrypt from "bcrypt";
+import crypto from "crypto";
+import Stripe from "stripe";
+
+// Initialize Stripe
+if (!process.env.STRIPE_SECRET_KEY) {
+  console.warn('Warning: STRIPE_SECRET_KEY not set. Payment features will not work.');
+}
+const stripe = process.env.STRIPE_SECRET_KEY 
+  ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-08-27.basil" })
+  : null;
+
+// Helper function to generate secure session token
+function generateSessionToken(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+// SECURITY: Server-side pricing tiers - single source of truth
+const ZHI_TIERS = {
+  'zhi-1': {
+    name: 'ZHI 1',
+    packages: {
+      '5': { price: 5, credits: 4275000 },
+      '10': { price: 10, credits: 8977500 },
+      '25': { price: 25, credits: 23512500 },
+      '50': { price: 50, credits: 51300000 },
+      '100': { price: 100, credits: 115425000 },
+    }
+  },
+  'zhi-2': {
+    name: 'ZHI 2',
+    packages: {
+      '5': { price: 5, credits: 106840 },
+      '10': { price: 10, credits: 224360 },
+      '25': { price: 25, credits: 587625 },
+      '50': { price: 50, credits: 1282100 },
+      '100': { price: 100, credits: 2883400 },
+    }
+  },
+  'zhi-3': {
+    name: 'ZHI 3',
+    packages: {
+      '5': { price: 5, credits: 702000 },
+      '10': { price: 10, credits: 1474200 },
+      '25': { price: 25, credits: 3861000 },
+      '50': { price: 50, credits: 8424000 },
+      '100': { price: 100, credits: 18954000 },
+    }
+  },
+  'zhi-4': {
+    name: 'ZHI 4',
+    packages: {
+      '5': { price: 5, credits: 6410255 },
+      '10': { price: 10, credits: 13461530 },
+      '25': { price: 25, credits: 35256400 },
+      '50': { price: 50, credits: 76923050 },
+      '100': { price: 100, credits: 173176900 },
+    }
+  },
+  'zhi-5': {
+    name: 'ZHI 5 (Grok)',
+    packages: {
+      '5': { price: 5, credits: 833333 },
+      '10': { price: 10, credits: 1750000 },
+      '25': { price: 25, credits: 4583333 },
+      '50': { price: 50, credits: 10000000 },
+      '100': { price: 100, credits: 22500000 },
+    }
+  },
+} as const;
+
+// Helper function to check and deduct credits for AI operations
+async function deductCreditsForOperation(
+  sessionToken: string | undefined,
+  wordCount: number,
+  description: string
+): Promise<{ success: boolean; error?: string; newBalance?: number }> {
+  if (!sessionToken) {
+    // Guest users can use the app without credits
+    return { success: true };
+  }
+
+  try {
+    const session = await storage.getUserSession(sessionToken);
+    if (!session) {
+      // Invalid session, but allow guest access
+      return { success: true };
+    }
+
+    const user = await storage.getUser(session.userId);
+    if (!user) {
+      return { success: true };
+    }
+
+    // Special debug user: jmk (case insensitive) - unlimited credits, no deduction
+    if (user.username.toLowerCase() === 'jmk') {
+      return { success: true, newBalance: user.credits };
+    }
+
+    // Calculate cost: 1 credit per word
+    const cost = wordCount;
+
+    // Check if user has enough credits
+    if (user.credits < cost) {
+      return { 
+        success: false, 
+        error: `Insufficient credits. You need ${cost.toLocaleString()} credits but have ${user.credits.toLocaleString()}.` 
+      };
+    }
+
+    // Deduct credits
+    const newBalance = user.credits - cost;
+    await storage.updateUser(user.id, { credits: newBalance });
+
+    // Record transaction
+    await storage.createCreditTransaction({
+      userId: user.id,
+      amount: -cost,
+      type: 'usage',
+      description: description,
+      balanceAfter: newBalance
+    });
+
+    return { success: true, newBalance };
+  } catch (error) {
+    console.error('Credit deduction error:', error);
+    // On error, allow operation to proceed (don't block users on credit system failures)
+    return { success: true };
+  }
+}
 
 // Helper function to clean markup symbols and metadata from AI responses
 function removeMarkupSymbols(text: string): string {
@@ -77,8 +204,8 @@ function removeMarkupSymbols(text: string): string {
 const upload = multer({
   dest: "uploads/",
   limits: {
-    fileSize: 250 * 1024 * 1024,
-    fieldSize: 250 * 1024 * 1024,
+    fileSize: 50 * 1024 * 1024, // 50MB limit for large documents
+    fieldSize: 50 * 1024 * 1024, // 50MB field size limit
   },
   fileFilter: (req, file, cb) => {
     const allowedTypes = [
@@ -96,21 +223,19 @@ const upload = multer({
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
-
+  
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');
   await fs.mkdir(downloadsDir, { recursive: true }).catch(() => {});
-  const podcastFiles = new Map<string, { userId: number; filePath: string }>();
-  registerCoherenceRoutes(app);
-  void recoverPendingJobs().catch(error => {
-    console.error("Coherence job recovery failed:", error);
-  });
 
   // ============ Diagnostics ============
   app.post("/api/diagnostics/run", async (req, res) => {
     try {
       const { runFullDiagnostic } = await import("./services/diagnosticsService");
-      const report = await runFullDiagnostic("http://127.0.0.1:5000", req.headers.cookie);
+      const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "http";
+      const host = req.headers["x-forwarded-host"] || req.headers.host;
+      const baseUrl = `${proto}://${host}`;
+      const report = await runFullDiagnostic(baseUrl);
       res.json(report);
     } catch (err) {
       console.error("Diagnostic run error:", err);
@@ -118,23 +243,470 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // Question Set Routes
+  // Auth Routes
   
-  // Get question sets owned by the authenticated user.
-  app.get("/api/question-sets", async (_req, res) => {
+  // Register new user
+  app.post("/api/auth/register", async (req, res) => {
     try {
-      res.json(await storage.getPublicQuestionSets());
+      const { username, password } = req.body;
+      
+      if (!username || !password) {
+        return res.status(400).json({ error: "Username and password are required" });
+      }
+      
+      if (password.length < 6) {
+        return res.status(400).json({ error: "Password must be at least 6 characters" });
+      }
+      
+      // Check if user already exists
+      const existingUser = await storage.getUserByUsername(username);
+      if (existingUser) {
+        return res.status(400).json({ error: "Username already taken" });
+      }
+      
+      // Hash password
+      const hashedPassword = await bcrypt.hash(password, 10);
+      
+      // Special debug user: jmk (case insensitive) - unlimited credits
+      const isDebugUser = username.toLowerCase() === 'jmk';
+      
+      // Create user
+      const userData = insertUserSchema.parse({ username, password: hashedPassword });
+      const user = await storage.createUser(userData);
+      
+      // For debug user jmk, set unlimited credits (999,999,999)
+      if (isDebugUser) {
+        await storage.updateUser(user.id, { credits: 999999999 });
+        user.credits = 999999999;
+      }
+      
+      // Create session
+      const sessionToken = generateSessionToken();
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+      await storage.createUserSession({
+        userId: user.id,
+        sessionToken,
+        expiresAt
+      });
+      
+      res.json({
+        user: {
+          id: user.id,
+          username: user.username,
+          credits: user.credits
+        },
+        sessionToken
+      });
+      
     } catch (error) {
-      console.error("List question sets error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to load question sets",
+      console.error("Register error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to register" 
       });
     }
   });
   
-  // Create a question set for the authenticated user.
+  // Login
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const { username, password } = req.body;
+      
+      if (!username) {
+        return res.status(400).json({ error: "Username is required" });
+      }
+      
+      // Special debug user: jmk (case insensitive) - no password required, unlimited credits
+      const isDebugUser = username.toLowerCase() === 'jmk';
+      
+      if (!isDebugUser && !password) {
+        return res.status(400).json({ error: "Password is required" });
+      }
+      
+      // Find user - for jmk debug user, try lowercase first
+      let user = await storage.getUserByUsername(username);
+      if (!user && isDebugUser) {
+        // Try lowercase lookup for jmk debug user
+        user = await storage.getUserByUsername(username.toLowerCase());
+        if (!user) {
+          // Try uppercase
+          user = await storage.getUserByUsername(username.toUpperCase());
+        }
+      }
+      if (!user) {
+        return res.status(401).json({ error: "Invalid username or password" });
+      }
+      
+      // Check password (skip for debug user)
+      if (!isDebugUser) {
+        const validPassword = await bcrypt.compare(password, user.password);
+        if (!validPassword) {
+          return res.status(401).json({ error: "Invalid username or password" });
+        }
+      }
+      
+      // For debug user jmk, ensure unlimited credits (999,999,999)
+      if (isDebugUser && user.credits < 999999999) {
+        await storage.updateUser(user.id, { credits: 999999999 });
+        user.credits = 999999999;
+      }
+      
+      // Create session
+      const sessionToken = generateSessionToken();
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+      await storage.createUserSession({
+        userId: user.id,
+        sessionToken,
+        expiresAt
+      });
+      
+      res.json({
+        user: {
+          id: user.id,
+          username: user.username,
+          credits: user.credits
+        },
+        sessionToken
+      });
+      
+    } catch (error) {
+      console.error("Login error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to login" 
+      });
+    }
+  });
+  
+  // Logout
+  app.post("/api/auth/logout", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (sessionToken) {
+        await storage.deleteUserSession(sessionToken);
+      }
+      
+      res.json({ success: true });
+      
+    } catch (error) {
+      console.error("Logout error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to logout" 
+      });
+    }
+  });
+  
+  // Get current user
+  app.get("/api/auth/me", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const user = await storage.getUser(session.userId);
+      if (!user) {
+        return res.status(401).json({ error: "User not found" });
+      }
+      
+      // For debug user jmk, ensure unlimited credits (999,999,999)
+      if (user.username.toLowerCase() === 'jmk' && user.credits < 999999999) {
+        await storage.updateUser(user.id, { credits: 999999999 });
+        user.credits = 999999999;
+      }
+      
+      res.json({
+        id: user.id,
+        username: user.username,
+        credits: user.credits
+      });
+      
+    } catch (error) {
+      console.error("Get user error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to get user" 
+      });
+    }
+  });
+  
+  // Credit Management Routes
+  
+  // Create Stripe checkout session for credit purchase
+  app.post("/api/create-payment-intent", async (req, res) => {
+    try {
+      if (!stripe) {
+        return res.status(500).json({ error: "Payment system not configured" });
+      }
+
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      // SECURITY: Client only sends tier and package IDs, server looks up the actual prices
+      const { tierId, packagePrice } = req.body;
+      
+      if (!tierId || !packagePrice) {
+        return res.status(400).json({ error: "Tier ID and package price required" });
+      }
+      
+      // Look up the tier and package from our server-side pricing table
+      const tier = ZHI_TIERS[tierId as keyof typeof ZHI_TIERS];
+      if (!tier) {
+        return res.status(400).json({ error: "Invalid tier ID" });
+      }
+      
+      const pkg = tier.packages[packagePrice.toString() as keyof typeof tier.packages];
+      if (!pkg) {
+        return res.status(400).json({ error: "Invalid package price" });
+      }
+      
+      // SECURITY: Use server-side values only - never trust client
+      const amount = pkg.price;
+      const credits = pkg.credits;
+      const description = `${tier.name} - $${amount} package`;
+      
+      // Create payment intent with server-verified values
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: Math.round(amount * 100), // Convert dollars to cents
+        currency: "usd",
+        metadata: {
+          userId: session.userId.toString(),
+          credits: credits.toString(),
+          price: amount.toString(),
+          tierId: tierId,
+          description: description
+        }
+      });
+      
+      console.log(`💳 Payment intent created: User ${session.userId} - ${credits.toLocaleString()} credits for $${amount}`);
+      
+      res.json({ clientSecret: paymentIntent.client_secret });
+      
+    } catch (error) {
+      console.error("Create payment intent error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to create payment intent" 
+      });
+    }
+  });
+  
+  // Add credits after successful payment (called from frontend after Stripe confirms payment)
+  app.post("/api/credits/add", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const { paymentIntentId } = req.body;
+      
+      if (!paymentIntentId) {
+        return res.status(400).json({ error: "Payment intent ID required" });
+      }
+      
+      if (!stripe) {
+        return res.status(500).json({ error: "Payment system not configured" });
+      }
+      
+      // SECURITY: Check if this payment intent has already been used (prevent replay attacks)
+      const existingTransaction = await storage.getCreditTransactionByPaymentIntentId(paymentIntentId);
+      if (existingTransaction) {
+        console.warn(`⚠️ Replay attack detected: Payment intent ${paymentIntentId} already used by user ${session.userId}`);
+        return res.status(400).json({ 
+          error: "This payment has already been processed",
+          credits: existingTransaction.balanceAfter 
+        });
+      }
+      
+      // SECURITY: Get credit amount from Stripe metadata, NOT from client request
+      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+      
+      if (paymentIntent.status !== 'succeeded') {
+        return res.status(400).json({ error: "Payment not completed" });
+      }
+      
+      // Verify the payment belongs to this user
+      if (paymentIntent.metadata.userId !== session.userId.toString()) {
+        return res.status(403).json({ error: "Payment verification failed" });
+      }
+      
+      // Extract credits from payment metadata (set during payment intent creation)
+      const credits = parseInt(paymentIntent.metadata.credits || '0');
+      const description = paymentIntent.metadata.description || 'Credit purchase';
+      
+      if (!credits || credits <= 0) {
+        return res.status(400).json({ error: "Invalid payment metadata" });
+      }
+      
+      const user = await storage.getUser(session.userId);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      
+      const newBalance = user.credits + credits;
+      await storage.updateUser(user.id, { credits: newBalance });
+      
+      await storage.createCreditTransaction({
+        userId: user.id,
+        amount: credits,
+        type: 'purchase',
+        description: description,
+        balanceAfter: newBalance,
+        paymentIntentId: paymentIntentId // SECURITY: Track payment intent to prevent replay
+      });
+      
+      console.log(`✅ Credits added: User ${user.id} purchased ${credits} credits for $${paymentIntent.amount / 100}`);
+      
+      res.json({
+        credits: newBalance,
+        added: credits
+      });
+      
+    } catch (error) {
+      console.error("Add credits error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to add credits" 
+      });
+    }
+  });
+  
+  // Deduct credits (for AI operations)
+  app.post("/api/credits/deduct", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const { amount, description } = req.body;
+      
+      if (!amount || amount <= 0) {
+        return res.status(400).json({ error: "Invalid amount" });
+      }
+      
+      const user = await storage.getUser(session.userId);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      
+      if (user.credits < amount) {
+        return res.status(402).json({ error: "Insufficient credits" });
+      }
+      
+      const newBalance = user.credits - amount;
+      await storage.updateUser(user.id, { credits: newBalance });
+      
+      await storage.createCreditTransaction({
+        userId: user.id,
+        amount: -amount,
+        type: 'usage',
+        description: description || 'AI operation',
+        balanceAfter: newBalance
+      });
+      
+      res.json({
+        credits: newBalance,
+        deducted: amount
+      });
+      
+    } catch (error) {
+      console.error("Deduct credits error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to deduct credits" 
+      });
+    }
+  });
+  
+  // Get credit transactions
+  app.get("/api/credits/transactions", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const transactions = await storage.getCreditTransactions(session.userId);
+      res.json(transactions);
+      
+    } catch (error) {
+      console.error("Get transactions error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to get transactions" 
+      });
+    }
+  });
+  
+  // Question Set Routes
+  
+  // Get user's question sets
+  app.get("/api/question-sets", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
+      const questionSets = await storage.getQuestionSetsByUserId(session.userId);
+      res.json(questionSets);
+      
+    } catch (error) {
+      console.error("Get question sets error:", error);
+      res.status(500).json({ 
+        error: error instanceof Error ? error.message : "Failed to get question sets" 
+      });
+    }
+  });
+  
+  // Create question set
   app.post("/api/question-sets", async (req, res) => {
     try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
       const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
       
       if (!name || !questions || !Array.isArray(questions) || questions.length === 0) {
@@ -142,6 +714,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const questionSet = await storage.createQuestionSet({
+        userId: session.userId,
         name,
         questions,
         answerLength: answerLength || 'medium',
@@ -159,14 +732,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // Update an authenticated user's question set.
+  // Update question set
   app.put("/api/question-sets/:id", async (req, res) => {
     try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
       const setId = parseInt(req.params.id);
       const existingSet = await storage.getQuestionSet(setId);
       
       if (!existingSet) {
         return res.status(404).json({ error: "Question set not found" });
+      }
+      
+      if (existingSet.userId !== session.userId) {
+        return res.status(403).json({ error: "Access denied" });
       }
       
       const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
@@ -189,14 +777,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // Delete an authenticated user's question set.
+  // Delete question set
   app.delete("/api/question-sets/:id", async (req, res) => {
     try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      
       const setId = parseInt(req.params.id);
       const existingSet = await storage.getQuestionSet(setId);
       
       if (!existingSet) {
         return res.status(404).json({ error: "Question set not found" });
+      }
+      
+      if (existingSet.userId !== session.userId) {
+        return res.status(403).json({ error: "Access denied" });
       }
       
       await storage.deleteQuestionSet(setId);
@@ -213,6 +816,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Generate answers for question set
   app.post("/api/question-sets/generate", async (req, res) => {
     try {
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       const { questions, documentContent, provider, answerLength, depthLevel, sophisticationLevel } = req.body;
       
       if (!questions || !Array.isArray(questions) || questions.length === 0) {
@@ -284,6 +888,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         answers.push({ question, answer });
       }
       
+      // Deduct credits if user is logged in
+      if (sessionToken) {
+        const totalWords = answers.reduce((sum, a) => sum + a.answer.split(/\s+/).length, 0);
+        await deductCreditsForOperation(sessionToken, totalWords, 'Question set generation');
+      }
+      
       res.json({ answers });
       
     } catch (error) {
@@ -296,6 +906,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   // Streaming endpoint for question set generation using Server-Sent Events (SSE)
   app.post("/api/question-sets/generate-stream", async (req, res) => {
+    const sessionToken = req.headers.authorization?.replace('Bearer ', '');
     const { questions, documentContent, provider, answerLength, depthLevel, sophisticationLevel } = req.body;
     
     // Validate input
@@ -389,6 +1000,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (i < questions.length - 1) {
         await new Promise(resolve => setTimeout(resolve, 100));
       }
+    }
+    
+    // Deduct credits if user is logged in
+    if (sessionToken) {
+      await deductCreditsForOperation(sessionToken, totalWords, 'Question set generation (streaming)');
     }
     
     // Send completion event
@@ -496,9 +1112,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         fileType: document.fileType,
         fileSize: document.fileSize,
         content: document.content,
-        totalWords: document.totalWords,
-        chunkCount: document.chunkCount,
-        isChunked: document.isChunked,
         uploadedAt: document.uploadedAt
       });
       
@@ -1064,18 +1677,17 @@ Please rewrite the text according to the instructions. Return only the rewritten
         console.log(`🎵 REAL PODCAST AUDIO GENERATED - Size: ${audioBuffer.length} bytes`);
 
         // Save to temporary file for download
-        const filename = `podcast-${randomUUID()}.mp3`;
+        const timestamp = Date.now();
+        const filename = `podcast-${type}-${timestamp}.mp3`;
         const filePath = path.join(process.cwd(), 'downloads', filename);
         
         await fs.writeFile(filePath, audioBuffer);
-        podcastFiles.set(filename, { userId: req.authUser!.id, filePath });
         console.log(`💾 Audio saved to: ${filePath}`);
 
         // Schedule file cleanup after 1 hour
         setTimeout(async () => {
           try {
             await fs.unlink(filePath);
-            podcastFiles.delete(filename);
             console.log(`🗑️ Cleaned up file: ${filePath}`);
           } catch (err) {
             console.log(`⚠️ Failed to cleanup file: ${filePath}`, err);
@@ -1118,11 +1730,7 @@ Please rewrite the text according to the instructions. Return only the rewritten
         return res.status(400).json({ error: "Invalid filename" });
       }
       
-      const ownedFile = podcastFiles.get(filename);
-      if (!ownedFile || ownedFile.userId !== req.authUser!.id) {
-        return res.status(404).json({ error: "File not found" });
-      }
-      const filePath = ownedFile.filePath;
+      const filePath = path.join(process.cwd(), 'downloads', filename);
       
       // Check if file exists
       try {
@@ -1324,8 +1932,28 @@ Remember previous messages in our conversation and maintain continuity. Be conci
       // Clean AI response of markup symbols
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
       
+      // Calculate word count for credit deduction
+      const wordCount = cleanedResponse.split(/\s+/).filter(word => word.length > 0).length;
+      
+      // Deduct credits for logged-in users
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      const creditResult = await deductCreditsForOperation(
+        sessionToken,
+        wordCount,
+        `Contextual chat (${wordCount} words)`
+      );
+      
+      if (!creditResult.success) {
+        return res.status(402).json({ 
+          error: creditResult.error,
+          insufficientCredits: true
+        });
+      }
+      
       res.json({
-        response: cleanedResponse
+        response: cleanedResponse,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
       });
       
     } catch (error) {
@@ -1415,6 +2043,24 @@ Remember previous messages in our conversation and maintain continuity. Be conci
       // Clean AI response of markup symbols
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
       
+      // Calculate word count for credit deduction
+      const wordCount = cleanedResponse.split(/\s+/).filter(word => word.length > 0).length;
+      
+      // Deduct credits for logged-in users
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      const creditResult = await deductCreditsForOperation(
+        sessionToken,
+        wordCount,
+        `Chat message (${wordCount} words)`
+      );
+      
+      if (!creditResult.success) {
+        return res.status(402).json({ 
+          error: creditResult.error,
+          insufficientCredits: true
+        });
+      }
+      
       // Save AI response
       const aiMessageData = {
         sessionId: session.id,
@@ -1428,7 +2074,9 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp
+        timestamp: savedAiMessage.timestamp,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
       });
       
     } catch (error) {
@@ -1563,6 +2211,24 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
       // Clean AI response of markup symbols
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
       
+      // Calculate word count for credit deduction
+      const wordCount = cleanedResponse.split(/\s+/).filter(word => word.length > 0).length;
+      
+      // Deduct credits for logged-in users
+      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
+      const creditResult = await deductCreditsForOperation(
+        sessionToken,
+        wordCount,
+        `Chat with document (${wordCount} words)`
+      );
+      
+      if (!creditResult.success) {
+        return res.status(402).json({ 
+          error: creditResult.error,
+          insufficientCredits: true
+        });
+      }
+      
       // Save AI response
       const aiMessageData = {
         sessionId: session.id,
@@ -1576,7 +2242,9 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp
+        timestamp: savedAiMessage.timestamp,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
       });
       
     } catch (error) {
@@ -2515,7 +3183,7 @@ Follow the custom instructions provided while creating an engaging conversation 
   });
 
   // Store generated audio in memory for demo purposes
-  const audioCache = new Map<string, { userId: number; buffer: Buffer }>();
+  const audioCache = new Map<string, Buffer>();
 
   // Generate podcast audio using Azure Speech
   app.post("/api/generate-podcast-audio", async (req, res) => {
@@ -2579,8 +3247,8 @@ Follow the custom instructions provided while creating an engaging conversation 
             const finalAudio = Buffer.concat(audioBuffers);
             
             // Create unique audio ID and cache the audio
-            const audioId = randomUUID();
-            audioCache.set(audioId, { userId: req.authUser!.id, buffer: finalAudio });
+            const audioId = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+            audioCache.set(audioId, finalAudio);
             
             console.log(`✅ OPENAI DUAL-VOICE PODCAST GENERATED - ID: ${audioId}, Size: ${finalAudio.length} bytes`);
             
@@ -2610,8 +3278,8 @@ Follow the custom instructions provided while creating an engaging conversation 
             const audioBuffer = Buffer.from(await response.arrayBuffer());
             
             // Create unique audio ID and cache the audio
-            const audioId = randomUUID();
-            audioCache.set(audioId, { userId: req.authUser!.id, buffer: audioBuffer });
+            const audioId = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+            audioCache.set(audioId, audioBuffer);
             
             console.log(`✅ OPENAI SINGLE-VOICE PODCAST GENERATED - ID: ${audioId}, Size: ${audioBuffer.length} bytes`);
             
@@ -2643,8 +3311,8 @@ Follow the custom instructions provided while creating an engaging conversation 
           }
           
           // Create unique audio ID and cache the audio
-          const audioId = randomUUID();
-          audioCache.set(audioId, { userId: req.authUser!.id, buffer: audioBuffer });
+          const audioId = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+          audioCache.set(audioId, audioBuffer);
           
           console.log(`✅ AZURE PODCAST GENERATED - ID: ${audioId}, Size: ${audioBuffer.length} bytes`);
           
@@ -2669,8 +3337,8 @@ Follow the custom instructions provided while creating an engaging conversation 
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
       ]);
       
-      const audioId = randomUUID();
-      audioCache.set(audioId, { userId: req.authUser!.id, buffer: demoAudioBuffer });
+      const audioId = `demo_${Date.now()}`;
+      audioCache.set(audioId, demoAudioBuffer);
       
       console.log(`✅ PODCAST DEMO AUDIO GENERATED - ID: ${audioId}`);
       res.json({ audioUrl: `/api/audio/${audioId}` });
@@ -2686,12 +3354,11 @@ Follow the custom instructions provided while creating an engaging conversation 
   // Serve generated audio files
   app.get("/api/audio/:audioId", (req, res) => {
     const { audioId } = req.params;
-    const audio = audioCache.get(audioId);
+    const audioBuffer = audioCache.get(audioId);
     
-    if (!audio || audio.userId !== req.authUser!.id) {
+    if (!audioBuffer) {
       return res.status(404).json({ error: "Audio not found" });
     }
-    const audioBuffer = audio.buffer;
     
     // Check if this is a download request
     const isDownload = req.query.download === 'true';
@@ -2699,7 +3366,7 @@ Follow the custom instructions provided while creating an engaging conversation 
     const headers: Record<string, string> = {
       'Content-Type': 'audio/mpeg',
       'Content-Length': audioBuffer.length.toString(),
-      'Cache-Control': 'private, max-age=3600',
+      'Cache-Control': 'public, max-age=3600',
       'Accept-Ranges': 'bytes'
     };
     
@@ -2717,12 +3384,11 @@ Follow the custom instructions provided while creating an engaging conversation 
   // Dedicated download endpoint
   app.get("/api/download-audio/:audioId", (req, res) => {
     const { audioId } = req.params;
-    const audio = audioCache.get(audioId);
+    const audioBuffer = audioCache.get(audioId);
     
-    if (!audio || audio.userId !== req.authUser!.id) {
+    if (!audioBuffer) {
       return res.status(404).json({ error: "Audio not found" });
     }
-    const audioBuffer = audio.buffer;
     
     // Force download with aggressive headers
     res.set({

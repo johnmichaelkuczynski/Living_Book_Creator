@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Dialog, DraggableDialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -143,17 +143,16 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose} modal={false}>
-      <DraggableDialogContent className="max-w-4xl max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden">
-        <DialogHeader data-dialog-drag-handle className="cursor-move select-none flex-shrink-0 p-6 pb-4 border-b">
+    <Dialog open={isOpen} onOpenChange={handleClose}>
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Volume2 className="w-5 h-5" />
             Generate Podcast
-            <span className="text-xs font-normal text-muted-foreground ml-2">(drag to move)</span>
           </DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-6 flex-1 overflow-y-auto p-6 pt-4">
+        <div className="space-y-6">
           {/* Source Content Info */}
           <Card>
             <CardHeader>
@@ -353,27 +352,26 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
             </Card>
           )}
 
+          {/* Action Buttons - Always visible at bottom */}
+          <div className="flex-shrink-0 flex justify-between pt-4 border-t bg-white">
+            <Button variant="outline" onClick={handleClose}>
+              Close
+            </Button>
+            <Button 
+              onClick={handleGeneratePodcast}
+              disabled={isGenerating || ((mode === 'custom-single' || mode === 'custom-dialogue') && !customInstructions.trim())}
+              className="flex items-center gap-2"
+            >
+              {isGenerating ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Volume2 className="w-4 h-4" />
+              )}
+              {isGenerating ? 'Generating...' : 'Generate Podcast'}
+            </Button>
+          </div>
         </div>
-
-        {/* Action Buttons - always visible, also draggable */}
-        <div data-dialog-drag-handle className="cursor-move select-none flex-shrink-0 flex justify-between p-6 pt-4 border-t bg-white">
-          <Button variant="outline" onClick={handleClose}>
-            Close
-          </Button>
-          <Button 
-            onClick={handleGeneratePodcast}
-            disabled={isGenerating || ((mode === 'custom-single' || mode === 'custom-dialogue') && !customInstructions.trim())}
-            className="flex items-center gap-2"
-          >
-            {isGenerating ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Volume2 className="w-4 h-4" />
-            )}
-            {isGenerating ? 'Generating...' : 'Generate Podcast'}
-          </Button>
-        </div>
-      </DraggableDialogContent>
+      </DialogContent>
     </Dialog>
   );
 }

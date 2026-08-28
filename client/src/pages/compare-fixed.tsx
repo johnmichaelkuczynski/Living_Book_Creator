@@ -255,7 +255,6 @@ export default function ComparePage() {
               onSummaryThesis={handleSummaryThesis}
               onThesisDeepDive={handleThesisDeepDive}
               onSuggestedReadings={handleSuggestedReadings}
-              onStructuredDiagram={() => {}}
             >
               <div />
             </TextSelectionHandler>

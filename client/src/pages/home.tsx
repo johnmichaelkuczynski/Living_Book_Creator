@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3, GitBranch } from 'lucide-react';
+import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3, GitBranch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,6 +11,9 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/contexts/AuthContext';
+import { AuthDialog } from '@/components/AuthDialog';
+import { AddCreditsDialog } from '@/components/AddCreditsDialog';
 import FileUpload from '@/components/FileUpload';
 import SmartDocumentViewer from '@/components/SmartDocumentViewer';
 import ChunkedDocumentViewer from '@/components/ChunkedDocumentViewer';
@@ -30,8 +33,6 @@ import DialecticalAnalysisModal from '@/components/DialecticalAnalysisModal';
 import ResizableChatPanel from '@/components/ResizableChatPanel';
 import QuestionSetModal from '@/components/QuestionSetModal';
 import StructuredDiagramModal from '@/components/StructuredDiagramModal';
-import LargeDocumentWorkspace, { type CoherenceOperation } from '@/components/coherence/LargeDocumentWorkspace';
-import zhiLogo from '@/assets/zhi-logo.png';
 
 import LoadingIndicator from '@/components/LoadingIndicator';
 // Import chunkDocument function - we'll implement a client-side version
@@ -86,44 +87,78 @@ export default function Home() {
   const [isGeneratingOutline, setIsGeneratingOutline] = useState(false);
   const [isGeneratingFullDoc, setIsGeneratingFullDoc] = useState(false);
   const [showFullDocModal, setShowFullDocModal] = useState(false);
-  const [coherenceRequest, setCoherenceRequest] = useState<{ operation: CoherenceOperation; instruction: string; token: number }>({
-    operation: 'query',
-    instruction: '',
-    token: 0,
-  });
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatSectionRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { user, logout, updateCredits } = useAuth();
+  const [showAuthDialog, setShowAuthDialog] = useState(false);
+  const [showAddCreditsDialog, setShowAddCreditsDialog] = useState(false);
+
+  // Simple client-side chunking function
+  const chunkDocumentClient = (content: string, maxWords: number = 10000) => {
+    const words = content.split(/\s+/).filter(word => word.length > 0);
+    const totalWordCount = words.length;
+    
+    if (totalWordCount <= maxWords) {
+      return {
+        originalContent: content,
+        chunks: [{
+          id: `chunk-0`,
+          chunkIndex: 0,
+          content: content.trim(),
+          wordCount: totalWordCount,
+          isModified: false,
+          isEditing: false
+        }],
+        totalWordCount,
+        chunkCount: 1
+      };
+    }
+    
+    const chunks = [];
+    let chunkIndex = 0;
+    
+    for (let i = 0; i < words.length; i += maxWords) {
+      const chunkWords = words.slice(i, i + maxWords);
+      const chunkContent = chunkWords.join(' ');
+      
+      chunks.push({
+        id: `chunk-${chunkIndex}`,
+        chunkIndex,
+        content: chunkContent,
+        wordCount: chunkWords.length,
+        isModified: false,
+        isEditing: false
+      });
+      
+      chunkIndex++;
+    }
+    
+    return {
+      originalContent: content,
+      chunks,
+      totalWordCount,
+      chunkCount: chunks.length
+    };
+  };
 
   const handleFileUploaded = (document: any) => {
     setCurrentDocument(document);
-    setDocumentChunks(document ? {
-      totalWordCount: document.totalWords ?? 0,
-      chunkCount: document.chunkCount ?? 1,
-    } : null);
-  };
-
-  const openCoherenceWorkspace = (operation: CoherenceOperation, instruction = '') => {
-    setCoherenceRequest({ operation, instruction, token: Date.now() });
-  };
-
-  const useCoherentPath = (operation: CoherenceOperation, text: string, instruction = '') => {
-    if (!currentDocument?.id) return false;
-    let words = text === currentDocument.content ? (currentDocument.totalWords ?? 0) : 0;
-    if (!words) {
-      const matcher = /\S+/g;
-      while (words <= 3000 && matcher.exec(text)) words++;
+    
+    // Prepare chunks ONLY for rewrite functionality (not for display)
+    if (document && document.content) {
+      const wordCount = document.content.split(/\s+/).filter((word: string) => word.length > 0).length;
+      if (wordCount > 1000) {
+        // Chunk the document ONLY for rewrite functionality
+        const chunkedDoc = chunkDocumentClient(document.content, 1000);
+        setDocumentChunks(chunkedDoc);
+      } else {
+        setDocumentChunks(null);
+      }
     }
-    if (words <= 3000) return false;
-    openCoherenceWorkspace(operation, instruction);
-    toast({
-      title: "Coherent large-document processing",
-      description: "This selection will use the resumable whole-document coherence engine.",
-    });
-    return true;
   };
 
   const handleFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -183,13 +218,13 @@ export default function Home() {
   };
 
   const handleFile = async (file: File) => {
-    const maxSize = 250 * 1024 * 1024;
+    const maxSize = 50 * 1024 * 1024; // 50MB
     const allowedTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'text/plain'];
     
     if (file.size > maxSize) {
       toast({
         title: "File too large",
-        description: "Please select a file smaller than 250MB.",
+        description: "Please select a file smaller than 50MB.",
         variant: "destructive",
       });
       return;
@@ -389,7 +424,6 @@ export default function Home() {
   const handleStudyGuide = async (text?: string) => {
     // Use passed text, or selected text, or entire document content
     const textToUse = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('study-guide', textToUse)) return;
     console.log('🎯 HANDLE STUDY GUIDE - Called with text:', textToUse.substring(0, 100) + '...');
     
     if (!textToUse.trim()) {
@@ -462,7 +496,6 @@ export default function Home() {
   const handleTestMe = async (text?: string) => {
     // Use passed text, or selected text, or entire document content
     const textToUse = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('test', textToUse)) return;
     if (!textToUse?.trim()) {
       toast({
         title: "No document content",
@@ -498,7 +531,6 @@ export default function Home() {
 
   const handleStrictOutline = async () => {
     const textToUse = currentDocument?.content || '';
-    if (useCoherentPath('outline', textToUse, customInstructions)) return;
     if (!textToUse.trim()) {
       toast({
         title: "No document content",
@@ -546,7 +578,6 @@ export default function Home() {
 
   const handleFullDocument = async () => {
     const textToUse = currentDocument?.content || '';
-    if (useCoherentPath('rewrite', textToUse, customInstructions)) return;
     if (!textToUse.trim()) {
       toast({
         title: "No document content",
@@ -632,7 +663,6 @@ export default function Home() {
   const handlePodcast = async (type: 'standard' | 'modern', text?: string) => {
     // Use passed text, or selected text, or entire document content
     const textToUse = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('podcast', textToUse, type === 'modern' ? 'Modern reconstruction using adjacent scholarship.' : 'Standard summary dialogue.')) return;
     
     if (!textToUse.trim()) {
       toast({
@@ -742,7 +772,6 @@ Speaker 1: [dialogue]
   const handleSummaryThesis = async (text?: string) => {
     // Use passed text, or selected text, or entire document content
     const textToUse = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('summary', textToUse, 'Include the central thesis and its strongest supporting reasons.')) return;
     if (!textToUse.trim()) {
       toast({
         title: "No document content",
@@ -806,7 +835,6 @@ Speaker 1: [dialogue]
 
   const handlePositionStatement = async (text?: string, withQuotes: boolean = false) => {
     const textToUse = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('thesis-analysis', textToUse, withQuotes ? 'Extract positions with exact supporting quotations.' : 'Extract and assess the document’s positions.')) return;
     if (!textToUse.trim()) {
       toast({
         title: "No document content",
@@ -870,7 +898,6 @@ Speaker 1: [dialogue]
 
   const handleDialecticalAnalysis = async (text?: string) => {
     const textToUse = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('thesis-analysis', textToUse, 'Analyze tensions, objections, conflicts, and unresolved questions.')) return;
     if (!textToUse.trim()) {
       toast({
         title: "No document content",
@@ -932,7 +959,6 @@ Speaker 1: [dialogue]
   const handleThesisDeepDive = async (text?: string, comparisonTarget?: string) => {
     // Use passed text, or selected text, or entire document content
     const textToUse = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('thesis-analysis', textToUse, comparisonTarget ? `Compare the thesis with ${comparisonTarget}.` : 'Perform a deep thesis analysis.')) return;
     if (!textToUse.trim()) {
       toast({
         title: "No document content",
@@ -1000,7 +1026,6 @@ Speaker 1: [dialogue]
   const handleSuggestedReadings = async (text?: string) => {
     // Use passed text, or selected text, or entire document content
     const textToAnalyze = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('literature-review', textToAnalyze, 'Identify relevant literature, points of agreement, and limitations.')) return;
     if (!textToAnalyze.trim()) {
       toast({
         title: "No document content",
@@ -1068,7 +1093,6 @@ Speaker 1: [dialogue]
 
   const handleStructuredDiagram = async (text?: string) => {
     const textToAnalyze = text || selectedText || currentDocument?.content || '';
-    if (useCoherentPath('diagram', textToAnalyze)) return;
     if (!textToAnalyze.trim()) {
       toast({
         title: "No document content",
@@ -1090,24 +1114,12 @@ Speaker 1: [dialogue]
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center gap-3">
-              <a
-                href="https://zhisystems.ai/"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Visit ZHI Systems"
-                title="Visit ZHI Systems"
-                className="rounded-md ring-1 ring-gray-200 shadow-sm transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <img src={zhiLogo} alt="ZHI Systems" className="h-8 w-8 rounded-md object-cover" />
-              </a>
-              <a
-                href="mailto:johnmichaelkuczynski@gmail.com"
-                className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium transition-colors"
-              >
-                Contact Us
-              </a>
-            </div>
+            <a 
+              href="mailto:zhi@zhisystems.org"
+              className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium transition-colors"
+            >
+              Contact Us
+            </a>
             <div className="flex items-center space-x-3">
               <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
                 <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1173,25 +1185,54 @@ Speaker 1: [dialogue]
               <Button variant="ghost" size="sm">
                 <Settings className="w-5 h-5" />
               </Button>
+              {user ? (
+                <div className="flex items-center gap-4">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowAddCreditsDialog(true)}
+                    data-testid="button-add-credits"
+                    className="text-green-600 border-green-600 hover:bg-green-50"
+                  >
+                    + Add Credits
+                  </Button>
+                  <div className="flex flex-col items-end">
+                    <span className="text-sm font-medium text-gray-900">{user.username}</span>
+                    <span className="text-xs font-semibold text-blue-600" data-testid="text-credits">
+                      {user.credits.toLocaleString()} credits
+                    </span>
+                  </div>
+                  <Button 
+                    variant="ghost" 
+                    size="sm" 
+                    onClick={logout}
+                    data-testid="button-logout"
+                  >
+                    <LogOut className="w-5 h-5" />
+                  </Button>
+                </div>
+              ) : (
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  onClick={() => setShowAuthDialog(true)}
+                  data-testid="button-open-auth"
+                >
+                  <User className="w-4 h-4 mr-2" />
+                  Login
+                </Button>
+              )}
             </div>
           </div>
         </div>
       </header>
-      {currentDocument && (
-        <div className="max-w-7xl mx-auto px-4 pt-3 sm:px-6 lg:px-8">
-          <LargeDocumentWorkspace
-            document={{
-              id: currentDocument.id,
-              originalName: currentDocument.originalName,
-              totalWords: currentDocument.totalWords ?? currentDocument.content?.trim().split(/\s+/).filter(Boolean).length ?? 0,
-              chunkCount: currentDocument.chunkCount ?? documentChunks?.chunkCount ?? 1,
-            }}
-            defaultOperation={coherenceRequest.operation}
-            initialInstruction={coherenceRequest.instruction}
-            openRequest={coherenceRequest.token || undefined}
-          />
-        </div>
-      )}
+      
+      <AuthDialog open={showAuthDialog} onOpenChange={setShowAuthDialog} />
+      <AddCreditsDialog 
+        open={showAddCreditsDialog} 
+        onOpenChange={setShowAddCreditsDialog}
+        onCreditsAdded={updateCredits}
+      />
 
       {/* Hidden file input */}
       <input
@@ -1217,7 +1258,6 @@ Speaker 1: [dialogue]
                     <div className="grid grid-cols-3 gap-2">
                       <Button 
                         onClick={() => {
-                          if (useCoherentPath('rewrite', currentDocument.content, customInstructions)) return;
                           setSelectedText(currentDocument.content);
                           setShowRewriteModal(true);
                         }}
@@ -1231,7 +1271,6 @@ Speaker 1: [dialogue]
                       </Button>
                       <Button 
                         onClick={() => {
-                          if (useCoherentPath('podcast', currentDocument.content)) return;
                           setSelectedText(currentDocument.content);
                           setShowPodcastModal(true);
                         }}
@@ -1304,10 +1343,7 @@ Speaker 1: [dialogue]
                         Dialectical
                       </Button>
                       <Button 
-                        onClick={() => {
-                          if (useCoherentPath('test', currentDocument.content, 'Create a reusable question set with answers and rationales.')) return;
-                          setShowQuestionSetModal(true);
-                        }}
+                        onClick={() => setShowQuestionSetModal(true)}
                         variant="outline"
                         size="sm"
                         className="flex items-center gap-2 border-blue-300 text-blue-700 hover:bg-blue-50"
@@ -1347,26 +1383,6 @@ Speaker 1: [dialogue]
                       >
                         <GitBranch className="w-4 h-4" />
                         Diagram
-                      </Button>
-                      <Button
-                        onClick={() => openCoherenceWorkspace('query')}
-                        variant="outline"
-                        size="sm"
-                        className="flex items-center gap-2 border-sky-300 text-sky-700 hover:bg-sky-50"
-                        data-testid="button-query-whole-doc"
-                      >
-                        <HelpCircle className="w-4 h-4" />
-                        Query
-                      </Button>
-                      <Button
-                        onClick={() => openCoherenceWorkspace('tractatus-tree')}
-                        variant="outline"
-                        size="sm"
-                        className="flex items-center gap-2 border-violet-300 text-violet-700 hover:bg-violet-50"
-                        data-testid="button-tractatus-whole-doc"
-                      >
-                        <Network className="w-4 h-4" />
-                        Tractatus Tree
                       </Button>
                     </div>
                     <div className="mt-3 space-y-2">
@@ -1442,14 +1458,12 @@ Speaker 1: [dialogue]
                     }, 300);
                     }}
                     onRewrite={(text) => {
-                      if (useCoherentPath('rewrite', text)) return;
                       setSelectedText(text);
                       setShowRewriteModal(true);
                     }}
                     onStudyGuide={handleStudyGuide}
                     onTestMe={handleTestMe}
                     onPodcast={(text) => {
-                      if (useCoherentPath('podcast', text)) return;
                       setSelectedText(text);
                       setShowPodcastModal(true);
                     }}
@@ -1623,12 +1637,9 @@ Speaker 1: [dialogue]
         >
           <ResizableChatPanel
             documentContent={currentDocument?.content || null}
-            documentId={currentDocument?.id}
-            documentWordCount={currentDocument?.totalWords ?? 0}
             documentTitle={currentDocument?.originalName || 'Document'}
             isCollapsed={isChatCollapsed}
             onCollapsedChange={setIsChatCollapsed}
-            onLargeDocumentQuery={(question) => openCoherenceWorkspace('query', question)}
           />
         </ResizablePanel>
       </ResizablePanelGroup>

@@ -89,10 +89,7 @@ function parseContentToParagraphs(content: string): Paragraph[] {
 }
 
 // Create a regular paragraph
-function createParagraph(
-  text: string,
-  alignment: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.JUSTIFIED,
-): Paragraph {
+function createParagraph(text: string, alignment: AlignmentType = AlignmentType.JUSTIFIED): Paragraph {
   const cleanText = cleanMarkdown(text);
   
   // Handle bold and italic formatting within the text
