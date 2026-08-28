@@ -42,3 +42,7 @@ outputType = "webview"
 expertMode = true
 stack = "FULLSTACK_JS"
 integrations = []
+
+[postMerge]
+path = "scripts/post-merge.sh"
+timeoutMs = 240000
