@@ -2,7 +2,15 @@ import type { Express, NextFunction, Request, Response } from "express";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
-import { authSessions, users } from "@shared/schema";
+import {
+  authSessions,
+  chatSessions,
+  coherenceJobs,
+  comparisonSessions,
+  documents,
+  questionSets,
+  users,
+} from "@shared/schema";
 import { db } from "./db";
 import { runAsUser } from "./authContext";
 
@@ -121,14 +129,37 @@ export function registerAuthRoutes(app: Express) {
       const email = profile.email;
       const name = profile.name ?? email;
       const pictureUrl = profile.picture ?? null;
+      const currentAuth = await loadUser(req);
+      const guestUserId = currentAuth?.user.isGuest ? currentAuth.user.id : null;
       const user = await db.transaction(async tx => {
         const [existing] = await tx.select().from(users).where(eq(users.googleSubject, googleSubject)).limit(1);
         if (existing) {
+          if (guestUserId && guestUserId !== existing.id) {
+            await tx.update(documents).set({ userId: existing.id }).where(eq(documents.userId, guestUserId));
+            await tx.update(chatSessions).set({ userId: existing.id }).where(eq(chatSessions.userId, guestUserId));
+            await tx.update(comparisonSessions).set({ userId: existing.id }).where(eq(comparisonSessions.userId, guestUserId));
+            await tx.update(questionSets).set({ userId: existing.id }).where(eq(questionSets.userId, guestUserId));
+            await tx.update(coherenceJobs).set({ userId: existing.id }).where(eq(coherenceJobs.userId, guestUserId));
+            await tx.delete(users).where(eq(users.id, guestUserId));
+          }
           const [updated] = await tx.update(users).set({ email, name, pictureUrl, updatedAt: new Date() }).where(eq(users.id, existing.id)).returning();
           return updated;
         }
         const [emailOwner] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
         if (emailOwner) throw new Error("This email is already linked to a different Google account");
+        if (guestUserId) {
+          await tx.update(authSessions).set({ revokedAt: new Date() }).where(eq(authSessions.userId, guestUserId));
+          const [converted] = await tx.update(users).set({
+            googleSubject,
+            email,
+            name,
+            pictureUrl,
+            isGuest: false,
+            generatedTokens: 0,
+            updatedAt: new Date(),
+          }).where(eq(users.id, guestUserId)).returning();
+          return converted;
+        }
         const [created] = await tx.insert(users).values({ googleSubject, email, name, pictureUrl }).returning();
         return created;
       });

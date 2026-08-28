@@ -42,10 +42,12 @@ var init_schema = __esm({
     "use strict";
     users = pgTable("users", {
       id: serial("id").primaryKey(),
-      googleSubject: text("google_subject").notNull(),
-      email: text("email").notNull(),
+      googleSubject: text("google_subject"),
+      email: text("email"),
       name: text("name").notNull(),
       pictureUrl: text("picture_url"),
+      isGuest: boolean("is_guest").default(false).notNull(),
+      generatedTokens: integer("generated_tokens").default(0).notNull(),
       createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
       updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
     }, (table) => [
@@ -7963,7 +7965,7 @@ init_db();
 init_authContext();
 import { createHash as createHash3, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
-import { and as and4, eq as eq5, gt, isNull as isNull3 } from "drizzle-orm";
+import { and as and4, eq as eq5, gt, isNull as isNull3, lt, sql as sql2 } from "drizzle-orm";
 var COOKIE = "lbc_session";
 var OAUTH_COOKIE = "lbc_oauth";
 var SESSION_DAYS = 30;
@@ -8030,13 +8032,26 @@ async function loadUser(req) {
     id: users.id,
     email: users.email,
     name: users.name,
-    pictureUrl: users.pictureUrl
+    pictureUrl: users.pictureUrl,
+    isGuest: users.isGuest,
+    generatedTokens: users.generatedTokens
   }).from(authSessions).innerJoin(users, eq5(users.id, authSessions.userId)).where(and4(
     eq5(authSessions.tokenHash, hash2(token)),
     gt(authSessions.expiresAt, /* @__PURE__ */ new Date()),
     isNull3(authSessions.revokedAt)
   )).limit(1);
-  return row ? { sessionId: row.sessionId, user: { id: row.id, email: row.email, name: row.name, pictureUrl: row.pictureUrl } } : null;
+  return row ? { sessionId: row.sessionId, user: { id: row.id, email: row.email, name: row.name, pictureUrl: row.pictureUrl, isGuest: row.isGuest, generatedTokens: row.generatedTokens } } : null;
+}
+async function createGuest(req, res) {
+  const [user] = await db.insert(users).values({ name: "Guest", isGuest: true }).returning();
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 864e5);
+  const [session] = await db.insert(authSessions).values({ userId: user.id, tokenHash: hash2(token), expiresAt }).returning({ id: authSessions.id });
+  res.append("Set-Cookie", cookie(COOKIE, token, req, SESSION_DAYS * 86400));
+  return { sessionId: session.id, user: { id: user.id, email: null, name: user.name, pictureUrl: null, isGuest: true, generatedTokens: 0 } };
+}
+function guestAccessAllowed() {
+  return process.env.NODE_ENV === "production" || Boolean(process.env.REPLIT_DEPLOYMENT);
 }
 function registerAuthRoutes(app2) {
   app2.get("/api/auth/google", (req, res) => {
@@ -8066,14 +8081,37 @@ function registerAuthRoutes(app2) {
       const email = profile.email;
       const name = profile.name ?? email;
       const pictureUrl = profile.picture ?? null;
+      const currentAuth = await loadUser(req);
+      const guestUserId = currentAuth?.user.isGuest ? currentAuth.user.id : null;
       const user = await db.transaction(async (tx) => {
         const [existing] = await tx.select().from(users).where(eq5(users.googleSubject, googleSubject)).limit(1);
         if (existing) {
+          if (guestUserId && guestUserId !== existing.id) {
+            await tx.update(documents).set({ userId: existing.id }).where(eq5(documents.userId, guestUserId));
+            await tx.update(chatSessions).set({ userId: existing.id }).where(eq5(chatSessions.userId, guestUserId));
+            await tx.update(comparisonSessions).set({ userId: existing.id }).where(eq5(comparisonSessions.userId, guestUserId));
+            await tx.update(questionSets).set({ userId: existing.id }).where(eq5(questionSets.userId, guestUserId));
+            await tx.update(coherenceJobs).set({ userId: existing.id }).where(eq5(coherenceJobs.userId, guestUserId));
+            await tx.delete(users).where(eq5(users.id, guestUserId));
+          }
           const [updated] = await tx.update(users).set({ email, name, pictureUrl, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(users.id, existing.id)).returning();
           return updated;
         }
         const [emailOwner] = await tx.select({ id: users.id }).from(users).where(eq5(users.email, email)).limit(1);
         if (emailOwner) throw new Error("This email is already linked to a different Google account");
+        if (guestUserId) {
+          await tx.update(authSessions).set({ revokedAt: /* @__PURE__ */ new Date() }).where(eq5(authSessions.userId, guestUserId));
+          const [converted] = await tx.update(users).set({
+            googleSubject,
+            email,
+            name,
+            pictureUrl,
+            isGuest: false,
+            generatedTokens: 0,
+            updatedAt: /* @__PURE__ */ new Date()
+          }).where(eq5(users.id, guestUserId)).returning();
+          return converted;
+        }
         const [created] = await tx.insert(users).values({ googleSubject, email, name, pictureUrl }).returning();
         return created;
       });
@@ -8090,8 +8128,9 @@ function registerAuthRoutes(app2) {
     }
   });
   app2.get("/api/auth/me", async (req, res) => {
-    const auth = await loadUser(req);
-    if (!auth) return res.status(401).json({ error: "Authentication required" });
+    const existing = await loadUser(req);
+    if (!existing && !guestAccessAllowed()) return res.status(401).json({ error: "Authentication required" });
+    const auth = existing ?? await createGuest(req, res);
     res.json(auth.user);
   });
   app2.post("/api/auth/logout", async (req, res) => {
@@ -8103,11 +8142,48 @@ function registerAuthRoutes(app2) {
 }
 async function requireAuth(req, res, next) {
   try {
-    const auth = await loadUser(req);
-    if (!auth) return res.status(401).json({ error: "Authentication required" });
+    const existing = await loadUser(req);
+    if (!existing && !guestAccessAllowed()) return res.status(401).json({ error: "Authentication required" });
+    const auth = existing ?? await createGuest(req, res);
     req.authUser = auth.user;
     req.authSessionId = auth.sessionId;
     runAsUser(auth.user.id, next);
+  } catch (error) {
+    next(error);
+  }
+}
+var GUEST_TOKEN_LIMIT = 320;
+var GENERATIVE_PATH = /(?:generate|rewrite|format-text|summary|thesis|position-statement|dialectical|study-guide|podcast|chat\/(?:selection|contextual|message)|\/message$|synthesize|compare-contrast|compare-mentalities|create-dialogue|mind-map|coherence\/(?:start|compare)|\/query$|\/tractatus$)/;
+async function enforceGuestGenerationLimit(req, res, next) {
+  if (!req.authUser?.isGuest || req.method !== "POST" || !GENERATIVE_PATH.test(req.path)) return next();
+  try {
+    const [reserved] = await db.update(users).set({ generatedTokens: sql2`${users.generatedTokens} + ${GUEST_TOKEN_LIMIT}` }).where(and4(eq5(users.id, req.authUser.id), eq5(users.isGuest, true), lt(users.generatedTokens, GUEST_TOKEN_LIMIT))).returning({ id: users.id });
+    if (!reserved) {
+      return res.status(401).json({
+        error: "LOGIN_REQUIRED",
+        message: "Your free sample is complete. Continue with Google to keep generating."
+      });
+    }
+    const originalSend = res.send.bind(res);
+    const originalWrite = res.write.bind(res);
+    let sentBodyBytes = 0;
+    let streamedBytes = 0;
+    res.send = (body) => {
+      sentBodyBytes = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(typeof body === "string" ? body : JSON.stringify(body ?? ""));
+      return originalSend(body);
+    };
+    res.write = (chunk, ...args) => {
+      streamedBytes += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk ?? ""));
+      return originalWrite(chunk, ...args);
+    };
+    res.on("finish", () => {
+      const successful = res.statusCode >= 200 && res.statusCode < 400;
+      const actualTokens = successful ? Math.max(1, Math.ceil(Math.max(sentBodyBytes, streamedBytes) / 4)) : 0;
+      void db.update(users).set({
+        generatedTokens: sql2`GREATEST(0, ${users.generatedTokens} - ${GUEST_TOKEN_LIMIT} + ${actualTokens})`
+      }).where(eq5(users.id, req.authUser.id)).catch((error) => console.error("Failed to update guest generation usage", error));
+    });
+    next();
   } catch (error) {
     next(error);
   }
@@ -8119,7 +8195,7 @@ app.use(express2.json({ limit: "250mb" }));
 app.use(express2.urlencoded({ extended: false, limit: "250mb" }));
 app.set("trust proxy", 1);
 registerAuthRoutes(app);
-app.use("/api", requireAuth);
+app.use("/api", requireAuth, enforceGuestGenerationLimit);
 app.use((req, res, next) => {
   const start = Date.now();
   const path4 = req.path;
