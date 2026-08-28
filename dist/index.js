@@ -4419,15 +4419,17 @@ async function generateComparativeDiagram(textA, textB, titleA, titleB) {
 }
 
 // server/routes.ts
-import crypto5 from "crypto";
+import crypto6 from "crypto";
 import Stripe from "stripe";
 
 // server/googleAuthRoutes.ts
 import crypto2 from "crypto";
 
 // server/googleAuthStore.ts
-import { Pool as Pool2 } from "@neondatabase/serverless";
+import { neonConfig as neonConfig2, Pool as Pool2 } from "@neondatabase/serverless";
 import crypto from "crypto";
+import ws2 from "ws";
+neonConfig2.webSocketConstructor = ws2;
 var connectionString = process.env.NEON_DATABASE_URL;
 var pool2 = connectionString ? new Pool2({ connectionString }) : null;
 var schemaReady = null;
@@ -4480,6 +4482,25 @@ function ensureGoogleAuthSchema() {
           ON google_auth_sessions(user_id);
         CREATE INDEX IF NOT EXISTS google_auth_sessions_expiry_idx
           ON google_auth_sessions(expires_at);
+
+        CREATE TABLE IF NOT EXISTS anonymous_ai_trial_usage (
+          visitor_hash TEXT PRIMARY KEY,
+          used INTEGER NOT NULL DEFAULT 0 CHECK (used >= 0),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS anonymous_ai_trial_reservations (
+          id TEXT PRIMARY KEY,
+          visitor_hash TEXT NOT NULL REFERENCES anonymous_ai_trial_usage(visitor_hash) ON DELETE CASCADE,
+          status TEXT NOT NULL DEFAULT 'reserved'
+            CHECK (status IN ('reserved', 'completed', 'refunded')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          finalized_at TIMESTAMPTZ
+        );
+
+        CREATE INDEX IF NOT EXISTS anonymous_ai_trial_reservations_visitor_idx
+          ON anonymous_ai_trial_reservations(visitor_hash);
       `);
     })().catch((error) => {
       schemaReady = null;
@@ -4573,6 +4594,72 @@ async function revokeGoogleSession(rawToken) {
     [hashToken(rawToken)]
   );
 }
+async function reserveAnonymousAiUse(visitorKey, allowance, reservationId) {
+  await ensureGoogleAuthSchema();
+  const client = await requirePool().connect();
+  const visitorHash = hashToken(visitorKey);
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `INSERT INTO anonymous_ai_trial_usage (visitor_hash, used)
+       VALUES ($1, 1)
+       ON CONFLICT (visitor_hash) DO UPDATE SET
+         used = anonymous_ai_trial_usage.used + 1,
+         updated_at = NOW()
+       WHERE anonymous_ai_trial_usage.used < $2
+       RETURNING used`,
+      [visitorHash, allowance]
+    );
+    const used = result.rows[0]?.used;
+    if (used === void 0) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    await client.query(
+      `INSERT INTO anonymous_ai_trial_reservations (id, visitor_hash)
+       VALUES ($1, $2)`,
+      [reservationId, visitorHash]
+    );
+    await client.query("COMMIT");
+    return used;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function finalizeAnonymousAiUse(reservationId, successful) {
+  await ensureGoogleAuthSchema();
+  const client = await requirePool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `UPDATE anonymous_ai_trial_reservations
+       SET status = $2, finalized_at = NOW()
+       WHERE id = $1 AND status = 'reserved'
+       RETURNING visitor_hash`,
+      [reservationId, successful ? "completed" : "refunded"]
+    );
+    const visitorHash = result.rows[0]?.visitor_hash;
+    if (visitorHash && !successful) {
+      await client.query(
+        `UPDATE anonymous_ai_trial_usage
+         SET used = GREATEST(used - 1, 0), updated_at = NOW()
+         WHERE visitor_hash = $1`,
+        [visitorHash]
+      );
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 // server/googleAuthRoutes.ts
 var SESSION_COOKIE = "zhi_google_session";
@@ -4591,7 +4678,11 @@ function parseCookies(req) {
       const index = part.indexOf("=");
       const key = index >= 0 ? part.slice(0, index).trim() : part.trim();
       const value = index >= 0 ? part.slice(index + 1).trim() : "";
-      return [key, decodeURIComponent(value)];
+      try {
+        return [key, decodeURIComponent(value)];
+      } catch {
+        return [key, ""];
+      }
     })
   );
 }
@@ -5646,13 +5737,185 @@ function registerBigDocTractatusRoutes(app2) {
   });
 }
 
+// server/aiTrialGate.ts
+import crypto5 from "crypto";
+var ANONYMOUS_AI_ALLOWANCE = 3;
+var GOOGLE_SESSION_COOKIE = "zhi_google_session";
+var TRIAL_VISITOR_COOKIE = "zhi_ai_trial_visitor";
+var AI_OPERATION_PATHS = /* @__PURE__ */ new Set([
+  "/api/question-sets/generate",
+  "/api/question-sets/generate-stream",
+  "/api/format-text",
+  "/api/rewrite-chunk",
+  "/api/summary-thesis",
+  "/api/generate-structured-diagram",
+  "/api/generate-tractatus-tree",
+  "/api/generate-comparative-diagram",
+  "/api/position-statement",
+  "/api/position-statement-quotes",
+  "/api/dialectical-analysis",
+  "/api/study-guide",
+  "/api/generate-podcast",
+  "/api/podcast-audio",
+  "/api/chat/selection",
+  "/api/chat/contextual",
+  "/api/chat/message",
+  "/api/rewrite",
+  "/api/documents/synthesize",
+  "/api/synthesize-documents",
+  "/api/compare-contrast",
+  "/api/compare-mentalities",
+  "/api/create-dialogue",
+  "/api/two-doc-question-set",
+  "/api/two-doc-mind-map",
+  "/api/compare/message",
+  "/api/generate-summary-thesis",
+  "/api/generate-thesis-deep-dive",
+  "/api/generate-suggested-readings",
+  "/api/generate-podcast-script",
+  "/api/generate-podcast-audio",
+  "/api/rewrite-content",
+  "/api/generate-test",
+  "/api/grade-test",
+  "/api/two-doc-test",
+  "/api/two-doc-test/grade",
+  "/api/generate-strict-outline",
+  "/api/generate-full-document",
+  "/api/generate-full-document-from-outline"
+]);
+function isAiOperationPath(path5) {
+  return AI_OPERATION_PATHS.has(path5) || /^\/api\/chat\/\d+\/message$/.test(path5);
+}
+function parseCookies2(req) {
+  const header = req.headers.cookie;
+  if (!header) return {};
+  return Object.fromEntries(
+    header.split(";").map((part) => {
+      const index = part.indexOf("=");
+      const key = index >= 0 ? part.slice(0, index).trim() : part.trim();
+      const value = index >= 0 ? part.slice(index + 1).trim() : "";
+      try {
+        return [key, decodeURIComponent(value)];
+      } catch {
+        return [key, ""];
+      }
+    })
+  );
+}
+function signatureFor(value, secret) {
+  return crypto5.createHmac("sha256", secret).update(value).digest("base64url");
+}
+function encodeTrialVisitor(visitorId, secret) {
+  return `${visitorId}.${signatureFor(visitorId, secret)}`;
+}
+function decodeTrialVisitor(value, secret) {
+  if (!value) return null;
+  const separator = value.lastIndexOf(".");
+  if (separator <= 0) return null;
+  const visitorId = value.slice(0, separator);
+  const suppliedSignature = value.slice(separator + 1);
+  if (!/^[a-f0-9]{48}$/.test(visitorId) || !suppliedSignature) return null;
+  const expectedSignature = signatureFor(visitorId, secret);
+  const supplied = Buffer.from(suppliedSignature);
+  const expected = Buffer.from(expectedSignature);
+  if (supplied.length !== expected.length || !crypto5.timingSafeEqual(supplied, expected)) return null;
+  return visitorId;
+}
+function isSecureRequest2(req) {
+  return req.secure || req.headers["x-forwarded-proto"] === "https";
+}
+function setTrialVisitorCookie(res, req, value) {
+  const attributes = [
+    `${TRIAL_VISITOR_COOKIE}=${encodeURIComponent(value)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=31536000",
+    process.env.NODE_ENV === "production" || isSecureRequest2(req) ? "Secure" : ""
+  ].filter(Boolean);
+  res.append("Set-Cookie", attributes.join("; "));
+}
+async function enforceAnonymousAiTrial(req, res, next) {
+  if (process.env.AI_TRIAL_GATE_DISABLED === "true" || req.method !== "POST" || !isAiOperationPath(req.path)) {
+    next();
+    return;
+  }
+  const cookies = parseCookies2(req);
+  const googleSession = cookies[GOOGLE_SESSION_COOKIE];
+  if (googleSession) {
+    try {
+      const user = await getGoogleUserForSession(googleSession);
+      if (user) {
+        next();
+        return;
+      }
+    } catch (error) {
+      console.error("Google session lookup failed while checking AI trial access:", error);
+      res.status(503).json({ error: "Sign-in status is temporarily unavailable. Please try again." });
+      return;
+    }
+  }
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) {
+    console.error("SESSION_SECRET is required to enforce the anonymous AI allowance");
+    res.status(503).json({ error: "AI access is temporarily unavailable. Please try again." });
+    return;
+  }
+  let visitorId = decodeTrialVisitor(cookies[TRIAL_VISITOR_COOKIE], secret);
+  if (!visitorId) {
+    visitorId = crypto5.randomBytes(24).toString("hex");
+    setTrialVisitorCookie(res, req, encodeTrialVisitor(visitorId, secret));
+  }
+  const visitorKey = `cookie:${visitorId}`;
+  const reservationId = crypto5.randomUUID();
+  let used;
+  try {
+    used = await reserveAnonymousAiUse(
+      visitorKey,
+      ANONYMOUS_AI_ALLOWANCE,
+      reservationId
+    );
+  } catch (error) {
+    console.error("Anonymous AI allowance lookup failed:", error);
+    res.status(503).json({ error: "AI access is temporarily unavailable. Please try again." });
+    return;
+  }
+  if (used === null) {
+    res.setHeader("X-Google-Auth-Required", "true");
+    res.status(401).json({
+      error: "Sign in with Google to continue using AI functions.",
+      authRequired: true,
+      allowance: ANONYMOUS_AI_ALLOWANCE,
+      used: ANONYMOUS_AI_ALLOWANCE,
+      remaining: 0
+    });
+    return;
+  }
+  res.setHeader("X-Anonymous-AI-Allowance", String(ANONYMOUS_AI_ALLOWANCE));
+  res.setHeader("X-Anonymous-AI-Used", String(used));
+  res.setHeader("X-Anonymous-AI-Remaining", String(ANONYMOUS_AI_ALLOWANCE - used));
+  let finalizationStarted = false;
+  const finalize = (successful) => {
+    if (finalizationStarted) return;
+    finalizationStarted = true;
+    void finalizeAnonymousAiUse(reservationId, successful).catch((error) => {
+      console.error("Failed to finalize anonymous AI trial use:", error);
+    });
+  };
+  res.once("finish", () => finalize(res.statusCode < 400));
+  res.once("close", () => {
+    if (!res.writableFinished) finalize(false);
+  });
+  next();
+}
+
 // server/routes.ts
 if (!process.env.STRIPE_SECRET_KEY) {
   console.warn("Warning: STRIPE_SECRET_KEY not set. Payment features will not work.");
 }
 var stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-08-27.basil" }) : null;
 function generateSessionToken() {
-  return crypto5.randomBytes(32).toString("hex");
+  return crypto6.randomBytes(32).toString("hex");
 }
 var ZHI_TIERS = {
   "zhi-1": {
@@ -5772,6 +6035,7 @@ var upload2 = multer2({
 });
 async function registerRoutes(app2) {
   registerGoogleAuthRoutes(app2);
+  app2.use(enforceAnonymousAiTrial);
   registerBigDocTractatusRoutes(app2);
   startBigDocTractatusWorker();
   const downloadsDir = path2.join(process.cwd(), "downloads");
@@ -5804,7 +6068,7 @@ async function registerRoutes(app2) {
         }
       }
       const sessionToken = generateSessionToken();
-      const visitorId = crypto5.randomBytes(12).toString("hex");
+      const visitorId = crypto6.randomBytes(12).toString("hex");
       const user = await storage.createUser({
         username: `visitor-${visitorId}`,
         password: generateSessionToken()

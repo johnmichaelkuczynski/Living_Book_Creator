@@ -1,5 +1,8 @@
-import { Pool } from "@neondatabase/serverless";
+import { neonConfig, Pool } from "@neondatabase/serverless";
 import crypto from "crypto";
+import ws from "ws";
+
+neonConfig.webSocketConstructor = ws;
 
 export interface GoogleProfile {
   sub: string;
@@ -71,6 +74,25 @@ export function ensureGoogleAuthSchema(): Promise<void> {
           ON google_auth_sessions(user_id);
         CREATE INDEX IF NOT EXISTS google_auth_sessions_expiry_idx
           ON google_auth_sessions(expires_at);
+
+        CREATE TABLE IF NOT EXISTS anonymous_ai_trial_usage (
+          visitor_hash TEXT PRIMARY KEY,
+          used INTEGER NOT NULL DEFAULT 0 CHECK (used >= 0),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS anonymous_ai_trial_reservations (
+          id TEXT PRIMARY KEY,
+          visitor_hash TEXT NOT NULL REFERENCES anonymous_ai_trial_usage(visitor_hash) ON DELETE CASCADE,
+          status TEXT NOT NULL DEFAULT 'reserved'
+            CHECK (status IN ('reserved', 'completed', 'refunded')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          finalized_at TIMESTAMPTZ
+        );
+
+        CREATE INDEX IF NOT EXISTS anonymous_ai_trial_reservations_visitor_idx
+          ON anonymous_ai_trial_reservations(visitor_hash);
       `);
     })().catch((error) => {
       schemaReady = null;
@@ -186,4 +208,77 @@ export async function revokeGoogleSession(rawToken: string): Promise<void> {
      WHERE token_hash = $1 AND revoked_at IS NULL`,
     [hashToken(rawToken)],
   );
+}
+
+export async function reserveAnonymousAiUse(
+  visitorKey: string,
+  allowance: number,
+  reservationId: string,
+): Promise<number | null> {
+  await ensureGoogleAuthSchema();
+  const client = await requirePool().connect();
+  const visitorHash = hashToken(visitorKey);
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `INSERT INTO anonymous_ai_trial_usage (visitor_hash, used)
+       VALUES ($1, 1)
+       ON CONFLICT (visitor_hash) DO UPDATE SET
+         used = anonymous_ai_trial_usage.used + 1,
+         updated_at = NOW()
+       WHERE anonymous_ai_trial_usage.used < $2
+       RETURNING used`,
+      [visitorHash, allowance],
+    );
+    const used = result.rows[0]?.used;
+    if (used === undefined) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    await client.query(
+      `INSERT INTO anonymous_ai_trial_reservations (id, visitor_hash)
+       VALUES ($1, $2)`,
+      [reservationId, visitorHash],
+    );
+    await client.query("COMMIT");
+    return used;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function finalizeAnonymousAiUse(
+  reservationId: string,
+  successful: boolean,
+): Promise<void> {
+  await ensureGoogleAuthSchema();
+  const client = await requirePool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `UPDATE anonymous_ai_trial_reservations
+       SET status = $2, finalized_at = NOW()
+       WHERE id = $1 AND status = 'reserved'
+       RETURNING visitor_hash`,
+      [reservationId, successful ? "completed" : "refunded"],
+    );
+    const visitorHash = result.rows[0]?.visitor_hash;
+    if (visitorHash && !successful) {
+      await client.query(
+        `UPDATE anonymous_ai_trial_usage
+         SET used = GREATEST(used - 1, 0), updated_at = NOW()
+         WHERE visitor_hash = $1`,
+        [visitorHash],
+      );
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }

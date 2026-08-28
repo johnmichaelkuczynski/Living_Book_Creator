@@ -42,6 +42,7 @@ import crypto from "crypto";
 import Stripe from "stripe";
 import { registerGoogleAuthRoutes } from "./googleAuthRoutes";
 import { registerBigDocTractatusRoutes, startBigDocTractatusWorker } from "./bigDoc/tractatus";
+import { enforceAnonymousAiTrial } from "./aiTrialGate";
 
 // Initialize Stripe
 if (!process.env.STRIPE_SECRET_KEY) {
@@ -226,6 +227,7 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   registerGoogleAuthRoutes(app);
+  app.use(enforceAnonymousAiTrial);
   registerBigDocTractatusRoutes(app);
   startBigDocTractatusWorker();
   
@@ -233,7 +235,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const downloadsDir = path.join(process.cwd(), 'downloads');
   await fs.mkdir(downloadsDir, { recursive: true }).catch(() => {});
 
-  // ============ Diagnostics ============
+  // Diagnostics
   app.post("/api/diagnostics/run", async (req, res) => {
     try {
       const { runFullDiagnostic } = await import("./services/diagnosticsService");

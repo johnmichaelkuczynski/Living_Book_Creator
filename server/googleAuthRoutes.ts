@@ -28,7 +28,11 @@ function parseCookies(req: Request): Record<string, string> {
       const index = part.indexOf("=");
       const key = index >= 0 ? part.slice(0, index).trim() : part.trim();
       const value = index >= 0 ? part.slice(index + 1).trim() : "";
-      return [key, decodeURIComponent(value)];
+      try {
+        return [key, decodeURIComponent(value)];
+      } catch {
+        return [key, ""];
+      }
     }),
   );
 }

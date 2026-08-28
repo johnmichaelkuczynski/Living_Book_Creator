@@ -15,3 +15,11 @@ Google identity is app-wide while access remains public initially.
 **How to apply:** Keep identity state separate from the existing anonymous visitor workspace.
 Enforce any future allowance only at AI-operation boundaries after its size is approved; do not
 hide pages or block document inspection.
+
+Anonymous allowance identity must remain independent of the replaceable visitor workspace token.
+Use a stable, signed browser identity with atomic server-side reservations so workspace renewal or
+concurrent requests cannot reset or exceed the allowance. Failed operations should release only
+their own reservation.
+
+**Why:** Visitor workspace tokens are freely renewable and therefore cannot safely identify a
+browser's trial usage; aggregate-only refunds can also race with later operations.

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 export interface GoogleAccount {
   id: string;
@@ -23,6 +23,7 @@ export function GoogleAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<GoogleAccount | null>(null);
   const [loginAvailable, setLoginAvailable] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
+  const authRedirectStarted = useRef(false);
 
   const refresh = async () => {
     try {
@@ -44,6 +45,31 @@ export function GoogleAuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh();
+  }, []);
+
+  useEffect(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const [input, init] = args;
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const isSameOriginApi = url.startsWith("/api/") || url.startsWith(`${window.location.origin}/api/`);
+      const token = isSameOriginApi ? localStorage.getItem("sessionToken") : null;
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
+      const response = await originalFetch(input, { ...init, headers });
+      if (
+        response.headers.get("X-Google-Auth-Required") === "true" &&
+        !authRedirectStarted.current
+      ) {
+        authRedirectStarted.current = true;
+        const returnTo = `${window.location.pathname}${window.location.search}`;
+        window.location.assign(`/api/auth/google?returnTo=${encodeURIComponent(returnTo)}`);
+      }
+      return response;
+    };
+    return () => {
+      window.fetch = originalFetch;
+    };
   }, []);
 
   const signIn = () => {
