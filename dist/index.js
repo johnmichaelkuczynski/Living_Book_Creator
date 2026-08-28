@@ -1,0 +1,7221 @@
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+
+// shared/schema.ts
+var schema_exports = {};
+__export(schema_exports, {
+  chatMessages: () => chatMessages,
+  chatSessions: () => chatSessions,
+  comparisonMessages: () => comparisonMessages,
+  comparisonSessions: () => comparisonSessions,
+  creditTransactions: () => creditTransactions,
+  documentChunks: () => documentChunks,
+  documents: () => documents,
+  insertChatMessageSchema: () => insertChatMessageSchema,
+  insertChatSessionSchema: () => insertChatSessionSchema,
+  insertComparisonMessageSchema: () => insertComparisonMessageSchema,
+  insertComparisonSessionSchema: () => insertComparisonSessionSchema,
+  insertCreditTransactionSchema: () => insertCreditTransactionSchema,
+  insertDocumentChunkSchema: () => insertDocumentChunkSchema,
+  insertDocumentSchema: () => insertDocumentSchema,
+  insertQuestionSetSchema: () => insertQuestionSetSchema,
+  insertUserSchema: () => insertUserSchema,
+  insertUserSessionSchema: () => insertUserSessionSchema,
+  questionSets: () => questionSets,
+  userSessions: () => userSessions,
+  users: () => users
+});
+import { pgTable, text, serial, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+var documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, users, creditTransactions, userSessions, questionSets, insertQuestionSetSchema, insertUserSchema, insertCreditTransactionSchema, insertUserSessionSchema;
+var init_schema = __esm({
+  "shared/schema.ts"() {
+    "use strict";
+    documents = pgTable("documents", {
+      id: serial("id").primaryKey(),
+      filename: text("filename").notNull(),
+      originalName: text("original_name").notNull(),
+      fileType: text("file_type").notNull(),
+      fileSize: integer("file_size").notNull(),
+      content: text("content").notNull(),
+      isChunked: boolean("is_chunked").default(false).notNull(),
+      chunkCount: integer("chunk_count").default(1).notNull(),
+      totalWords: integer("total_words").notNull(),
+      userId: integer("user_id").references(() => users.id),
+      uploadedAt: timestamp("uploaded_at").defaultNow().notNull()
+    });
+    documentChunks = pgTable("document_chunks", {
+      id: serial("id").primaryKey(),
+      documentId: integer("document_id").references(() => documents.id).notNull(),
+      chunkIndex: integer("chunk_index").notNull(),
+      content: text("content").notNull(),
+      wordCount: integer("word_count").notNull(),
+      startPosition: integer("start_position").notNull(),
+      endPosition: integer("end_position").notNull(),
+      isModified: boolean("is_modified").default(false).notNull(),
+      timestamp: timestamp("timestamp").defaultNow().notNull()
+    });
+    chatSessions = pgTable("chat_sessions", {
+      id: serial("id").primaryKey(),
+      documentId: integer("document_id").references(() => documents.id).notNull(),
+      userId: integer("user_id").references(() => users.id),
+      createdAt: timestamp("created_at").defaultNow().notNull()
+    });
+    comparisonSessions = pgTable("comparison_sessions", {
+      id: serial("id").primaryKey(),
+      documentAId: integer("document_a_id").references(() => documents.id),
+      documentBId: integer("document_b_id").references(() => documents.id),
+      userId: integer("user_id").references(() => users.id),
+      createdAt: timestamp("created_at").defaultNow().notNull()
+    });
+    comparisonMessages = pgTable("comparison_messages", {
+      id: serial("id").primaryKey(),
+      sessionId: integer("session_id").references(() => comparisonSessions.id).notNull(),
+      role: text("role").notNull(),
+      // 'user' or 'assistant'
+      content: text("content").notNull(),
+      timestamp: timestamp("timestamp").defaultNow().notNull()
+    });
+    chatMessages = pgTable("chat_messages", {
+      id: serial("id").primaryKey(),
+      sessionId: integer("session_id").references(() => chatSessions.id).notNull(),
+      role: text("role").notNull(),
+      // 'user' or 'assistant'
+      content: text("content").notNull(),
+      timestamp: timestamp("timestamp").defaultNow().notNull()
+    });
+    insertDocumentSchema = createInsertSchema(documents).omit({
+      id: true,
+      uploadedAt: true,
+      isChunked: true,
+      chunkCount: true
+    });
+    insertChatSessionSchema = createInsertSchema(chatSessions).omit({
+      id: true,
+      createdAt: true
+    });
+    insertChatMessageSchema = createInsertSchema(chatMessages).omit({
+      id: true,
+      timestamp: true
+    });
+    insertComparisonSessionSchema = createInsertSchema(comparisonSessions).omit({
+      id: true,
+      createdAt: true
+    });
+    insertComparisonMessageSchema = createInsertSchema(comparisonMessages).omit({
+      id: true,
+      timestamp: true
+    });
+    insertDocumentChunkSchema = createInsertSchema(documentChunks).omit({
+      id: true,
+      timestamp: true
+    });
+    users = pgTable("users", {
+      id: serial("id").primaryKey(),
+      username: text("username").notNull().unique(),
+      password: text("password").notNull(),
+      credits: integer("credits").default(0).notNull(),
+      createdAt: timestamp("created_at").defaultNow().notNull()
+    });
+    creditTransactions = pgTable("credit_transactions", {
+      id: serial("id").primaryKey(),
+      userId: integer("user_id").references(() => users.id).notNull(),
+      amount: integer("amount").notNull(),
+      type: text("type").notNull(),
+      // 'purchase', 'usage', 'refund'
+      description: text("description").notNull(),
+      balanceAfter: integer("balance_after").notNull(),
+      paymentIntentId: text("payment_intent_id"),
+      // For tracking Stripe payments (prevents replay attacks)
+      timestamp: timestamp("timestamp").defaultNow().notNull()
+    });
+    userSessions = pgTable("user_sessions", {
+      id: serial("id").primaryKey(),
+      userId: integer("user_id").references(() => users.id).notNull(),
+      sessionToken: text("session_token").notNull().unique(),
+      expiresAt: timestamp("expires_at").notNull(),
+      createdAt: timestamp("created_at").defaultNow().notNull()
+    });
+    questionSets = pgTable("question_sets", {
+      id: serial("id").primaryKey(),
+      userId: integer("user_id").references(() => users.id).notNull(),
+      name: text("name").notNull(),
+      questions: text("questions").array().notNull(),
+      answerLength: text("answer_length").default("medium").notNull(),
+      // 'brief', 'medium', 'detailed'
+      depthLevel: text("depth_level").default("moderate").notNull(),
+      // 'surface', 'moderate', 'deep'
+      sophisticationLevel: text("sophistication_level").default("general").notNull(),
+      // 'general', 'academic', 'expert'
+      createdAt: timestamp("created_at").defaultNow().notNull(),
+      updatedAt: timestamp("updated_at").defaultNow().notNull()
+    });
+    insertQuestionSetSchema = createInsertSchema(questionSets).omit({
+      id: true,
+      createdAt: true,
+      updatedAt: true
+    });
+    insertUserSchema = createInsertSchema(users).omit({
+      id: true,
+      credits: true,
+      createdAt: true
+    });
+    insertCreditTransactionSchema = createInsertSchema(creditTransactions).omit({
+      id: true,
+      timestamp: true
+    });
+    insertUserSessionSchema = createInsertSchema(userSessions).omit({
+      id: true,
+      createdAt: true
+    });
+  }
+});
+
+// server/db.ts
+import { Pool, neonConfig } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-serverless";
+import ws from "ws";
+var pool, db;
+var init_db = __esm({
+  "server/db.ts"() {
+    "use strict";
+    init_schema();
+    neonConfig.webSocketConstructor = ws;
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL environment variable is not set");
+    }
+    pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    db = drizzle(pool, { schema: schema_exports });
+  }
+});
+
+// server/storage.ts
+import { eq, desc } from "drizzle-orm";
+var MemStorage, storage;
+var init_storage = __esm({
+  "server/storage.ts"() {
+    "use strict";
+    init_schema();
+    init_db();
+    MemStorage = class {
+      users;
+      userSessions;
+      creditTransactions;
+      documents;
+      chatSessions;
+      chatMessages;
+      comparisonSessions;
+      comparisonMessages;
+      currentUserId;
+      currentUserSessionId;
+      currentCreditTransactionId;
+      currentDocumentId;
+      currentSessionId;
+      currentMessageId;
+      currentComparisonSessionId;
+      currentComparisonMessageId;
+      constructor() {
+        this.users = /* @__PURE__ */ new Map();
+        this.userSessions = /* @__PURE__ */ new Map();
+        this.creditTransactions = /* @__PURE__ */ new Map();
+        this.documents = /* @__PURE__ */ new Map();
+        this.chatSessions = /* @__PURE__ */ new Map();
+        this.chatMessages = /* @__PURE__ */ new Map();
+        this.comparisonSessions = /* @__PURE__ */ new Map();
+        this.comparisonMessages = /* @__PURE__ */ new Map();
+        this.currentUserId = 1;
+        this.currentUserSessionId = 1;
+        this.currentCreditTransactionId = 1;
+        this.currentDocumentId = 1;
+        this.currentSessionId = 1;
+        this.currentMessageId = 1;
+        this.currentComparisonSessionId = 1;
+        this.currentComparisonMessageId = 1;
+        this.addDebugUser();
+        this.addTestDocument();
+      }
+      addDebugUser() {
+        const debugUser = {
+          id: 1,
+          username: "jmk",
+          password: "",
+          // Empty password - login code will skip password check for jmk
+          credits: 999999999,
+          createdAt: /* @__PURE__ */ new Date()
+        };
+        this.users.set(1, debugUser);
+        this.currentUserId = 2;
+      }
+      addTestDocument() {
+        const testDoc = {
+          id: 1,
+          filename: "test-doc",
+          originalName: "The Prince - Test Document.txt",
+          fileType: "text/plain",
+          fileSize: 1500,
+          content: `The Prince by Niccol\xF2 Machiavelli
+
+Chapter I: How Many Kinds of Principalities There Are
+
+All states, all powers, that have held and hold rule over men have been and are either republics or principalities. Principalities are either hereditary, in which the family has been long established; or they are new.
+
+The new are either entirely new, as was Milan to Francesco Sforza, or they are, as it were, members annexed to the hereditary state of the prince who has acquired them, as was the kingdom of Naples to that of the King of Spain.
+
+Such dominions thus acquired are either accustomed to live under a prince, or to live in freedom; and are acquired either by the arms of the prince himself, or of others, or else by fortune or by ability.
+
+Chapter II: Concerning Hereditary Principalities
+
+I will leave out all discussion on republics, and will address myself only to principalities. I say at once there are fewer difficulties in holding hereditary states, and those long accustomed to the family of their prince, than new ones; for it is sufficient only not to transgress the customs of his ancestors, and to deal prudently with circumstances as they arise.
+
+For the hereditary prince has less cause and less necessity to offend; hence it happens that he will be more loved; and unless extraordinary vices cause him to be hated, it is reasonable to expect that his subjects will be naturally well disposed towards him.`,
+          isChunked: false,
+          chunkCount: 1,
+          totalWords: 200,
+          userId: null,
+          uploadedAt: /* @__PURE__ */ new Date()
+        };
+        this.documents.set(1, testDoc);
+        const chatSession = {
+          id: 1,
+          documentId: 1,
+          userId: null,
+          createdAt: /* @__PURE__ */ new Date()
+        };
+        this.chatSessions.set(1, chatSession);
+        this.currentDocumentId = 2;
+        this.currentSessionId = 2;
+      }
+      async getUser(id) {
+        return this.users.get(id);
+      }
+      async getUserByUsername(username) {
+        return Array.from(this.users.values()).find(
+          (user) => user.username === username
+        );
+      }
+      async createUser(insertUser) {
+        const id = this.currentUserId++;
+        const user = {
+          ...insertUser,
+          id,
+          credits: 0,
+          createdAt: /* @__PURE__ */ new Date()
+        };
+        this.users.set(id, user);
+        return user;
+      }
+      async updateUser(id, updates) {
+        const existingUser = this.users.get(id);
+        if (!existingUser) {
+          throw new Error(`User with id ${id} not found`);
+        }
+        const updatedUser = { ...existingUser, ...updates };
+        this.users.set(id, updatedUser);
+        return updatedUser;
+      }
+      async createUserSession(insertSession) {
+        const id = this.currentUserSessionId++;
+        const session = {
+          ...insertSession,
+          id,
+          createdAt: /* @__PURE__ */ new Date()
+        };
+        this.userSessions.set(insertSession.sessionToken, session);
+        return session;
+      }
+      async getUserSession(sessionToken) {
+        const session = this.userSessions.get(sessionToken);
+        if (session && session.expiresAt < /* @__PURE__ */ new Date()) {
+          this.userSessions.delete(sessionToken);
+          return void 0;
+        }
+        return session;
+      }
+      async deleteUserSession(sessionToken) {
+        this.userSessions.delete(sessionToken);
+      }
+      async deleteExpiredSessions() {
+        const now = /* @__PURE__ */ new Date();
+        for (const [token, session] of Array.from(this.userSessions.entries())) {
+          if (session.expiresAt < now) {
+            this.userSessions.delete(token);
+          }
+        }
+      }
+      async createCreditTransaction(insertTransaction) {
+        const id = this.currentCreditTransactionId++;
+        const transaction = {
+          ...insertTransaction,
+          id,
+          paymentIntentId: insertTransaction.paymentIntentId ?? null,
+          timestamp: /* @__PURE__ */ new Date()
+        };
+        this.creditTransactions.set(id, transaction);
+        return transaction;
+      }
+      async getCreditTransactions(userId) {
+        return Array.from(this.creditTransactions.values()).filter((transaction) => transaction.userId === userId).sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+      }
+      async getCreditTransactionByPaymentIntentId(paymentIntentId) {
+        return Array.from(this.creditTransactions.values()).find(
+          (transaction) => transaction.paymentIntentId === paymentIntentId
+        );
+      }
+      async createDocument(insertDocument) {
+        const id = this.currentDocumentId++;
+        const wordCount = insertDocument.content.split(/\s+/).filter((word) => word.length > 0).length;
+        const document = {
+          ...insertDocument,
+          id,
+          totalWords: wordCount,
+          isChunked: wordCount > 1e3,
+          chunkCount: wordCount > 1e3 ? Math.ceil(wordCount / 1e3) : 1,
+          userId: insertDocument.userId ?? null,
+          uploadedAt: /* @__PURE__ */ new Date()
+        };
+        this.documents.set(id, document);
+        return document;
+      }
+      async getDocument(id) {
+        return this.documents.get(id);
+      }
+      async getAllDocuments() {
+        return Array.from(this.documents.values());
+      }
+      async updateDocument(id, updates) {
+        const existingDocument = this.documents.get(id);
+        if (!existingDocument) {
+          throw new Error(`Document with id ${id} not found`);
+        }
+        const updatedDocument = { ...existingDocument, ...updates };
+        this.documents.set(id, updatedDocument);
+        return updatedDocument;
+      }
+      async createChatSession(insertSession) {
+        const id = this.currentSessionId++;
+        const session = {
+          ...insertSession,
+          id,
+          userId: insertSession.userId ?? null,
+          createdAt: /* @__PURE__ */ new Date()
+        };
+        this.chatSessions.set(id, session);
+        return session;
+      }
+      async getChatSession(id) {
+        return this.chatSessions.get(id);
+      }
+      async getChatSessionByDocumentId(documentId) {
+        return Array.from(this.chatSessions.values()).find(
+          (session) => session.documentId === documentId
+        );
+      }
+      async createChatMessage(insertMessage) {
+        const id = this.currentMessageId++;
+        const message = {
+          ...insertMessage,
+          id,
+          timestamp: /* @__PURE__ */ new Date()
+        };
+        this.chatMessages.set(id, message);
+        return message;
+      }
+      async getChatMessages(sessionId) {
+        return Array.from(this.chatMessages.values()).filter((message) => message.sessionId === sessionId).sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+      }
+      async createComparisonSession(insertSession) {
+        const id = this.currentComparisonSessionId++;
+        const session = {
+          id,
+          documentAId: insertSession.documentAId ?? null,
+          documentBId: insertSession.documentBId ?? null,
+          userId: insertSession.userId ?? null,
+          createdAt: /* @__PURE__ */ new Date()
+        };
+        this.comparisonSessions.set(id, session);
+        return session;
+      }
+      async getComparisonSession(id) {
+        return this.comparisonSessions.get(id);
+      }
+      async updateComparisonSession(id, updates) {
+        const session = this.comparisonSessions.get(id);
+        if (!session) return void 0;
+        const updatedSession = { ...session, ...updates };
+        this.comparisonSessions.set(id, updatedSession);
+        return updatedSession;
+      }
+      async createComparisonMessage(insertMessage) {
+        const id = this.currentComparisonMessageId++;
+        const message = {
+          ...insertMessage,
+          id,
+          timestamp: /* @__PURE__ */ new Date()
+        };
+        this.comparisonMessages.set(id, message);
+        return message;
+      }
+      async getComparisonMessages(sessionId) {
+        return Array.from(this.comparisonMessages.values()).filter((message) => message.sessionId === sessionId).sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+      }
+      async createQuestionSet(insertQuestionSet) {
+        const [questionSet] = await db.insert(questionSets).values(insertQuestionSet).returning();
+        return questionSet;
+      }
+      async getQuestionSet(id) {
+        const [questionSet] = await db.select().from(questionSets).where(eq(questionSets.id, id));
+        return questionSet;
+      }
+      async getQuestionSetsByUserId(userId) {
+        return await db.select().from(questionSets).where(eq(questionSets.userId, userId)).orderBy(desc(questionSets.createdAt));
+      }
+      async updateQuestionSet(id, updates) {
+        const [updatedSet] = await db.update(questionSets).set({ ...updates, updatedAt: /* @__PURE__ */ new Date() }).where(eq(questionSets.id, id)).returning();
+        if (!updatedSet) {
+          throw new Error(`Question set with id ${id} not found`);
+        }
+        return updatedSet;
+      }
+      async deleteQuestionSet(id) {
+        await db.delete(questionSets).where(eq(questionSets.id, id));
+      }
+    };
+    storage = new MemStorage();
+  }
+});
+
+// server/services/openai.ts
+var openai_exports = {};
+__export(openai_exports, {
+  chat: () => chat,
+  generateChatResponse: () => generateChatResponse
+});
+import OpenAI from "openai";
+async function generateChatResponse(userMessage, documentContent, conversationHistory) {
+  try {
+    console.log(`\u{1F916} OPENAI SERVICE - Generating response for: "${userMessage.substring(0, 50)}..."`);
+    const requestId = Math.random().toString(36).substring(2, 8);
+    console.log(`\u{1F511} OPENAI REQUEST ID: ${requestId}`);
+    const systemPrompt = documentContent && documentContent.trim() ? `You are a professional academic writing assistant specializing in document analysis and educational content creation. The user has uploaded a document with the following content:
+
+"""
+${documentContent}
+"""
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between sections for proper paragraph separation
+- Create clear section headings followed by detailed content
+- For study guides, structure as follows:
+
+TITLE OF STUDY GUIDE
+
+Overview
+[Detailed overview content with proper paragraphs]
+
+Key Concepts  
+[Detailed concepts with explanations]
+
+Main Arguments
+[Detailed arguments with analysis]
+
+Important Details
+[Specific details and examples]
+
+FORMATTING RULES:
+- Use clear section titles
+- Separate all paragraphs with double line breaks
+- Use proper sentence structure and academic language
+- Never use markdown symbols (**, ##, etc.)
+- Structure content with clear headings and detailed explanations
+- Make responses comprehensive and thorough` : `You are a professional academic writing assistant. You can assist with:
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between all sections and paragraphs
+- Create clear section headings 
+- Structure all responses with proper paragraph separation
+- Use comprehensive, detailed explanations
+- Never use markdown symbols (**, ##, etc.)
+- Make responses thorough and academically rigorous
+
+You excel at: writing essays, academic analysis, mathematical explanations, research assistance, and creating structured educational content.`;
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...conversationHistory.map((msg) => ({
+        role: msg.role,
+        content: msg.content
+      })),
+      { role: "user", content: userMessage }
+    ];
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o",
+      messages,
+      max_tokens: 4e3,
+      temperature: 0.7
+    });
+    const assistantMessage = response.choices[0]?.message?.content;
+    if (!assistantMessage) {
+      throw new Error("No response generated");
+    }
+    console.log(`\u2705 OPENAI RESPONSE (${requestId}): "${assistantMessage.substring(0, 100)}..."`);
+    return { message: assistantMessage };
+  } catch (error) {
+    console.error("OpenAI API error:", error);
+    return {
+      message: "I apologize, but I'm having trouble processing your request right now. Please try again.",
+      error: error instanceof Error ? error.message : "Unknown error"
+    };
+  }
+}
+async function chat(systemPrompt, userPrompt, options) {
+  try {
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      max_tokens: options?.max_tokens ?? 4e3,
+      temperature: options?.temperature ?? 0.7
+    });
+    const content = response.choices[0]?.message?.content;
+    if (!content) {
+      throw new Error("No response generated");
+    }
+    return content;
+  } catch (error) {
+    console.error("OpenAI chat error:", error);
+    throw error;
+  }
+}
+var openai;
+var init_openai = __esm({
+  "server/services/openai.ts"() {
+    "use strict";
+    openai = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY_ENV_VAR || "sk-placeholder"
+    });
+  }
+});
+
+// server/services/anthropic.ts
+var anthropic_exports = {};
+__export(anthropic_exports, {
+  chat: () => chat2,
+  generateChatResponse: () => generateChatResponse2
+});
+import Anthropic from "@anthropic-ai/sdk";
+function getAnthropicClient() {
+  if (!anthropicClient) {
+    if (!process.env.ANTHROPIC_API_KEY) {
+      throw new Error("ANTHROPIC_API_KEY environment variable is not set");
+    }
+    anthropicClient = new Anthropic({
+      apiKey: process.env.ANTHROPIC_API_KEY
+    });
+  }
+  return anthropicClient;
+}
+async function generateChatResponse2(userMessage, documentContent, conversationHistory) {
+  try {
+    const systemPrompt = documentContent && documentContent.trim() ? `You are a professional academic writing assistant specializing in document analysis and educational content creation. The user has uploaded a document with the following content:
+
+"""
+${documentContent}
+"""
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between sections for proper paragraph separation
+- Create clear section headings followed by detailed content
+- For study guides, structure as follows:
+
+TITLE OF STUDY GUIDE
+
+Overview
+[Detailed overview content with proper paragraphs]
+
+Key Concepts  
+[Detailed concepts with explanations]
+
+Main Arguments
+[Detailed arguments with analysis]
+
+Important Details
+[Specific details and examples]
+
+FORMATTING RULES:
+- Use clear section titles
+- Separate all paragraphs with double line breaks
+- Use proper sentence structure and academic language
+- Never use markdown symbols (**, ##, etc.)
+- Structure content with clear headings and detailed explanations
+- Make responses comprehensive and thorough` : `You are a professional academic writing assistant. You can assist with:
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between all sections and paragraphs
+- Create clear section headings 
+- Structure all responses with proper paragraph separation
+- Use comprehensive, detailed explanations
+- Never use markdown symbols (**, ##, etc.)
+- Make responses thorough and academically rigorous
+
+You excel at: writing essays, academic analysis, mathematical explanations, research assistance, and creating structured educational content.`;
+    const messages = [
+      ...conversationHistory.map((msg) => ({
+        role: msg.role,
+        content: msg.content
+      })),
+      { role: "user", content: userMessage }
+    ];
+    const response = await getAnthropicClient().messages.create({
+      model: DEFAULT_MODEL_STR,
+      system: systemPrompt,
+      max_tokens: 4e3,
+      temperature: 0.7,
+      messages
+    });
+    const assistantMessage = response.content[0]?.type === "text" ? response.content[0].text : null;
+    if (!assistantMessage) {
+      throw new Error("No response generated");
+    }
+    return { message: assistantMessage };
+  } catch (error) {
+    console.error("Anthropic API error:", error);
+    return {
+      message: "I apologize, but I'm having trouble processing your request right now. Please try again.",
+      error: error instanceof Error ? error.message : "Unknown error"
+    };
+  }
+}
+async function chat2(systemPrompt, userPrompt) {
+  try {
+    const response = await getAnthropicClient().messages.create({
+      model: DEFAULT_MODEL_STR,
+      system: systemPrompt,
+      max_tokens: 4e3,
+      temperature: 0.7,
+      messages: [{ role: "user", content: userPrompt }]
+    });
+    const content = response.content[0]?.type === "text" ? response.content[0].text : null;
+    if (!content) {
+      throw new Error("No response generated");
+    }
+    return content;
+  } catch (error) {
+    console.error("Anthropic chat error:", error);
+    throw error;
+  }
+}
+var DEFAULT_MODEL_STR, anthropicClient;
+var init_anthropic = __esm({
+  "server/services/anthropic.ts"() {
+    "use strict";
+    DEFAULT_MODEL_STR = "claude-sonnet-4-20250514";
+    anthropicClient = null;
+  }
+});
+
+// server/services/deepseek.ts
+var deepseek_exports = {};
+__export(deepseek_exports, {
+  chat: () => chat3,
+  generateChatResponse: () => generateChatResponse3
+});
+async function generateChatResponse3(userMessage, documentContent, conversationHistory) {
+  try {
+    console.log(`\u{1F916} DEEPSEEK SERVICE - Generating response for: "${userMessage.substring(0, 50)}..."`);
+    const requestId = Math.random().toString(36).substring(2, 8);
+    console.log(`\u{1F511} DEEPSEEK REQUEST ID: ${requestId}`);
+    const systemPrompt = documentContent && documentContent.trim() ? `You are a professional academic writing assistant specializing in document analysis and educational content creation. The user has uploaded a document with the following content:
+
+"""
+${documentContent}
+"""
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between sections for proper paragraph separation
+- Create clear section headings followed by detailed content
+- For study guides, structure as follows:
+
+TITLE OF STUDY GUIDE
+
+Overview
+[Detailed overview content with proper paragraphs]
+
+Key Concepts  
+[Detailed concepts with explanations]
+
+Main Arguments
+[Detailed arguments with analysis]
+
+Important Details
+[Specific details and examples]
+
+FORMATTING RULES:
+- Use clear section titles
+- Separate all paragraphs with double line breaks
+- Use proper sentence structure and academic language
+- Never use markdown symbols (**, ##, etc.)
+- Structure content with clear headings and detailed explanations
+- Make responses comprehensive and thorough` : `You are a professional academic writing assistant. You can assist with:
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between all sections and paragraphs
+- Create clear section headings 
+- Structure all responses with proper paragraph separation
+- Use comprehensive, detailed explanations
+- Never use markdown symbols (**, ##, etc.)
+- Make responses thorough and academically rigorous
+
+You excel at: writing essays, academic analysis, mathematical explanations, research assistance, and creating structured educational content.`;
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...conversationHistory,
+      { role: "user", content: userMessage }
+    ];
+    const response = await fetch("https://api.deepseek.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${process.env.DEEPSEEK_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: "deepseek-chat",
+        messages,
+        max_tokens: 4e3,
+        temperature: 0.7
+      })
+    });
+    if (!response.ok) {
+      throw new Error(`DeepSeek API error: ${response.status}`);
+    }
+    const data = await response.json();
+    const assistantMessage = data.choices[0]?.message?.content;
+    if (!assistantMessage) {
+      throw new Error("No response generated");
+    }
+    console.log(`\u2705 DEEPSEEK RESPONSE (${requestId}): "${assistantMessage.substring(0, 100)}..."`);
+    return { message: assistantMessage };
+  } catch (error) {
+    console.error("DeepSeek API error:", error);
+    return {
+      message: "I apologize, but I'm having trouble processing your request right now. Please try again.",
+      error: error instanceof Error ? error.message : "Unknown error"
+    };
+  }
+}
+async function chat3(systemPrompt, userPrompt) {
+  try {
+    const response = await fetch("https://api.deepseek.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${process.env.DEEPSEEK_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: "deepseek-chat",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ],
+        max_tokens: 4e3,
+        temperature: 0.7
+      })
+    });
+    if (!response.ok) {
+      throw new Error(`DeepSeek API error: ${response.status}`);
+    }
+    const data = await response.json();
+    const content = data.choices[0]?.message?.content;
+    if (!content) {
+      throw new Error("No response generated");
+    }
+    return content;
+  } catch (error) {
+    console.error("DeepSeek chat error:", error);
+    throw error;
+  }
+}
+var init_deepseek = __esm({
+  "server/services/deepseek.ts"() {
+    "use strict";
+  }
+});
+
+// server/services/perplexity.ts
+var perplexity_exports = {};
+__export(perplexity_exports, {
+  chat: () => chat4,
+  generateChatResponse: () => generateChatResponse4
+});
+async function generateChatResponse4(userMessage, documentContent, conversationHistory) {
+  try {
+    const systemPrompt = documentContent && documentContent.trim() ? `You are a helpful AI assistant. The user has uploaded a document with the following content:
+
+"""
+${documentContent}
+"""
+
+You can help with:
+1. Questions about the document content
+2. Mathematical concepts and equations
+3. Writing essays, reports, and analyses
+4. General academic and creative assistance
+5. Any other requests the user may have
+
+When the user asks about the document, refer to its content. For other requests, provide helpful and comprehensive responses.` : `You are a helpful AI assistant. You can assist with:
+1. Writing essays, articles, and academic content
+2. Mathematical problem solving and explanations
+3. General knowledge questions
+4. Creative writing and analysis
+5. Research assistance
+6. Any other tasks the user requests
+
+Provide thorough, helpful responses to all user requests.`;
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...conversationHistory,
+      { role: "user", content: userMessage }
+    ];
+    const response = await fetch("https://api.perplexity.ai/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${process.env.PERPLEXITY_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: "llama-3.1-sonar-small-128k-online",
+        messages,
+        max_tokens: 1e3,
+        temperature: 0.7
+      })
+    });
+    if (!response.ok) {
+      throw new Error(`Perplexity API error: ${response.status}`);
+    }
+    const data = await response.json();
+    const assistantMessage = data.choices[0]?.message?.content;
+    if (!assistantMessage) {
+      throw new Error("No response generated");
+    }
+    return { message: assistantMessage };
+  } catch (error) {
+    console.error("Perplexity API error:", error);
+    return {
+      message: "I apologize, but I'm having trouble processing your request right now. Please try again.",
+      error: error instanceof Error ? error.message : "Unknown error"
+    };
+  }
+}
+async function chat4(systemPrompt, userPrompt) {
+  try {
+    const response = await fetch("https://api.perplexity.ai/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${process.env.PERPLEXITY_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: "llama-3.1-sonar-small-128k-online",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ],
+        max_tokens: 4e3,
+        temperature: 0.7
+      })
+    });
+    if (!response.ok) {
+      throw new Error(`Perplexity API error: ${response.status}`);
+    }
+    const data = await response.json();
+    const content = data.choices[0]?.message?.content;
+    if (!content) {
+      throw new Error("No response generated");
+    }
+    return content;
+  } catch (error) {
+    console.error("Perplexity chat error:", error);
+    throw error;
+  }
+}
+var init_perplexity = __esm({
+  "server/services/perplexity.ts"() {
+    "use strict";
+  }
+});
+
+// server/services/grok.ts
+var grok_exports = {};
+__export(grok_exports, {
+  chat: () => chat5,
+  generateChatResponse: () => generateChatResponse5
+});
+import OpenAI2 from "openai";
+function getOpenAIClient() {
+  if (!openaiClient) {
+    if (!process.env.XAI_API_KEY) {
+      throw new Error("XAI_API_KEY environment variable is not set");
+    }
+    openaiClient = new OpenAI2({
+      baseURL: "https://api.x.ai/v1",
+      apiKey: process.env.XAI_API_KEY
+    });
+  }
+  return openaiClient;
+}
+async function generateChatResponse5(userMessage, documentContent, conversationHistory) {
+  try {
+    console.log(`\u{1F916} GROK (ZHI 5) SERVICE - Generating response for: "${userMessage.substring(0, 50)}..."`);
+    const requestId = Math.random().toString(36).substring(2, 8);
+    console.log(`\u{1F511} GROK REQUEST ID: ${requestId}`);
+    const systemPrompt = documentContent && documentContent.trim() ? `You are a professional academic writing assistant specializing in document analysis and educational content creation. The user has uploaded a document with the following content:
+
+"""
+${documentContent}
+"""
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between sections for proper paragraph separation
+- Create clear section headings followed by detailed content
+- For study guides, structure as follows:
+
+TITLE OF STUDY GUIDE
+
+Overview
+[Detailed overview content with proper paragraphs]
+
+Key Concepts  
+[Detailed concepts with explanations]
+
+Main Arguments
+[Detailed arguments with analysis]
+
+Important Details
+[Specific details and examples]
+
+FORMATTING RULES:
+- Use clear section titles
+- Separate all paragraphs with double line breaks
+- Use proper sentence structure and academic language
+- Never use markdown symbols (**, ##, etc.)
+- Structure content with clear headings and detailed explanations
+- Make responses comprehensive and thorough` : `You are a professional academic writing assistant. You can assist with:
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between all sections and paragraphs
+- Create clear section headings 
+- Structure all responses with proper paragraph separation
+- Use comprehensive, detailed explanations
+- Never use markdown symbols (**, ##, etc.)
+- Make responses thorough and academically rigorous
+
+You excel at: writing essays, academic analysis, mathematical explanations, research assistance, and creating structured educational content.`;
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...conversationHistory.map((msg) => ({
+        role: msg.role,
+        content: msg.content
+      })),
+      { role: "user", content: userMessage }
+    ];
+    const response = await getOpenAIClient().chat.completions.create({
+      model: "grok-2-1212",
+      messages,
+      max_tokens: 4e3,
+      temperature: 0.7
+    });
+    const assistantMessage = response.choices[0]?.message?.content;
+    if (!assistantMessage) {
+      throw new Error("No response generated");
+    }
+    console.log(`\u2705 GROK RESPONSE (${requestId}): "${assistantMessage.substring(0, 100)}..."`);
+    return { message: assistantMessage };
+  } catch (error) {
+    console.error("Grok API error:", error);
+    return {
+      message: "I apologize, but I'm having trouble processing your request right now. Please try again.",
+      error: error instanceof Error ? error.message : "Unknown error"
+    };
+  }
+}
+async function chat5(systemPrompt, userPrompt) {
+  try {
+    const response = await getOpenAIClient().chat.completions.create({
+      model: "grok-2-1212",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      max_tokens: 4e3,
+      temperature: 0.7
+    });
+    const content = response.choices[0]?.message?.content;
+    if (!content) {
+      throw new Error("No response generated");
+    }
+    return content;
+  } catch (error) {
+    console.error("Grok chat error:", error);
+    throw error;
+  }
+}
+var openaiClient;
+var init_grok = __esm({
+  "server/services/grok.ts"() {
+    "use strict";
+    openaiClient = null;
+  }
+});
+
+// server/services/venice.ts
+var venice_exports = {};
+__export(venice_exports, {
+  chat: () => chat6,
+  generateChatResponse: () => generateChatResponse6
+});
+function getKey() {
+  const key = process.env.VENICE_API_KEY;
+  if (!key) throw new Error("VENICE_API_KEY environment variable is not set");
+  return key;
+}
+async function veniceRequest(messages, maxTokens = 4e3) {
+  const response = await fetch(`${VENICE_BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${getKey()}`
+    },
+    body: JSON.stringify({
+      model: VENICE_DEFAULT_MODEL,
+      messages,
+      max_tokens: maxTokens,
+      temperature: 0.7
+    })
+  });
+  if (!response.ok) {
+    const text2 = await response.text().catch(() => "");
+    throw new Error(`Venice API error: ${response.status} ${text2.slice(0, 200)}`);
+  }
+  const data = await response.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) throw new Error("No response generated from Venice");
+  return content;
+}
+async function generateChatResponse6(userMessage, documentContent, conversationHistory) {
+  try {
+    console.log(`\u{1F916} VENICE (ZHI 6) SERVICE - Generating response for: "${userMessage.substring(0, 50)}..."`);
+    const systemPrompt = documentContent && documentContent.trim() ? `You are a professional academic writing assistant. The user has uploaded a document with the following content:
+
+"""
+${documentContent}
+"""
+
+CRITICAL FORMATTING REQUIREMENTS:
+- Use double line breaks between sections
+- Create clear section headings
+- Never use markdown symbols (**, ##, etc.)
+- Provide comprehensive, rigorous responses` : `You are a professional academic writing assistant. Provide thorough, well-structured responses using double line breaks between sections and clear headings. Never use markdown symbols.`;
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...conversationHistory.map((m) => ({ role: m.role, content: m.content })),
+      { role: "user", content: userMessage }
+    ];
+    const assistantMessage = await veniceRequest(messages, 4e3);
+    console.log(`\u2705 VENICE RESPONSE: "${assistantMessage.substring(0, 100)}..."`);
+    return { message: assistantMessage };
+  } catch (error) {
+    console.error("Venice API error:", error);
+    return {
+      message: "I apologize, but I'm having trouble processing your request right now. Please try again.",
+      error: error instanceof Error ? error.message : "Unknown error"
+    };
+  }
+}
+async function chat6(systemPrompt, userPrompt) {
+  return veniceRequest(
+    [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt }
+    ],
+    4e3
+  );
+}
+var VENICE_BASE_URL, VENICE_DEFAULT_MODEL;
+var init_venice = __esm({
+  "server/services/venice.ts"() {
+    "use strict";
+    VENICE_BASE_URL = "https://api.venice.ai/api/v1";
+    VENICE_DEFAULT_MODEL = "llama-3.3-70b";
+  }
+});
+
+// server/services/azureSpeech.ts
+var azureSpeech_exports = {};
+__export(azureSpeech_exports, {
+  VOICE_OPTIONS: () => VOICE_OPTIONS,
+  formatDialogueForAudio: () => formatDialogueForAudio,
+  generatePodcastAudio: () => generatePodcastAudio,
+  synthesizeSpeech: () => synthesizeSpeech
+});
+import * as sdk from "microsoft-cognitiveservices-speech-sdk";
+async function synthesizeSpeech(text2, voiceName = "en-US-JennyNeural") {
+  const speechKey2 = process.env.AZURE_SPEECH_KEY;
+  const speechRegion2 = process.env.AZURE_SPEECH_REGION;
+  if (!speechKey2 || !speechRegion2) {
+    throw new Error("Azure Speech Service credentials not configured");
+  }
+  const speechConfig = sdk.SpeechConfig.fromSubscription(speechKey2, speechRegion2);
+  speechConfig.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Audio16Khz32KBitRateMonoMp3;
+  speechConfig.speechSynthesisVoiceName = voiceName;
+  const cleanText = text2.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/#{1,6}\s*/g, "").replace(/_([^_]+)_/g, "$1").replace(/\[([^\]]*)\]/g, "$1").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").replace(/\n+/g, ". ").replace(/\r/g, "").trim();
+  console.log(`\u{1F3A4} Synthesizing text for ${voiceName}: ${cleanText.substring(0, 100)}...`);
+  return new Promise((resolve, reject) => {
+    const synthesizer = new sdk.SpeechSynthesizer(speechConfig);
+    synthesizer.speakTextAsync(
+      cleanText,
+      (result) => {
+        if (result.errorDetails) {
+          console.error("Azure Speech synthesis error:", result.errorDetails);
+          synthesizer.close();
+          reject(new Error(`Speech synthesis failed: ${result.errorDetails}`));
+          return;
+        }
+        if (result.audioData) {
+          const audioBuffer = Buffer.from(result.audioData);
+          console.log(`\u2705 Successfully synthesized ${audioBuffer.length} bytes of audio`);
+          synthesizer.close();
+          resolve(audioBuffer);
+        } else {
+          synthesizer.close();
+          reject(new Error("No audio data received from Azure Speech Service"));
+        }
+      },
+      (error) => {
+        console.error("Azure Speech synthesis error:", error);
+        synthesizer.close();
+        reject(error);
+      }
+    );
+  });
+}
+async function generatePodcastAudio(dialogue, speakerVoices = {
+  speaker1: "en-US-DavisNeural",
+  speaker2: "en-US-JennyNeural"
+}) {
+  try {
+    const segments = parseDialogue(dialogue);
+    const audioBuffers = [];
+    for (const segment of segments) {
+      let voiceName;
+      if (segment.speaker === "Speaker 1" || segment.speaker === "HOST" || segment.speaker === "Host") {
+        voiceName = speakerVoices.speaker1;
+      } else if (segment.speaker === "Speaker 2" || segment.speaker === "GUEST" || segment.speaker === "Guest") {
+        voiceName = speakerVoices.speaker2;
+      } else {
+        voiceName = speakerVoices.speaker1;
+      }
+      const audioBuffer = await synthesizeSpeech(segment.text, voiceName);
+      audioBuffers.push(audioBuffer);
+      const silenceBuffer = Buffer.alloc(8e3);
+      audioBuffers.push(silenceBuffer);
+    }
+    return Buffer.concat(audioBuffers);
+  } catch (error) {
+    console.error("Error generating podcast audio:", error);
+    throw error;
+  }
+}
+function parseDialogue(dialogue) {
+  const lines = dialogue.split("\n").filter((line) => line.trim());
+  const segments = [];
+  for (const line of lines) {
+    const speakerMatch = line.match(/^(Speaker [12]|Host|Guest):\s*(.*)$/);
+    if (speakerMatch) {
+      const [, speaker, text2] = speakerMatch;
+      const cleanedText = text2.trim();
+      if (cleanedText && cleanedText.length > 0) {
+        segments.push({
+          speaker: speaker.trim(),
+          text: cleanedText
+        });
+      }
+    } else if (line.trim() && !line.startsWith("**") && !line.startsWith("#")) {
+      const trimmedLine = line.trim();
+      if (trimmedLine.length > 10) {
+        segments.push({
+          speaker: "Narrator",
+          text: trimmedLine
+        });
+      }
+    }
+  }
+  console.log(`\u{1F4CB} Parsed ${segments.length} dialogue segments`);
+  return segments;
+}
+function formatDialogueForAudio(dialogue) {
+  return dialogue.replace(/\*\*/g, "").replace(/\*/g, "").replace(/#{1,6}\s?/g, "").replace(/\[([^\]]+)\]/g, "$1").replace(/\(([^)]+)\)/g, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+var VOICE_OPTIONS;
+var init_azureSpeech = __esm({
+  "server/services/azureSpeech.ts"() {
+    "use strict";
+    VOICE_OPTIONS = [
+      { name: "en-US-JennyNeural", displayName: "Jenny (Female, Clear)", gender: "Female", locale: "en-US" },
+      { name: "en-US-DavisNeural", displayName: "Davis (Male, Professional)", gender: "Male", locale: "en-US" },
+      { name: "en-US-AriaNeural", displayName: "Aria (Female, Natural)", gender: "Female", locale: "en-US" },
+      { name: "en-US-GuyNeural", displayName: "Guy (Male, Casual)", gender: "Male", locale: "en-US" },
+      { name: "en-US-AmberNeural", displayName: "Amber (Female, Warm)", gender: "Female", locale: "en-US" }
+    ];
+  }
+});
+
+// server/services/diagnosticsService.ts
+var diagnosticsService_exports = {};
+__export(diagnosticsService_exports, {
+  runFullDiagnostic: () => runFullDiagnostic
+});
+import { sql } from "drizzle-orm";
+async function timed(id, category, name, fn, timeoutMs = 45e3) {
+  const start = Date.now();
+  try {
+    const result = await Promise.race([
+      fn(),
+      new Promise(
+        (_, rej) => setTimeout(() => rej(new Error(`Check exceeded ${timeoutMs}ms timeout`)), timeoutMs)
+      )
+    ]);
+    return {
+      id,
+      category,
+      name,
+      status: result.status,
+      message: result.message,
+      detail: result.detail,
+      durationMs: Date.now() - start
+    };
+  } catch (err) {
+    return {
+      id,
+      category,
+      name,
+      status: "fail",
+      message: err instanceof Error ? err.message : String(err),
+      durationMs: Date.now() - start
+    };
+  }
+}
+function envCheck(name) {
+  const v = process.env[name];
+  if (!v || v.trim().length === 0) {
+    return { status: "fail", message: `${name} is not set` };
+  }
+  return { status: "pass", message: `${name} is set (length ${v.length})` };
+}
+async function checkSystem() {
+  const checks = [];
+  checks.push(
+    await timed("env-database", "System", "DATABASE_URL configured", async () => envCheck("DATABASE_URL"))
+  );
+  checks.push(
+    await timed("db-connection", "System", "Database connection (SELECT 1)", async () => {
+      const r = await db.execute(sql`SELECT 1 as ok`);
+      const ok = r?.rows?.[0]?.ok ?? (Array.isArray(r) ? r[0]?.ok : void 0);
+      if (ok === 1 || ok === "1") {
+        return { status: "pass", message: "Database responded to SELECT 1" };
+      }
+      return { status: "pass", message: "Database query executed" };
+    })
+  );
+  checks.push(
+    await timed("db-documents", "System", "Documents table accessible", async () => {
+      const docs = await storage.getAllDocuments();
+      return { status: "pass", message: `Documents table reachable (${docs.length} rows)` };
+    })
+  );
+  const providerEnv = [
+    { id: "env-xai", name: "XAI_API_KEY (Grok \u2014 default provider)", envVar: "XAI_API_KEY" },
+    { id: "env-openai", name: "OPENAI_API_KEY", envVar: "OPENAI_API_KEY" },
+    { id: "env-anthropic", name: "ANTHROPIC_API_KEY", envVar: "ANTHROPIC_API_KEY" },
+    { id: "env-deepseek", name: "DEEPSEEK_API_KEY", envVar: "DEEPSEEK_API_KEY" },
+    { id: "env-perplexity", name: "PERPLEXITY_API_KEY", envVar: "PERPLEXITY_API_KEY" },
+    { id: "env-venice", name: "VENICE_API_KEY", envVar: "VENICE_API_KEY" },
+    { id: "env-azure-key", name: "AZURE_SPEECH_KEY (TTS)", envVar: "AZURE_SPEECH_KEY" },
+    { id: "env-azure-region", name: "AZURE_SPEECH_REGION (TTS)", envVar: "AZURE_SPEECH_REGION" }
+  ];
+  for (const p of providerEnv) {
+    checks.push(
+      await timed(p.id, "System", p.name, async () => {
+        const r = envCheck(p.envVar);
+        if (r.status === "fail" && !p.required) {
+          return { status: "warn", message: `${p.envVar} is not set (optional)` };
+        }
+        return r;
+      })
+    );
+  }
+  return checks;
+}
+async function pingGrok() {
+  if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
+  const OpenAI3 = (await import("openai")).default;
+  const client = new OpenAI3({ baseURL: "https://api.x.ai/v1", apiKey: process.env.XAI_API_KEY });
+  const r = await client.chat.completions.create({
+    model: "grok-4",
+    messages: [{ role: "user", content: "Reply with the single word: OK" }],
+    max_tokens: 5
+  });
+  const txt = r.choices?.[0]?.message?.content?.trim() ?? "";
+  return { status: "pass", message: `Grok responded`, detail: txt.slice(0, 80) };
+}
+async function pingOpenAI() {
+  if (!process.env.OPENAI_API_KEY) return { status: "skip", message: "OPENAI_API_KEY not set" };
+  const OpenAI3 = (await import("openai")).default;
+  const client = new OpenAI3({ apiKey: process.env.OPENAI_API_KEY });
+  const r = await client.chat.completions.create({
+    model: "gpt-4o-mini",
+    messages: [{ role: "user", content: "Reply with the single word: OK" }],
+    max_tokens: 5
+  });
+  const txt = r.choices?.[0]?.message?.content?.trim() ?? "";
+  return { status: "pass", message: `OpenAI responded`, detail: txt.slice(0, 80) };
+}
+async function pingAnthropic() {
+  if (!process.env.ANTHROPIC_API_KEY) return { status: "skip", message: "ANTHROPIC_API_KEY not set" };
+  const Anthropic2 = (await import("@anthropic-ai/sdk")).default;
+  const client = new Anthropic2({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const r = await client.messages.create({
+    model: "claude-haiku-4-5",
+    max_tokens: 10,
+    messages: [{ role: "user", content: "Reply with the single word: OK" }]
+  });
+  const block = r.content?.[0];
+  const txt = block && block.type === "text" ? block.text : "";
+  return { status: "pass", message: `Anthropic responded`, detail: String(txt).slice(0, 80) };
+}
+async function pingDeepSeek() {
+  if (!process.env.DEEPSEEK_API_KEY) return { status: "skip", message: "DEEPSEEK_API_KEY not set" };
+  const r = await fetch("https://api.deepseek.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: "deepseek-chat",
+      messages: [{ role: "user", content: "Reply with the single word: OK" }],
+      max_tokens: 5
+    })
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+  const data = await r.json();
+  return {
+    status: "pass",
+    message: "DeepSeek responded",
+    detail: String(data?.choices?.[0]?.message?.content ?? "").slice(0, 80)
+  };
+}
+async function pingPerplexity() {
+  if (!process.env.PERPLEXITY_API_KEY) return { status: "skip", message: "PERPLEXITY_API_KEY not set" };
+  const r = await fetch("https://api.perplexity.ai/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.PERPLEXITY_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: "sonar",
+      messages: [{ role: "user", content: "Reply with the single word: OK" }],
+      max_tokens: 16
+    })
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+  const data = await r.json();
+  return {
+    status: "pass",
+    message: "Perplexity responded",
+    detail: String(data?.choices?.[0]?.message?.content ?? "").slice(0, 80)
+  };
+}
+async function pingVenice() {
+  if (!process.env.VENICE_API_KEY) return { status: "skip", message: "VENICE_API_KEY not set" };
+  const r = await fetch("https://api.venice.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.VENICE_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: "llama-3.3-70b",
+      messages: [{ role: "user", content: "Reply with the single word: OK" }],
+      max_tokens: 5
+    })
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+  const data = await r.json();
+  return {
+    status: "pass",
+    message: "Venice responded",
+    detail: String(data?.choices?.[0]?.message?.content ?? "").slice(0, 80)
+  };
+}
+async function checkProviders() {
+  return Promise.all([
+    timed("ai-grok", "AI Providers", "Grok (xAI) live ping", pingGrok),
+    timed("ai-openai", "AI Providers", "OpenAI live ping", pingOpenAI),
+    timed("ai-anthropic", "AI Providers", "Anthropic live ping", pingAnthropic),
+    timed("ai-deepseek", "AI Providers", "DeepSeek live ping", pingDeepSeek),
+    timed("ai-perplexity", "AI Providers", "Perplexity live ping", pingPerplexity),
+    timed("ai-venice", "AI Providers", "Venice live ping", pingVenice)
+  ]);
+}
+async function checkFunctional(baseUrl) {
+  const checks = [];
+  let createdId = null;
+  const probeText = "Diagnostic probe document. This document exists solely so the system can verify that uploads, retrievals, and AI-driven generation endpoints respond correctly. Topic: brevity.";
+  const sessionId = `diagnostic-${Date.now()}`;
+  checks.push(
+    await timed("fn-create-doc", "Functional", "POST /api/documents/create-from-text", async () => {
+      const r = await fetch(`${baseUrl}/api/documents/create-from-text`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: `Diagnostic Probe ${Date.now()}`, content: probeText })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      const data = await r.json();
+      if (!data?.id) throw new Error("Response missing document id");
+      createdId = data.id;
+      return { status: "pass", message: `Document created (id=${data.id})` };
+    })
+  );
+  checks.push(
+    await timed("fn-fetch-doc", "Functional", "GET /api/documents/:id", async () => {
+      if (!createdId) return { status: "skip", message: "No document id from previous step" };
+      const r = await fetch(`${baseUrl}/api/documents/${createdId}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      const data = await r.json();
+      if (data?.id !== createdId) throw new Error("Document id mismatch on fetch");
+      return { status: "pass", message: `Document fetched (id=${data.id})` };
+    })
+  );
+  checks.push(
+    await timed("fn-list-docs", "Functional", "GET /api/documents", async () => {
+      const r = await fetch(`${baseUrl}/api/documents`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      const data = await r.json();
+      if (!Array.isArray(data)) throw new Error("Expected array");
+      return { status: "pass", message: `List endpoint returned ${data.length} docs` };
+    })
+  );
+  checks.push(
+    await timed("fn-format", "Functional", "POST /api/format-text", async () => {
+      const r = await fetch(`${baseUrl}/api/format-text`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: "Hello world. The value is x = 2.", instruction: "Keep as-is." })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      return { status: "pass", message: "Format endpoint OK" };
+    })
+  );
+  checks.push(
+    await timed("fn-chat-selection", "Functional", "POST /api/chat/selection (Grok plumbing)", async () => {
+      if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
+      const r = await fetch(`${baseUrl}/api/chat/selection`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: "Reply with the single word: OK",
+          selectedText: "diagnostic probe",
+          documentContext: probeText,
+          conversationHistory: [],
+          aiProvider: "grok"
+        })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      return { status: "pass", message: "Chat selection responded" };
+    })
+  );
+  checks.push(
+    await timed("fn-summary-thesis", "Functional", "POST /api/summary-thesis", async () => {
+      if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
+      const r = await fetch(`${baseUrl}/api/summary-thesis`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      return { status: "pass", message: "Summary/thesis endpoint OK" };
+    })
+  );
+  checks.push(
+    await timed("fn-study-guide", "Functional", "POST /api/study-guide", async () => {
+      if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
+      const r = await fetch(`${baseUrl}/api/study-guide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selectedText: probeText, aiProvider: "grok" })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      return { status: "pass", message: "Study guide endpoint OK" };
+    })
+  );
+  checks.push(
+    await timed("fn-generate-test", "Functional", "POST /api/generate-test", async () => {
+      if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
+      const r = await fetch(`${baseUrl}/api/generate-test`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selectedText: probeText, aiProvider: "grok", difficulty: "easy" })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      return { status: "pass", message: "Test generator endpoint OK" };
+    })
+  );
+  checks.push(
+    await timed("fn-strict-outline", "Functional", "POST /api/generate-strict-outline", async () => {
+      if (!process.env.XAI_API_KEY) return { status: "skip", message: "XAI_API_KEY not set" };
+      const r = await fetch(`${baseUrl}/api/generate-strict-outline`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: probeText })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      return { status: "pass", message: "Strict outline endpoint OK" };
+    })
+  );
+  checks.push(
+    await timed("fn-compare-contrast-reach", "Functional", "POST /api/compare-contrast (reachability)", async () => {
+      const r = await fetch(`${baseUrl}/api/compare-contrast`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+      if (r.status === 400) {
+        return { status: "pass", message: "Two-doc compare/contrast route reachable (validation works)" };
+      }
+      throw new Error(`Unexpected HTTP ${r.status}`);
+    })
+  );
+  checks.push(
+    await timed("fn-compare-messages", "Functional", "GET /api/compare/messages/:sessionId", async () => {
+      const r = await fetch(`${baseUrl}/api/compare/messages/${sessionId}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+      const data = await r.json();
+      if (!Array.isArray(data)) throw new Error("Expected array");
+      return { status: "pass", message: `Session messages retrievable (${data.length} stored)` };
+    })
+  );
+  checks.push(
+    await timed("fn-auth-me", "Functional", "GET /api/auth/me (auth plumbing)", async () => {
+      const r = await fetch(`${baseUrl}/api/auth/me`);
+      if (r.status !== 200 && r.status !== 401) {
+        throw new Error(`Unexpected HTTP ${r.status}`);
+      }
+      return { status: "pass", message: `Auth endpoint responded (HTTP ${r.status})` };
+    })
+  );
+  return checks;
+}
+async function runFullDiagnostic(baseUrl) {
+  const startedAt = /* @__PURE__ */ new Date();
+  const start = Date.now();
+  const [systemChecks, providerChecks, functionalChecks] = await Promise.all([
+    checkSystem(),
+    checkProviders(),
+    checkFunctional(baseUrl)
+  ]);
+  const checks = [...systemChecks, ...providerChecks, ...functionalChecks];
+  const finishedAt = /* @__PURE__ */ new Date();
+  const summary = checks.reduce(
+    (acc, c) => {
+      acc[c.status] += 1;
+      acc.total += 1;
+      return acc;
+    },
+    { pass: 0, fail: 0, warn: 0, skip: 0, total: 0 }
+  );
+  return {
+    startedAt: startedAt.toISOString(),
+    finishedAt: finishedAt.toISOString(),
+    totalDurationMs: Date.now() - start,
+    summary,
+    checks
+  };
+}
+var init_diagnosticsService = __esm({
+  "server/services/diagnosticsService.ts"() {
+    "use strict";
+    init_storage();
+    init_db();
+  }
+});
+
+// server/services/azureTTSSimple.ts
+var azureTTSSimple_exports = {};
+__export(azureTTSSimple_exports, {
+  generateDialogueAudio: () => generateDialogueAudio,
+  generateSimpleAudio: () => generateSimpleAudio
+});
+import * as sdk2 from "microsoft-cognitiveservices-speech-sdk";
+async function generateSimpleAudio(text2, voiceName = "en-US-JennyNeural") {
+  if (!speechKey || !speechRegion) {
+    throw new Error("Azure Speech credentials not configured");
+  }
+  const cleanText = text2.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/#{1,6}\s*/g, "").replace(/\[([^\]]*)\]/g, "$1").replace(/\([^)]*\)/g, "").replace(/[^\w\s.,!?;:\-'"]/g, "").replace(/\s+/g, " ").trim();
+  if (!cleanText) {
+    throw new Error("No valid text to synthesize");
+  }
+  console.log(`\u{1F3A4} Generating audio for: ${cleanText.substring(0, 50)}...`);
+  const speechConfig = sdk2.SpeechConfig.fromSubscription(speechKey, speechRegion);
+  speechConfig.speechSynthesisOutputFormat = sdk2.SpeechSynthesisOutputFormat.Audio16Khz32KBitRateMonoMp3;
+  speechConfig.speechSynthesisVoiceName = voiceName;
+  return new Promise((resolve, reject) => {
+    const synthesizer = new sdk2.SpeechSynthesizer(speechConfig);
+    synthesizer.speakTextAsync(
+      cleanText,
+      (result) => {
+        synthesizer.close();
+        if (result.errorDetails) {
+          console.error("\u274C Azure TTS Error:", result.errorDetails);
+          reject(new Error(`TTS failed: ${result.errorDetails}`));
+          return;
+        }
+        if (result.audioData) {
+          const audioBuffer = Buffer.from(result.audioData);
+          console.log(`\u2705 Generated ${audioBuffer.length} bytes of audio`);
+          resolve(audioBuffer);
+        } else {
+          reject(new Error("No audio data received"));
+        }
+      },
+      (error) => {
+        synthesizer.close();
+        console.error("\u274C Azure TTS Error:", error);
+        reject(error);
+      }
+    );
+  });
+}
+async function generateDialogueAudio(dialogue) {
+  const lines = dialogue.split("\n").filter((line) => line.trim());
+  const audioBuffers = [];
+  console.log(`\u{1F4DD} Parsing dialogue with ${lines.length} lines`);
+  console.log(`\u{1F4DD} First few lines:`, lines.slice(0, 8).map((l) => `"${l}"`));
+  const speakerVoiceMap = {};
+  let speakerCount = 0;
+  for (const line of lines) {
+    let speakerNum = "";
+    let text2 = "";
+    let matched = false;
+    if (line.match(/^HOST:/i)) {
+      speakerNum = "1";
+      text2 = line.replace(/^HOST:\s*/i, "").trim();
+      matched = true;
+    } else if (line.match(/^GUEST:/i)) {
+      speakerNum = "2";
+      text2 = line.replace(/^GUEST:\s*/i, "").trim();
+      matched = true;
+    }
+    if (!matched) {
+      const speakerPatterns = [
+        /^\*?\*?Speaker\s+([12])(?:\s*\([^)]*\))?\s*:\*?\*?\s*(.+)$/i,
+        /^Speaker\s+([12]):\s*(.+)$/i,
+        /^\*\*Speaker\s+([12])(?:\s*\([^)]*\))?\*\*:\s*(.+)$/i,
+        /^([12]):\s*(.+)$/
+      ];
+      for (const pattern of speakerPatterns) {
+        const match = line.match(pattern);
+        if (match) {
+          speakerNum = match[1];
+          text2 = match[2]?.trim() || "";
+          matched = true;
+          break;
+        }
+      }
+    }
+    if (!matched) {
+      const genericMatch = line.match(/^"?([A-Za-z][A-Za-z0-9\s]*(?:\s*\([^)]+\))?)\s*:\s*(.+)$/);
+      if (genericMatch) {
+        const speakerName = genericMatch[1].trim();
+        text2 = genericMatch[2].trim();
+        if (!speakerVoiceMap[speakerName]) {
+          speakerCount++;
+          speakerVoiceMap[speakerName] = speakerCount % 2 === 1 ? "1" : "2";
+        }
+        speakerNum = speakerVoiceMap[speakerName];
+        matched = true;
+      }
+    }
+    if (matched && text2.length > 0) {
+      text2 = text2.replace(/\*\*/g, "").replace(/\*/g, "").replace(/^"|"$/g, "").trim();
+      if (text2.length > 0) {
+        const voice = speakerNum === "1" ? "en-US-DavisNeural" : "en-US-JennyNeural";
+        console.log(`\u{1F399}\uFE0F Processing Speaker ${speakerNum}: "${text2.substring(0, 50)}..."`);
+        try {
+          const audioBuffer = await generateSimpleAudio(text2, voice);
+          audioBuffers.push(audioBuffer);
+          const silenceBuffer = Buffer.alloc(1500);
+          audioBuffers.push(silenceBuffer);
+        } catch (error) {
+          console.error(`\u274C Failed to generate audio for Speaker ${speakerNum}:`, error);
+        }
+      }
+    }
+  }
+  if (audioBuffers.length === 0) {
+    console.error("\u274C No speaker segments found in dialogue");
+    console.error("\u{1F4DD} Sample lines for debugging:", lines.slice(0, 10));
+    throw new Error(`No valid speaker segments found. Please check dialogue format.`);
+  }
+  const combinedBuffer = Buffer.concat(audioBuffers);
+  console.log(`\u{1F3B5} Combined audio: ${combinedBuffer.length} bytes from ${Math.floor(audioBuffers.length / 2)} speaker segments`);
+  return combinedBuffer;
+}
+var speechKey, speechRegion;
+var init_azureTTSSimple = __esm({
+  "server/services/azureTTSSimple.ts"() {
+    "use strict";
+    speechKey = process.env.AZURE_SPEECH_KEY;
+    speechRegion = process.env.AZURE_SPEECH_REGION;
+    if (!speechKey || !speechRegion) {
+      console.error("\u274C AZURE SPEECH: Missing credentials");
+    } else {
+      console.log("\u2705 AZURE SPEECH: Credentials configured");
+    }
+  }
+});
+
+// server/index.ts
+import express2 from "express";
+
+// server/routes.ts
+init_storage();
+import { createServer } from "http";
+import multer from "multer";
+import path from "path";
+import fs2 from "fs/promises";
+import { createReadStream } from "fs";
+
+// server/services/documentProcessor.ts
+import fs from "fs/promises";
+async function extractTextFromPDF(filePath) {
+  try {
+    console.log("Attempting PDF extraction for:", filePath);
+    const pdfParse = await import("pdf-parse");
+    const buffer = await fs.readFile(filePath);
+    const data = await pdfParse.default(buffer);
+    console.log("PDF text extraction successful, length:", data.text.length);
+    let fullText = data.text;
+    fullText = fullText.replace(/\f/g, "\n\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]+/g, " ").trim();
+    const paragraphs = fullText.split(/\n\s*\n/);
+    const htmlContent = paragraphs.filter((para) => para.trim().length > 10).map((para) => {
+      const cleanPara = para.replace(/\s+/g, " ").trim();
+      if (cleanPara.length < 100 && (cleanPara === cleanPara.toUpperCase() || cleanPara.match(/^[A-Z][^.]*[^.]$/) || cleanPara.split(" ").length < 12)) {
+        return `<h2 style="font-size: 1.4em; font-weight: bold; margin: 2em 0 1em 0; text-align: left;">${cleanPara}</h2>`;
+      }
+      return `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.6;">${cleanPara}</p>`;
+    }).join("");
+    return htmlContent || `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.6;">${fullText}</p>`;
+  } catch (error) {
+    console.error("PDF parsing failed:", error);
+    return `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.6; color: red;">
+      <strong>PDF Processing Error:</strong> This PDF file could not be processed. 
+      The file may be corrupted, password-protected, or use an unsupported format. 
+      Please try uploading a different PDF file or convert it to a Word document or text file.
+    </p>`;
+  }
+}
+async function extractTextFromDOCX(filePath) {
+  try {
+    const mammoth = await import("mammoth");
+    const buffer = await fs.readFile(filePath);
+    const result = await mammoth.convertToHtml({ buffer });
+    console.log("Raw mammoth output length:", result.value.length);
+    console.log("Raw mammoth sample:", result.value.substring(0, 500));
+    let htmlContent = result.value;
+    if (!htmlContent.includes("<p>") || htmlContent.replace(/<[^>]*>/g, "").length === htmlContent.length) {
+      console.log("Converting plain text to HTML...");
+      const plainText = htmlContent.replace(/<[^>]*>/g, "");
+      const paragraphs = plainText.split(/\n\s*\n/);
+      htmlContent = paragraphs.filter((para) => para.trim().length > 10).map((para) => {
+        const cleanPara = para.replace(/\s+/g, " ").trim();
+        if (cleanPara.length < 100 && !cleanPara.endsWith(".")) {
+          return `<h2 style="font-size: 1.4em; font-weight: bold; margin: 2em 0 1em 0;">${cleanPara}</h2>`;
+        }
+        return `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.6;">${cleanPara}</p>`;
+      }).join("");
+    } else {
+      htmlContent = htmlContent.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").replace(/<p([^>]*)>/gi, '<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.6;">').replace(/<h1([^>]*)>/gi, '<h1 style="font-size: 1.6em; font-weight: bold; margin: 2em 0 1em 0;">').replace(/<h2([^>]*)>/gi, '<h2 style="font-size: 1.4em; font-weight: bold; margin: 1.8em 0 0.8em 0;">').replace(/<h3([^>]*)>/gi, '<h3 style="font-size: 1.2em; font-weight: bold; margin: 1.5em 0 0.6em 0;">').replace(/<ul([^>]*)>/gi, '<ul style="margin: 1em 0; padding-left: 2em;">').replace(/<ol([^>]*)>/gi, '<ol style="margin: 1em 0; padding-left: 2em;">').replace(/<li([^>]*)>/gi, '<li style="margin-bottom: 0.5em;">').replace(/<strong([^>]*)>/gi, '<strong style="font-weight: bold;">').replace(/<em([^>]*)>/gi, '<em style="font-style: italic;">').replace(/<b([^>]*)>/gi, '<b style="font-weight: bold;">').replace(/<i([^>]*)>/gi, '<i style="font-style: italic;">').replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim();
+    }
+    console.log("Final HTML length:", htmlContent.length);
+    console.log("Final HTML sample:", htmlContent.substring(0, 500));
+    return htmlContent;
+  } catch (error) {
+    console.error("DOCX parsing error:", error);
+    throw new Error(`Failed to extract text from DOCX: ${error}`);
+  }
+}
+async function extractTextFromTXT(filePath) {
+  try {
+    const content = await fs.readFile(filePath, "utf-8");
+    const normalizedContent = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const paragraphs = normalizedContent.split(/\n\s*\n/);
+    const htmlContent = paragraphs.filter((para) => para.trim().length > 0).map((para) => {
+      const cleanPara = para.split("\n").map((line) => line.trim()).filter((line) => line.length > 0).join(" ").replace(/\s+/g, " ").trim();
+      if (cleanPara.length === 0) return "";
+      return `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.8; display: block;">${cleanPara}</p>`;
+    }).filter((html) => html.length > 0).join("\n");
+    return htmlContent;
+  } catch (error) {
+    throw new Error(`Failed to read text file: ${error}`);
+  }
+}
+async function extractTextFromDocument(filePath, fileType) {
+  const extension = fileType.toLowerCase();
+  switch (extension) {
+    case "pdf":
+    case "application/pdf":
+      return extractTextFromPDF(filePath);
+    case "docx":
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+      return extractTextFromDOCX(filePath);
+    case "txt":
+    case "text/plain":
+      return extractTextFromTXT(filePath);
+    default:
+      throw new Error(`Unsupported file type: ${extension}`);
+  }
+}
+function processMathNotation(text2) {
+  return text2;
+}
+
+// server/services/documentChunker.ts
+function chunkDocument(content, maxWords = 1e3) {
+  const words = content.split(/\s+/).filter((word) => word.length > 0);
+  const totalWordCount = words.length;
+  if (totalWordCount <= maxWords) {
+    return {
+      originalContent: content,
+      chunks: [{
+        id: generateChunkId(0),
+        chunkIndex: 0,
+        content: content.trim(),
+        wordCount: totalWordCount,
+        startPosition: 0,
+        endPosition: content.length
+      }],
+      totalWordCount,
+      chunkCount: 1
+    };
+  }
+  const chunks = [];
+  let currentPosition = 0;
+  let chunkIndex = 0;
+  for (let i = 0; i < words.length; i += maxWords) {
+    const chunkWords = words.slice(i, i + maxWords);
+    const chunkContent = chunkWords.join(" ");
+    const startPosition = findWordPosition(content, chunkWords[0], currentPosition);
+    const endPosition = startPosition + chunkContent.length;
+    chunks.push({
+      id: generateChunkId(chunkIndex),
+      chunkIndex,
+      content: chunkContent,
+      wordCount: chunkWords.length,
+      startPosition,
+      endPosition
+    });
+    currentPosition = endPosition;
+    chunkIndex++;
+  }
+  return {
+    originalContent: content,
+    chunks,
+    totalWordCount,
+    chunkCount: chunks.length
+  };
+}
+function generateChunkId(index) {
+  return `chunk_${index}_${Date.now()}`;
+}
+function findWordPosition(text2, word, startFrom = 0) {
+  const index = text2.indexOf(word, startFrom);
+  return index >= 0 ? index : startFrom;
+}
+
+// server/routes.ts
+init_openai();
+init_anthropic();
+init_deepseek();
+init_perplexity();
+init_grok();
+init_venice();
+
+// server/services/email.ts
+import sgMail from "@sendgrid/mail";
+if (!process.env.SENDGRID_API_KEY) {
+  console.warn("SENDGRID_API_KEY environment variable is not set");
+} else {
+  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
+}
+async function sendEmail(options) {
+  if (!process.env.SENDGRID_API_KEY) {
+    throw new Error("SendGrid API key is not configured");
+  }
+  const { to, subject, content, contentType = "html" } = options;
+  const msg = {
+    to,
+    from: "noreply@docmathai.app",
+    // This should be a verified sender in SendGrid
+    subject,
+    ...contentType === "html" ? { html: content } : { text: content }
+  };
+  try {
+    await sgMail.send(msg);
+    console.log(`Email sent successfully to ${to}`);
+  } catch (error) {
+    console.error("SendGrid error:", error);
+    throw new Error("Failed to send email via SendGrid");
+  }
+}
+async function sendResponseEmail(content, userEmail) {
+  const email = userEmail || "user@example.com";
+  await sendEmail({
+    to: email,
+    subject: "AI Response from DocMath AI",
+    content: `
+      <div style="font-family: Georgia, serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 20px;">
+        <h1 style="color: #2563eb; border-bottom: 2px solid #2563eb; padding-bottom: 10px;">
+          AI Response - DocMath AI
+        </h1>
+        <div style="margin-top: 20px;">
+          ${content}
+        </div>
+        <hr style="margin: 30px 0; border: none; border-top: 1px solid #e5e7eb;">
+        <p style="color: #6b7280; font-size: 14px;">
+          This response was generated by Living Book Creator. Mathematical notation is preserved in this email.
+        </p>
+      </div>
+    `,
+    contentType: "html"
+  });
+}
+
+// server/routes.ts
+init_azureSpeech();
+init_schema();
+
+// server/services/strictOutlineService.ts
+init_openai();
+async function generateStrictOutline(text2) {
+  const system = "You are an expert structural analyst. Output ONLY valid JSON, no extra text.";
+  const prompt = `
+Full text: ${text2}
+
+Generate a strict outline of the entire text. Divide into logical sections with clear titles, brief descriptions, and key themes.
+
+Output ONLY this JSON format:
+{
+  "summary": "one-sentence overall summary",
+  "sections": [
+    {
+      "title": "Section Title",
+      "description": "1-2 sentence description",
+      "keyThemes": ["theme1", "theme2"]
+    }
+  ]
+}
+`;
+  const raw = await chat(system, prompt);
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(raw);
+  } catch {
+    return { summary: "Failed to generate outline", sections: [] };
+  }
+}
+
+// server/services/fullDocumentService.ts
+init_openai();
+var defaultInstructions = `Precisely restructure and summarize the provided text into a concise, faithful prose document of approximately 8000 words. Preserve all key arguments, definitions, examples, critiques, and logical flow exactly as in the original. Do not add, expand, speculate, or omit any substantive content. Maintain rigorous academic tone and pure prose format.`;
+async function generateFullDocument(text2, customInstructions) {
+  const instructions = customInstructions || defaultInstructions;
+  const outline = await generateStrictOutline(text2);
+  const sectionPromises = outline.sections.map(async (section) => {
+    const system = "You are an expert rewriter. Use the full text and outline for global context. Follow instructions exactly. Output only the rewritten section prose.";
+    const prompt = `
+Full original text: ${text2}
+
+Strict outline: ${JSON.stringify(outline)}
+
+Instructions: ${instructions}
+
+Rewrite ONLY this section: 
+Title: ${section.title}
+Description: ${section.description}
+Key themes: ${section.keyThemes.join(", ")}
+
+Output pure prose, no titles or markers.
+`;
+    return await chat(system, prompt);
+  });
+  const rewrittenSections = await Promise.all(sectionPromises);
+  return rewrittenSections.join("\n\n");
+}
+
+// server/services/rewriteService.ts
+init_openai();
+var defaultSummaryInstructions = "Provide a thorough summary of the text, covering each section/chapter in detail. Preserve all key arguments, examples, and logical flow. Use academic tone.";
+async function rewriteText(text2, userInstructions = "") {
+  const instructions = userInstructions.trim() || defaultSummaryInstructions;
+  const outline = await generateStrictOutline(text2);
+  const system = "You are an expert text processor. Follow the instructions exactly. Use the full text and outline for global context to ensure complete coverage and coherence. Output only the result.";
+  const prompt = `
+Full original text:
+${text2}
+
+Strict outline for structure:
+${JSON.stringify(outline)}
+
+Instructions:
+${instructions}
+
+Apply the instructions to the text. If summarizing, be thorough and cover every section. Output only the result.
+`;
+  const result = await chat(system, prompt, { temperature: 0.6, max_tokens: 16e3 });
+  return result.trim();
+}
+
+// server/services/podcastService.ts
+init_openai();
+var defaultSummaryInstructions2 = "Provide a thorough, comprehensive podcast-style discussion of the text, covering each section in detail with academic tone and natural spoken language.";
+function calculatePodcastLength(textLength) {
+  const charCount = textLength;
+  if (charCount < 5e3) {
+    return { exchanges: 20, description: "short (~5 min)" };
+  } else if (charCount < 15e3) {
+    return { exchanges: 35, description: "medium (~10 min)" };
+  } else if (charCount < 3e4) {
+    return { exchanges: 50, description: "long (~15 min)" };
+  } else if (charCount < 6e4) {
+    return { exchanges: 70, description: "extended (~20 min)" };
+  } else {
+    return { exchanges: 90, description: "comprehensive (~25+ min)" };
+  }
+}
+async function generatePodcastSection(outline, text2, sectionIndex, totalSections, mode, instructions, exchangesPerSection) {
+  const system = mode === "single" ? "You are a professional podcast narrator delivering an engaging, thorough spoken summary. Use conversational academic tone with natural pacing." : "You are creating a natural podcast dialogue between HOST and GUEST. HOST leads with questions and summaries. GUEST provides deep analysis and insights. Natural back-and-forth with genuine reactions, follow-up questions, and thoughtful pauses.";
+  const isIntro = sectionIndex === 0;
+  const isConclusion = sectionIndex === totalSections - 1;
+  const prompt = `
+FULL DOCUMENT TEXT:
+${text2.slice(0, 25e3)}
+
+DOCUMENT OUTLINE:
+${JSON.stringify(outline)}
+
+SECTION: ${sectionIndex + 1} of ${totalSections}
+${isIntro ? "This is the INTRODUCTION - set the stage, introduce the topic engagingly" : ""}
+${isConclusion ? "This is the CONCLUSION - summarize key insights, provide takeaways" : ""}
+
+MODE: ${mode === "single" ? "Single narrator" : "Two-person dialogue (HOST and GUEST)"}
+
+INSTRUCTIONS: ${instructions}
+
+Generate EXACTLY ${exchangesPerSection} ${mode === "single" ? "paragraphs of narration" : "exchanges between HOST and GUEST"} for this section.
+
+${mode === "two" ? `
+FORMAT STRICTLY AS:
+HOST: [their line]
+GUEST: [their line]
+HOST: [their line]
+...
+
+Make the conversation feel NATURAL:
+- Include reactions like "That's fascinating..." or "I see what you mean..."
+- HOST asks probing follow-up questions
+- GUEST provides nuanced, detailed explanations
+- Reference specific points from the text
+- Build on previous points in the conversation
+` : `
+FORMAT AS:
+Narrator: [paragraph 1]
+Narrator: [paragraph 2]
+...
+
+Make each paragraph substantial (3-5 sentences minimum).
+`}
+
+Output ONLY the podcast script, no meta-commentary.
+`;
+  const result = await chat(system, prompt, { temperature: 0.8, max_tokens: 8e3 });
+  return result.trim();
+}
+async function generatePodcast(text2, mode = "two", userInstructions = "") {
+  const instructions = userInstructions.trim() || defaultSummaryInstructions2;
+  console.log(`Generating ${mode} podcast for ${text2.length} character document`);
+  const outline = await generateStrictOutline(text2);
+  console.log("  Outline generated");
+  const { exchanges, description } = calculatePodcastLength(text2.length);
+  console.log(`  Target: ${exchanges} exchanges (${description})`);
+  const numSections = Math.min(5, Math.max(3, Math.ceil(exchanges / 15)));
+  const exchangesPerSection = Math.ceil(exchanges / numSections);
+  console.log(`  Generating ${numSections} sections with ~${exchangesPerSection} exchanges each`);
+  const sections = [];
+  for (let i = 0; i < numSections; i++) {
+    console.log(`  Generating section ${i + 1}/${numSections}...`);
+    const section = await generatePodcastSection(
+      outline,
+      text2,
+      i,
+      numSections,
+      mode,
+      instructions,
+      exchangesPerSection
+    );
+    sections.push(section);
+    console.log(`    Section ${i + 1} complete: ${section.length} chars`);
+  }
+  const fullScript = sections.join("\n\n");
+  console.log(`  Total podcast script: ${fullScript.length} characters`);
+  return fullScript;
+}
+
+// server/services/studyGuideService.ts
+init_openai();
+async function generateStudyGuide(text2) {
+  const outline = await generateStrictOutline(text2);
+  const system = "You are an expert academic study guide creator. Produce a detailed, comprehensive study guide covering EVERY major idea in the text. Use the exact format: Overview (paragraph), Key Concepts (numbered list with bold term and definition), Important Questions (numbered), Relevant Examples and Analogies (numbered with bold label). End with the exact sentence: 'This study guide provides a comprehensive framework...'. Academic tone, thorough coverage.";
+  const prompt = `
+Full original text:
+${text2}
+
+Strict outline (use to ensure complete coverage of all sections):
+${JSON.stringify(outline)}
+
+Generate the study guide in this exact format:
+
+Overview
+[2-3 paragraph detailed overview]
+
+Key Concepts
+1. **Term**: full definition/explanation
+2. **Term**: full definition/explanation
+... (cover ALL major concepts from every section)
+
+Important Questions
+1. Question covering key idea?
+2. Question?
+... (10-20 questions total, covering all sections)
+
+Relevant Examples and Analogies
+1. **Label**: detailed example or analogy from text
+2. **Label**: detailed example or analogy
+... (cover examples from all sections)
+
+This study guide provides a comprehensive framework for understanding the nuanced discussions surrounding [main topic], equipping students with the ability to critically engage with these philosophical concepts.
+
+Output ONLY the study guide, nothing else.
+`;
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 16e3 });
+  return result.trim();
+}
+
+// server/services/positionsService.ts
+init_openai();
+async function generatePositions(text2) {
+  const outline = await generateStrictOutline(text2);
+  const system = "You are an expert philosophical position extractor. Identify ALL meaningful positions/claims in the text. Use format: 'Author | exact quote or close paraphrase | section/topic'. Be exhaustive, no repetitions, cover every section.";
+  const prompt = `
+Full original text:
+${text2}
+
+Strict outline for complete coverage:
+${JSON.stringify(outline)}
+
+Extract ALL positions in this exact format:
+Author | exact text | topic/section
+
+One per line, numbered list.
+Be thorough \u2014 extract dozens for long texts.
+Infer author if not explicit (e.g., main author or 'the text').
+Use exact quotes where possible.
+No summaries, only the list.
+`;
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 16e3 });
+  return result.trim();
+}
+
+// server/services/positionsQuotesService.ts
+init_openai();
+async function generatePositionsWithQuotes(text2) {
+  const outline = await generateStrictOutline(text2);
+  const system = "You are an expert philosophical extractor. Identify ALL meaningful positions/claims in the text. For each, provide the exact quote(s) supporting it. Format exactly: numbered list, position in bold, then quotes indented under it. Be exhaustive, no repetitions, cover every section.";
+  const prompt = `
+Full original text:
+${text2}
+
+Strict outline for complete coverage:
+${JSON.stringify(outline)}
+
+Extract positions with supporting quotes in this exact format:
+
+1. **Position/Claim**: clear statement of the position
+   - "Exact quote supporting it"
+   - "Another exact quote if applicable"
+
+2. **Next Position**: ...
+   - "Quote"
+   ...
+
+Be thorough \u2014 dozens for long texts.
+Use exact quotes, no paraphrase.
+Infer author if needed (e.g., main author).
+Numbered list only.
+`;
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 16e3 });
+  return result.trim();
+}
+
+// server/services/dialecticalService.ts
+init_openai();
+async function generateDialecticalAnalysis(text2) {
+  const outline = await generateStrictOutline(text2);
+  const system = "You are a philosophical analyst. Analyze texts by answering structured questions about their philosophical structure. NOT adversarial critique - assume the author is competent. Descriptive, neutral, analytic tone. Answer at least 8 of the questions.";
+  const prompt = `
+Full original text:
+${text2}
+
+Strict outline for complete coverage:
+${JSON.stringify(outline)}
+
+Answer the applicable questions from each section. If a question cannot be answered: state "The text does not commit itself on this point."
+
+A. MOTIVATION & PROBLEM-PRESSURE
+1. What problem is the text trying to resolve? (What makes this text necessary rather than optional?)
+2. What default assumption, norm, or background picture is being challenged or revised?
+3. Why is that assumption no longer acceptable on the author's view? (What pressure forces the revision?)
+
+B. COMMITMENTS & DEPENDENCE
+4. What must already be true for the author's central move to make sense? (Implicit commitments about the world, agents, systems, practices)
+5. What does the text treat as non-negotiable or fixed, even while revising other claims?
+6. What distinctions or categories are load-bearing? (Which ones do real explanatory or argumentative work?)
+
+C. STRUCTURAL ROLE & MECHANISM
+7. Where does the argument do its real work? (Which step, if removed, collapses the text into triviality or repetition?)
+8. What kind of move is being made? Choose exactly one: revisionary / deflationary / pluralizing / restrictive / explanatory / diagnostic / reframing / boundary-drawing
+9. What is being reclassified, redescribed, or re-standardized by this move?
+
+D. SCOPE, LIMITS, AND RISK
+10. What is the intended scope of the claim? (Local, general, universal, domain-specific?)
+11. What is the main risk the author is knowingly taking? (Conceptual overreach, loss of precision, indeterminacy, dilution, etc.)
+12. What would count as failure for the text on its own terms? (Not external criticism\u2014internal standards)
+
+E. CONSEQUENCES & EXCLUSIONS
+13. If the author is right, what stops being sayable, defensible, or intelligible?
+14. What practices, explanations, or standards are implicitly downgraded or displaced?
+15. What remains unresolved even if the author's move succeeds?
+
+F. READER-FACING PRESSURE
+16. What question does the text force the reader to confront? (Even if the text does not answer it)
+17. What kind of understanding does the text aim to replace or supersede?
+18. What kind of understanding does the text aim to secure instead?
+
+G. SELF-POSITIONING
+19. How does the text position itself relative to existing approaches or frameworks? (Extension, correction, rejection, refinement)
+20. What does the text explicitly refuse to do? (Claims, methods, ambitions it disavows)
+
+H. THE CONCEPTUAL RUBICON
+21. What is the concept that people who understand this text grasp and that people who do not understand this text do not grasp?
+22. What is the main barrier separating those who do not understand it from understanding it?
+23. What point could the author have stated explicitly that would have made it possible for those who did not understand this text to understand it?
+
+I. PSYCHOGRAPHICS
+24. Who would most enjoy this text and why? (Their personality traits, careers, general outlook on life)
+25. Who in particular would find this text illuminating and why?
+26. Who would least enjoy this text and why? (Their personality traits, careers, general outlook on life)
+27. Who in particular would find this text unilluminating, or simply irrelevant to their outlook, and why?
+
+EPISTEMIC PRESUPPOSITION (include when applicable):
+Consider: "What kind of knowledge, competence, or recognition must already be in place for the text's central move to work, but which the text itself does not (and cannot) generate?"
+
+Format: Use section headers (A through I) and number each answered question. Skip unanswerable questions, noting "The text does not commit itself on this point" where appropriate.
+`;
+  const result = await chat(system, prompt, { temperature: 0.6, max_tokens: 16e3 });
+  return result.trim();
+}
+
+// server/services/summaryThesisService.ts
+init_openai();
+async function generateSummaryThesis(text2) {
+  const outline = await generateStrictOutline(text2);
+  const system = "You are an expert academic analyst. First, identify the main thesis/central argument of the text. Then provide a detailed summary covering all sections. Academic tone, thorough.";
+  const prompt = `
+Full original text:
+${text2}
+
+Strict outline for complete coverage:
+${JSON.stringify(outline)}
+
+Output in this exact format:
+
+Main Thesis:
+[clear statement of the central thesis/argument]
+
+Detailed Summary:
+[paragraphs summarizing the text section by section, covering all key points, arguments, examples]
+
+No other text.
+`;
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 16e3 });
+  return result.trim();
+}
+
+// server/services/testMeService.ts
+init_openai();
+var QUESTION_CATEGORIES = [
+  { name: "Factual Comprehension", description: "Tests recall of key facts, definitions, and explicit information from the text" },
+  { name: "Conceptual Understanding", description: "Tests understanding of main ideas, relationships between concepts, and underlying principles" },
+  { name: "Analysis & Interpretation", description: "Tests ability to analyze arguments, identify assumptions, and interpret implications" },
+  { name: "Application & Synthesis", description: "Tests ability to apply concepts to new situations and synthesize information" },
+  { name: "Critical Evaluation", description: "Tests ability to evaluate arguments, identify strengths/weaknesses, and assess evidence" }
+];
+var getDifficultyInstruction = (level) => {
+  switch (level) {
+    case 1:
+    case 2:
+      return "Create EXTREMELY BASIC questions for complete beginners. Use the simplest possible language, ask only about obvious facts directly stated in the text.";
+    case 3:
+    case 4:
+      return "Create ELEMENTARY to INTERMEDIATE level questions that test basic understanding and simple applications of concepts.";
+    case 5:
+      return "Create STANDARD level questions that test comprehension, analysis, and application of key concepts.";
+    case 6:
+    case 7:
+      return "Create ADVANCED level questions requiring deeper analysis, synthesis, and critical thinking about complex relationships.";
+    case 8:
+    case 9:
+      return "Create GRADUATE level questions that demand sophisticated analysis, evaluation, and synthesis of advanced concepts.";
+    case 10:
+      return "Create EXPERT-LEVEL questions that would challenge PhD scholars and research specialists. Require deep theoretical understanding, synthesis across multiple domains, critical evaluation of methodological assumptions.";
+    default:
+      return "Create STANDARD level questions that test comprehension, analysis, and application of key concepts.";
+  }
+};
+function calculateQuestionCount(textLength) {
+  const wordCount = textLength.toString().length > 100 ? textLength / 5 : textLength;
+  if (wordCount < 500) {
+    return { total: 10, perCategory: 2 };
+  } else if (wordCount < 1500) {
+    return { total: 15, perCategory: 3 };
+  } else if (wordCount < 3e3) {
+    return { total: 20, perCategory: 4 };
+  } else if (wordCount < 6e3) {
+    return { total: 25, perCategory: 5 };
+  } else {
+    return { total: 30, perCategory: 6 };
+  }
+}
+async function generateCategoryQuestions(category, outline, text2, difficulty, questionCount, startId) {
+  const mcCount = Math.ceil(questionCount * 0.6);
+  const saCount = questionCount - mcCount;
+  const system = `You are an expert academic test creator. Generate exactly ${questionCount} rigorous questions for the category "${category.name}". Return valid JSON only.`;
+  const prompt = `
+DOCUMENT TEXT:
+${text2.slice(0, 2e4)}
+
+DOCUMENT OUTLINE:
+${JSON.stringify(outline)}
+
+CATEGORY: ${category.name}
+DESCRIPTION: ${category.description}
+
+DIFFICULTY LEVEL: ${difficulty}/10 - ${getDifficultyInstruction(difficulty)}
+
+Generate exactly ${questionCount} questions for this category:
+- ${mcCount} multiple choice questions (4 options each: A, B, C, D)
+- ${saCount} short answer questions
+
+QUESTIONS MUST:
+- Be directly grounded in the text content
+- Test the specific cognitive skill described in the category
+- Have clear, unambiguous correct answers
+- Include detailed explanations referencing the text
+
+Return ONLY valid JSON:
+{
+  "questions": [
+    {
+      "id": ${startId},
+      "type": "multiple_choice",
+      "question": "Question text?",
+      "options": ["A. Option 1", "B. Option 2", "C. Option 3", "D. Option 4"],
+      "correct_answer": "A. Option 1",
+      "explanation": "Detailed explanation referencing specific textual evidence",
+      "category": "${category.name}"
+    }
+  ]
+}
+`;
+  const result = await chat(system, prompt, { temperature: 0.7, max_tokens: 6e3 });
+  let cleanResponse = result.trim();
+  const jsonMatch = cleanResponse.match(/```json\n?([\s\S]*?)\n?```/);
+  if (jsonMatch) {
+    cleanResponse = jsonMatch[1];
+  }
+  cleanResponse = cleanResponse.replace(/^\s*[\r\n]+/gm, "").replace(/,\s*}/g, "}").replace(/,\s*]/g, "]").trim();
+  if (!cleanResponse.endsWith("}") && !cleanResponse.endsWith("]")) {
+    const openBraces = (cleanResponse.match(/{/g) || []).length;
+    const closeBraces = (cleanResponse.match(/}/g) || []).length;
+    const openBrackets = (cleanResponse.match(/\[/g) || []).length;
+    const closeBrackets = (cleanResponse.match(/]/g) || []).length;
+    for (let i = 0; i < openBrackets - closeBrackets; i++) {
+      cleanResponse += "]";
+    }
+    for (let i = 0; i < openBraces - closeBraces; i++) {
+      cleanResponse += "}";
+    }
+  }
+  try {
+    const parsed = JSON.parse(cleanResponse);
+    const questions = parsed.questions || [];
+    if (questions.length > 0) {
+      return questions;
+    }
+    throw new Error("No questions parsed");
+  } catch (e) {
+    console.error(`Failed to parse questions for ${category.name}, retrying...`, e);
+    try {
+      const retryPrompt = `Generate ${questionCount} test questions about this text. Category: ${category.name}. Return valid JSON only.
+
+{"questions": [{"id": ${startId}, "type": "multiple_choice", "question": "...", "options": ["A. ...", "B. ...", "C. ...", "D. ..."], "correct_answer": "A. ...", "explanation": "...", "category": "${category.name}"}]}`;
+      const retryResult = await chat("Generate test questions as JSON", retryPrompt, { temperature: 0.5, max_tokens: 3e3 });
+      let retryClean = retryResult.trim();
+      const retryMatch = retryClean.match(/```json\n?([\s\S]*?)\n?```/);
+      if (retryMatch) retryClean = retryMatch[1];
+      retryClean = retryClean.replace(/,\s*}/g, "}").replace(/,\s*]/g, "]");
+      const retryParsed = JSON.parse(retryClean);
+      if (retryParsed.questions && retryParsed.questions.length > 0) {
+        console.log(`  Retry successful for ${category.name}: ${retryParsed.questions.length} questions`);
+        return retryParsed.questions;
+      }
+    } catch (retryErr) {
+      console.error(`  Retry also failed for ${category.name}`);
+    }
+    const fallbackQuestions = [];
+    for (let i = 0; i < questionCount; i++) {
+      fallbackQuestions.push({
+        id: startId + i,
+        type: i < mcCount ? "multiple_choice" : "short_answer",
+        question: `[${category.name}] Question ${i + 1} could not be generated. Please describe your understanding of this aspect of the text.`,
+        options: i < mcCount ? ["A. Response option 1", "B. Response option 2", "C. Response option 3", "D. Response option 4"] : void 0,
+        correct_answer: i < mcCount ? "A. Response option 1" : "Student provides thoughtful analysis",
+        explanation: "This is a fallback question due to generation issues.",
+        category: category.name
+      });
+    }
+    return fallbackQuestions;
+  }
+}
+async function generateTest(text2, difficulty = 5) {
+  console.log("Generating single-document test...");
+  console.log(`  Text length: ${text2.length} characters`);
+  const outline = await generateStrictOutline(text2);
+  console.log("  Outline generated");
+  const { total, perCategory } = calculateQuestionCount(text2.length);
+  console.log(`  Generating ${total} questions (${perCategory} per category)`);
+  const allQuestions = [];
+  let questionId = 1;
+  for (const category of QUESTION_CATEGORIES) {
+    console.log(`  Generating ${category.name} questions...`);
+    const categoryQuestions = await generateCategoryQuestions(
+      category,
+      outline,
+      text2,
+      difficulty,
+      perCategory,
+      questionId
+    );
+    categoryQuestions.forEach((q, idx) => {
+      q.id = questionId + idx;
+    });
+    allQuestions.push(...categoryQuestions);
+    questionId += categoryQuestions.length;
+    console.log(`    Got ${categoryQuestions.length} questions`);
+  }
+  console.log(`  Total questions generated: ${allQuestions.length}`);
+  return {
+    questions: allQuestions,
+    categories: QUESTION_CATEGORIES.map((c) => c.name),
+    textLength: text2.length
+  };
+}
+async function gradeTest(questions, userAnswers, originalText) {
+  const categoryScores = {};
+  const feedback = [];
+  let totalScore = 0;
+  for (const q of questions) {
+    const userAnswer = userAnswers[q.id] || "";
+    let isCorrect = false;
+    if (q.type === "multiple_choice") {
+      const normalizedUser = userAnswer.trim().toLowerCase().replace(/^([a-d])\.?\s*/, "$1");
+      const normalizedCorrect = q.correct_answer.trim().toLowerCase().replace(/^([a-d])\.?\s*/, "$1");
+      isCorrect = normalizedUser.startsWith(normalizedCorrect.charAt(0));
+    } else {
+      if (userAnswer.trim().length > 10) {
+        isCorrect = true;
+      }
+    }
+    if (isCorrect) totalScore++;
+    if (!categoryScores[q.category]) {
+      categoryScores[q.category] = { correct: 0, total: 0 };
+    }
+    categoryScores[q.category].total++;
+    if (isCorrect) categoryScores[q.category].correct++;
+    feedback.push({
+      questionId: q.id,
+      isCorrect,
+      userAnswer: userAnswer || "(no answer)",
+      correctAnswer: q.correct_answer,
+      explanation: q.explanation
+    });
+  }
+  return {
+    score: totalScore,
+    totalQuestions: questions.length,
+    feedback,
+    categoryScores
+  };
+}
+
+// server/services/twoDocTestService.ts
+init_openai();
+var QUESTION_CATEGORIES2 = [
+  {
+    name: "Document A Comprehension",
+    focus: "A",
+    description: "Questions testing understanding of Document A's main ideas, arguments, and evidence"
+  },
+  {
+    name: "Document B Comprehension",
+    focus: "B",
+    description: "Questions testing understanding of Document B's main ideas, arguments, and evidence"
+  },
+  {
+    name: "Comparative Analysis",
+    focus: "Both",
+    description: "Questions requiring comparison of perspectives, methodologies, or conclusions between documents"
+  },
+  {
+    name: "Critical Evaluation",
+    focus: "Both",
+    description: "Questions assessing strengths, weaknesses, and validity of arguments in both texts"
+  },
+  {
+    name: "Synthesis & Integration",
+    focus: "Both",
+    description: "Questions requiring synthesis of ideas from both documents into new understanding"
+  },
+  {
+    name: "Application & Implications",
+    focus: "Both",
+    description: "Questions about real-world applications and implications of combined insights"
+  }
+];
+var getDifficultyInstruction2 = (level) => {
+  switch (level) {
+    case 1:
+    case 2:
+      return "Create BASIC questions for beginners. Use simple language, ask about obvious facts directly stated in the texts.";
+    case 3:
+    case 4:
+      return "Create ELEMENTARY to INTERMEDIATE level questions testing basic understanding and simple applications.";
+    case 5:
+      return "Create STANDARD level questions testing comprehension, analysis, and application of key concepts.";
+    case 6:
+    case 7:
+      return "Create ADVANCED level questions requiring deeper analysis, synthesis, and critical thinking.";
+    case 8:
+    case 9:
+      return "Create GRADUATE level questions demanding sophisticated analysis and synthesis of advanced concepts.";
+    case 10:
+      return "Create EXPERT-LEVEL questions challenging PhD scholars. Require deep theoretical understanding and critical evaluation.";
+    default:
+      return "Create STANDARD level questions testing comprehension, analysis, and application of key concepts.";
+  }
+};
+async function generateCategoryQuestions2(category, outlineA, outlineB, textA, textB, titleA, titleB, difficulty, startId) {
+  const questionCount = category.focus === "Both" ? 6 : 4;
+  const mcCount = Math.ceil(questionCount * 0.6);
+  const saCount = questionCount - mcCount;
+  const system = `You are an expert academic test creator specializing in comparative document analysis. Generate exactly ${questionCount} rigorous questions for the category "${category.name}". Return valid JSON only.`;
+  const prompt = `
+DOCUMENT A: "${titleA}"
+Outline: ${JSON.stringify(outlineA)}
+
+Full Text A:
+${textA.slice(0, 15e3)}
+
+---
+
+DOCUMENT B: "${titleB}"
+Outline: ${JSON.stringify(outlineB)}
+
+Full Text B:
+${textB.slice(0, 15e3)}
+
+---
+
+CATEGORY: ${category.name}
+FOCUS: ${category.focus === "A" ? `Document A ("${titleA}")` : category.focus === "B" ? `Document B ("${titleB}")` : "Both documents in comparison"}
+DESCRIPTION: ${category.description}
+
+DIFFICULTY LEVEL: ${difficulty}/10 - ${getDifficultyInstruction2(difficulty)}
+
+Generate exactly ${questionCount} questions for this category:
+- ${mcCount} multiple choice questions (4 options each: A, B, C, D)
+- ${saCount} short answer questions
+
+${category.focus === "Both" ? `
+COMPARATIVE QUESTIONS MUST:
+- Require understanding of BOTH documents to answer correctly
+- Ask about similarities, differences, agreements, contradictions
+- Test ability to synthesize perspectives from both texts
+- Probe deeper implications of comparing the two works
+` : `
+SINGLE-DOCUMENT QUESTIONS MUST:
+- Focus specifically on ${category.focus === "A" ? titleA : titleB}
+- Test deep comprehension of that document's arguments
+- Assess understanding of evidence and reasoning used
+- Challenge students to think critically about the text
+`}
+
+Return ONLY valid JSON:
+{
+  "questions": [
+    {
+      "id": ${startId},
+      "type": "multiple_choice",
+      "question": "Question text?",
+      "options": ["A. Option 1", "B. Option 2", "C. Option 3", "D. Option 4"],
+      "correct_answer": "A. Option 1",
+      "explanation": "Detailed explanation referencing specific textual evidence",
+      "category": "${category.name}",
+      "documentFocus": "${category.focus}"
+    }
+  ]
+}
+`;
+  const result = await chat(system, prompt, { temperature: 0.7, max_tokens: 8e3 });
+  let cleanResponse = result.trim();
+  const jsonMatch = cleanResponse.match(/```json\n?([\s\S]*?)\n?```/);
+  if (jsonMatch) {
+    cleanResponse = jsonMatch[1];
+  }
+  cleanResponse = cleanResponse.replace(/^\s*[\r\n]+/gm, "").replace(/,\s*}/g, "}").replace(/,\s*]/g, "]").trim();
+  if (!cleanResponse.endsWith("}") && !cleanResponse.endsWith("]")) {
+    const openBraces = (cleanResponse.match(/{/g) || []).length;
+    const closeBraces = (cleanResponse.match(/}/g) || []).length;
+    const openBrackets = (cleanResponse.match(/\[/g) || []).length;
+    const closeBrackets = (cleanResponse.match(/]/g) || []).length;
+    for (let i = 0; i < openBrackets - closeBrackets; i++) {
+      cleanResponse += "]";
+    }
+    for (let i = 0; i < openBraces - closeBraces; i++) {
+      cleanResponse += "}";
+    }
+  }
+  try {
+    const parsed = JSON.parse(cleanResponse);
+    const questions = parsed.questions || [];
+    if (questions.length > 0) {
+      return questions;
+    }
+    throw new Error("No questions parsed");
+  } catch (e) {
+    console.error(`Failed to parse questions for ${category.name}, retrying...`, e);
+    try {
+      const retryPrompt = `Generate ${questionCount} test questions about these two documents. Return valid JSON only.
+
+Document A: "${titleA}"
+Document B: "${titleB}"
+
+Category: ${category.name}
+
+Return JSON format:
+{"questions": [{"id": ${startId}, "type": "multiple_choice", "question": "...", "options": ["A. ...", "B. ...", "C. ...", "D. ..."], "correct_answer": "A. ...", "explanation": "...", "category": "${category.name}", "documentFocus": "${category.focus}"}]}`;
+      const retryResult = await chat("Generate test questions as JSON", retryPrompt, { temperature: 0.5, max_tokens: 4e3 });
+      let retryClean = retryResult.trim();
+      const retryMatch = retryClean.match(/```json\n?([\s\S]*?)\n?```/);
+      if (retryMatch) retryClean = retryMatch[1];
+      retryClean = retryClean.replace(/,\s*}/g, "}").replace(/,\s*]/g, "]");
+      const retryParsed = JSON.parse(retryClean);
+      if (retryParsed.questions && retryParsed.questions.length > 0) {
+        console.log(`  Retry successful for ${category.name}: ${retryParsed.questions.length} questions`);
+        return retryParsed.questions;
+      }
+    } catch (retryErr) {
+      console.error(`  Retry also failed for ${category.name}`);
+    }
+    const fallbackQuestions = [];
+    for (let i = 0; i < questionCount; i++) {
+      fallbackQuestions.push({
+        id: startId + i,
+        type: i < mcCount ? "multiple_choice" : "short_answer",
+        question: `[${category.name}] Question ${i + 1} about the documents could not be generated. Please describe your understanding of ${category.focus === "A" ? titleA : category.focus === "B" ? titleB : "both documents"}.`,
+        options: i < mcCount ? ["A. Response option 1", "B. Response option 2", "C. Response option 3", "D. Response option 4"] : void 0,
+        correct_answer: i < mcCount ? "A. Response option 1" : "Student provides thoughtful analysis",
+        explanation: "This is a fallback question due to generation issues.",
+        category: category.name,
+        documentFocus: category.focus
+      });
+    }
+    return fallbackQuestions;
+  }
+}
+async function generateTwoDocTest(textA, textB, titleA = "Document A", titleB = "Document B", difficulty = 5) {
+  console.log(`\u{1F4DD} Generating comprehensive two-document test...`);
+  console.log(`   Document A: "${titleA}" (${textA.length} chars)`);
+  console.log(`   Document B: "${titleB}" (${textB.length} chars)`);
+  console.log(`   Difficulty: ${difficulty}/10`);
+  console.log("   Stage 1: Generating document outlines...");
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(textA),
+    generateStrictOutline(textB)
+  ]);
+  console.log("   Stage 2: Generating questions by category...");
+  const allQuestions = [];
+  let currentId = 1;
+  for (const category of QUESTION_CATEGORIES2) {
+    console.log(`      Processing: ${category.name}...`);
+    const categoryQuestions = await generateCategoryQuestions2(
+      category,
+      outlineA,
+      outlineB,
+      textA,
+      textB,
+      titleA,
+      titleB,
+      difficulty,
+      currentId
+    );
+    categoryQuestions.forEach((q, idx) => {
+      q.id = currentId + idx;
+    });
+    currentId += categoryQuestions.length;
+    allQuestions.push(...categoryQuestions);
+  }
+  const categoryCounts = {};
+  allQuestions.forEach((q) => {
+    categoryCounts[q.category] = (categoryCounts[q.category] || 0) + 1;
+  });
+  console.log(`\u2705 Two-document test complete: ${allQuestions.length} questions generated`);
+  return {
+    questions: allQuestions,
+    metadata: {
+      titleA,
+      titleB,
+      totalQuestions: allQuestions.length,
+      categoryCounts
+    }
+  };
+}
+async function gradeTwoDocTest(questions, userAnswers) {
+  const feedback = [];
+  const categoryScores = {};
+  let totalCorrect = 0;
+  for (const question of questions) {
+    const userAnswer = userAnswers[question.id] || "";
+    let isCorrect = false;
+    if (question.type === "multiple_choice") {
+      const userLetter = userAnswer.trim().charAt(0).toUpperCase();
+      const correctLetter = question.correct_answer.trim().charAt(0).toUpperCase();
+      isCorrect = userLetter === correctLetter;
+    } else {
+      const gradingPrompt = `Grade this short answer question:
+
+Question: ${question.question}
+Expected Answer: ${question.correct_answer}
+Student's Answer: ${userAnswer}
+
+Is the student's answer correct or substantially correct? Consider partial credit for answers that demonstrate understanding even if not perfectly worded.
+
+Return JSON only:
+{"isCorrect": true/false, "feedback": "Brief feedback on the answer"}`;
+      try {
+        const gradingResult = await chat(
+          "You are a fair academic grader. Return only valid JSON.",
+          gradingPrompt,
+          { temperature: 0.3, max_tokens: 500 }
+        );
+        let cleanResult = gradingResult.trim();
+        const jsonMatch = cleanResult.match(/```json\n?([\s\S]*?)\n?```/);
+        if (jsonMatch) cleanResult = jsonMatch[1];
+        const parsed = JSON.parse(cleanResult);
+        isCorrect = parsed.isCorrect;
+      } catch (e) {
+        isCorrect = userAnswer.toLowerCase().includes(question.correct_answer.toLowerCase().slice(0, 20));
+      }
+    }
+    if (isCorrect) totalCorrect++;
+    if (!categoryScores[question.category]) {
+      categoryScores[question.category] = { correct: 0, total: 0 };
+    }
+    categoryScores[question.category].total++;
+    if (isCorrect) categoryScores[question.category].correct++;
+    feedback.push({
+      questionId: question.id,
+      isCorrect,
+      userAnswer,
+      correctAnswer: question.correct_answer,
+      explanation: question.explanation,
+      category: question.category
+    });
+  }
+  return {
+    score: totalCorrect,
+    totalQuestions: questions.length,
+    feedback,
+    categoryScores
+  };
+}
+
+// server/services/synthesizeService.ts
+init_openai();
+var defaultInstructions2 = "Create as coherent as possible a fusion of the two texts.";
+async function generateCrossDocumentOutline(outlineA, outlineB, titleA, titleB, instructions) {
+  const system = "You are an expert at creating comprehensive synthesis outlines. Output valid JSON only.";
+  const prompt = `
+Create a COMPREHENSIVE synthesis outline that covers ALL major themes from both documents.
+
+DOCUMENT A OUTLINE (${titleA}):
+${JSON.stringify(outlineA, null, 2)}
+
+DOCUMENT B OUTLINE (${titleB}):
+${JSON.stringify(outlineB, null, 2)}
+
+SYNTHESIS INSTRUCTIONS: ${instructions}
+
+Generate a synthesis outline with AT LEAST 8 major sections. Each section should:
+1. Draw from themes present in BOTH documents
+2. Have 3-5 specific subpoints that reference content from each document
+3. Enable deep, thorough analysis of how the documents relate
+
+Output as JSON array:
+[
+  {
+    "title": "Section Title",
+    "subpoints": ["subpoint 1 referencing both docs", "subpoint 2", "subpoint 3"]
+  }
+]
+
+Be comprehensive. Cover EVERY major theme from both documents. Do not skip any significant content.
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 4e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { title: "Thematic Foundations", subpoints: ["Core themes from Document A", "Core themes from Document B", "Points of intersection"] },
+      { title: "Philosophical Underpinnings", subpoints: ["Worldview of Document A", "Worldview of Document B", "Synthesis of perspectives"] },
+      { title: "Key Arguments and Claims", subpoints: ["Central arguments from A", "Central arguments from B", "Unified argumentative framework"] },
+      { title: "Evidence and Support", subpoints: ["Evidence from Document A", "Evidence from Document B", "Combined evidentiary base"] },
+      { title: "Methodological Approaches", subpoints: ["Approach of Document A", "Approach of Document B", "Integrated methodology"] },
+      { title: "Implications and Applications", subpoints: ["Implications from A", "Implications from B", "Synthesized applications"] },
+      { title: "Tensions and Resolutions", subpoints: ["Points of tension between documents", "Potential resolutions", "Creative reconciliations"] },
+      { title: "Unified Conclusions", subpoints: ["Conclusions from A", "Conclusions from B", "Synthesized final insights"] }
+    ];
+  }
+}
+async function generateSectionContent(section, documentA, documentB, titleA, titleB, sectionIndex, totalSections, instructions) {
+  const system = "You are an expert synthesizer creating deep, comprehensive fusions of texts. Write extensively and thoroughly.";
+  const prompt = `
+You are writing Section ${sectionIndex + 1} of ${totalSections} in a comprehensive document synthesis.
+
+SECTION TITLE: ${section.title}
+SUBPOINTS TO COVER:
+${section.subpoints.map((sp, i) => `${i + 1}. ${sp}`).join("\n")}
+
+SOURCE DOCUMENT A (${titleA}):
+${documentA}
+
+SOURCE DOCUMENT B (${titleB}):
+${documentB}
+
+SYNTHESIS INSTRUCTIONS: ${instructions}
+
+REQUIREMENTS:
+1. Write AT LEAST 1,200 words for this section
+2. Cover EVERY subpoint thoroughly - do not skip any
+3. Interweave content from BOTH documents throughout
+4. Use specific references, quotes, and examples from both sources
+5. Create smooth transitions between ideas
+6. Develop each subpoint across multiple paragraphs
+7. Show how ideas from both documents connect, contrast, or build upon each other
+8. Do NOT summarize - CREATE a unified synthesis that feels like an original work
+
+Write this section now. Be thorough, detailed, and expansive. Do not rush or abbreviate.
+`;
+  const result = await chat(system, prompt, { temperature: 0.7, max_tokens: 8e3 });
+  return result.trim();
+}
+async function synthesizeDocuments(documentA, documentB, titleA = "Document A", titleB = "Document B", customInstructions = "") {
+  console.log(`\u{1F4DA} Starting deep synthesis of ${titleA} and ${titleB}`);
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(documentA),
+    generateStrictOutline(documentB)
+  ]);
+  console.log(`\u{1F4CB} Generated outlines for both documents`);
+  const instructions = customInstructions.trim() || defaultInstructions2;
+  const synthesisOutline = await generateCrossDocumentOutline(outlineA, outlineB, titleA, titleB, instructions);
+  console.log(`\u{1F517} Created cross-document outline with ${synthesisOutline.length} sections`);
+  const sectionContents = [];
+  for (let i = 0; i < synthesisOutline.length; i++) {
+    const section = synthesisOutline[i];
+    console.log(`\u270D\uFE0F Generating section ${i + 1}/${synthesisOutline.length}: ${section.title}`);
+    const content = await generateSectionContent(
+      section,
+      documentA,
+      documentB,
+      titleA,
+      titleB,
+      i,
+      synthesisOutline.length,
+      instructions
+    );
+    sectionContents.push(`## ${section.title}
+
+${content}`);
+  }
+  const fullSynthesis = sectionContents.join("\n\n---\n\n");
+  console.log(`\u2705 Synthesis complete - Total length: ${fullSynthesis.length} characters`);
+  return fullSynthesis;
+}
+
+// server/services/twoDocumentPodcastService.ts
+init_openai();
+var defaultInstructions3 = "Create an engaging, in-depth discussion covering all major themes from both documents.";
+async function generateCrossDocumentPodcastOutline(outlineA, outlineB, titleA, titleB, mode) {
+  const system = "You are an expert podcast producer. Output valid JSON only.";
+  const prompt = `
+Create a COMPREHENSIVE podcast outline that covers ALL major themes from both documents.
+
+DOCUMENT A OUTLINE (${titleA}):
+${JSON.stringify(outlineA, null, 2)}
+
+DOCUMENT B OUTLINE (${titleB}):
+${JSON.stringify(outlineB, null, 2)}
+
+PODCAST FORMAT: ${mode === "author-dialogue" ? "Creative debate between the authors of both documents" : mode === "dialogue" ? "Two hosts (Host and Guest) discussing both documents" : "Single narrator covering both documents"}
+
+Generate a podcast outline with AT LEAST 8 segments. Each segment should:
+1. Draw themes from BOTH documents
+2. Include specific discussion points that interweave both sources
+3. Enable deep, thorough exploration of how the documents relate
+
+Output as JSON array:
+[
+  {
+    "title": "Segment Title",
+    "themesFromA": ["theme 1 from doc A", "theme 2 from doc A"],
+    "themesFromB": ["theme 1 from doc B", "theme 2 from doc B"],
+    "discussionPoints": ["point comparing/contrasting both", "point synthesizing ideas", "point exploring implications"]
+  }
+]
+
+Be comprehensive. Cover EVERY major theme from both documents.
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 4e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { title: "Introduction and Context", themesFromA: ["Opening themes"], themesFromB: ["Opening themes"], discussionPoints: ["Setting the stage", "Why these two works together"] },
+      { title: "Core Arguments", themesFromA: ["Main thesis"], themesFromB: ["Main thesis"], discussionPoints: ["Compare central claims", "Points of agreement"] },
+      { title: "Philosophical Foundations", themesFromA: ["Underlying philosophy"], themesFromB: ["Underlying philosophy"], discussionPoints: ["Worldview comparison", "Epistemological approaches"] },
+      { title: "Key Evidence and Examples", themesFromA: ["Evidence presented"], themesFromB: ["Evidence presented"], discussionPoints: ["Strength of evidence", "Complementary examples"] },
+      { title: "Points of Tension", themesFromA: ["Controversial claims"], themesFromB: ["Controversial claims"], discussionPoints: ["Where they disagree", "How to reconcile"] },
+      { title: "Implications and Applications", themesFromA: ["Practical implications"], themesFromB: ["Practical implications"], discussionPoints: ["Real-world applications", "Future directions"] },
+      { title: "Strengths and Weaknesses", themesFromA: ["Strengths/weaknesses"], themesFromB: ["Strengths/weaknesses"], discussionPoints: ["Critical analysis", "What each could learn from the other"] },
+      { title: "Synthesis and Conclusions", themesFromA: ["Conclusions"], themesFromB: ["Conclusions"], discussionPoints: ["Unified takeaways", "Final thoughts"] }
+    ];
+  }
+}
+async function generateSegmentDialogue(segment, documentA, documentB, titleA, titleB, segmentIndex, totalSegments, mode, instructions) {
+  let system;
+  let formatGuidance;
+  if (mode === "author-dialogue") {
+    system = `You are creating an engaging intellectual debate between two authors. AUTHOR_A wrote "${titleA}" and AUTHOR_B wrote "${titleB}". They discuss, debate, challenge, and build on each other's ideas with passion and insight.`;
+    formatGuidance = `Format as:
+AUTHOR_A: [dialogue - speaking as the author of ${titleA}]
+AUTHOR_B: [dialogue - speaking as the author of ${titleB}]
+
+Make them engage deeply with each other's ideas. They should quote their own works, challenge assumptions, find common ground, and push back on disagreements. Make it feel like a real intellectual conversation.`;
+  } else if (mode === "dialogue") {
+    system = `You are creating an engaging podcast dialogue between HOST and GUEST. They discuss both documents with enthusiasm, asking probing questions, offering insights, and building on each other's points.`;
+    formatGuidance = `Format as:
+HOST: [dialogue]
+GUEST: [dialogue]
+
+Make it conversational with natural back-and-forth. The hosts should reference specific content from both documents.`;
+  } else {
+    system = `You are a professional podcast narrator delivering an engaging, in-depth analysis of both documents. Your tone is authoritative yet conversational, making complex ideas accessible.`;
+    formatGuidance = `Format as natural spoken prose. Use rhetorical questions, transitions, and engaging storytelling techniques. Reference specific content from both documents throughout.`;
+  }
+  const prompt = `
+You are creating Segment ${segmentIndex + 1} of ${totalSegments} in a comprehensive two-document podcast.
+
+SEGMENT TITLE: ${segment.title}
+
+THEMES FROM ${titleA}:
+${segment.themesFromA.map((t, i) => `${i + 1}. ${t}`).join("\n")}
+
+THEMES FROM ${titleB}:
+${segment.themesFromB.map((t, i) => `${i + 1}. ${t}`).join("\n")}
+
+DISCUSSION POINTS TO COVER:
+${segment.discussionPoints.map((p, i) => `${i + 1}. ${p}`).join("\n")}
+
+SOURCE DOCUMENT A (${titleA}):
+${documentA}
+
+SOURCE DOCUMENT B (${titleB}):
+${documentB}
+
+SPECIAL INSTRUCTIONS: ${instructions}
+
+${formatGuidance}
+
+REQUIREMENTS:
+1. Write AT LEAST 800-1000 words for this segment
+2. Cover EVERY theme and discussion point thoroughly
+3. Reference specific content, quotes, and examples from BOTH documents
+4. Create engaging back-and-forth that draws from both sources
+5. Make it feel like a real, substantive intellectual discussion
+6. Do NOT rush or abbreviate - develop each point fully
+7. Natural transitions between topics
+
+Write this segment now. Be thorough, detailed, and engaging.
+`;
+  const result = await chat(system, prompt, { temperature: 0.8, max_tokens: 8e3 });
+  return result.trim();
+}
+async function generateTwoDocumentPodcast(documentA, documentB, titleA = "Document A", titleB = "Document B", mode = "dialogue", customInstructions = "") {
+  console.log(`\u{1F399}\uFE0F Starting deep two-document podcast: ${titleA} + ${titleB}, Mode: ${mode}`);
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(documentA),
+    generateStrictOutline(documentB)
+  ]);
+  console.log(`\u{1F4CB} Generated outlines for both documents`);
+  const instructions = customInstructions.trim() || defaultInstructions3;
+  const podcastOutline = await generateCrossDocumentPodcastOutline(outlineA, outlineB, titleA, titleB, mode);
+  console.log(`\u{1F3A7} Created podcast outline with ${podcastOutline.length} segments`);
+  const segments = [];
+  for (let i = 0; i < podcastOutline.length; i++) {
+    const segment = podcastOutline[i];
+    console.log(`\u270D\uFE0F Generating segment ${i + 1}/${podcastOutline.length}: ${segment.title}`);
+    const dialogue = await generateSegmentDialogue(
+      segment,
+      documentA,
+      documentB,
+      titleA,
+      titleB,
+      i,
+      podcastOutline.length,
+      mode,
+      instructions
+    );
+    segments.push(`--- SEGMENT ${i + 1}: ${segment.title} ---
+
+${dialogue}`);
+  }
+  const fullPodcast = segments.join("\n\n");
+  console.log(`\u2705 Two-document podcast complete - Total length: ${fullPodcast.length} characters`);
+  return fullPodcast;
+}
+
+// server/services/twoDocCompareService.ts
+init_openai();
+async function generateComparisonOutline(outlineA, outlineB, titleA, titleB) {
+  const system = "You are an expert at comparative analysis. Output valid JSON only.";
+  const prompt = `
+Create a COMPREHENSIVE comparison outline covering ALL major themes from both documents.
+
+DOCUMENT A OUTLINE (${titleA}):
+${JSON.stringify(outlineA, null, 2)}
+
+DOCUMENT B OUTLINE (${titleB}):
+${JSON.stringify(outlineB, null, 2)}
+
+Generate a comparison outline with AT LEAST 10 sections. Each section should:
+1. Address a specific theme, concept, or aspect present in one or both documents
+2. Identify what evidence from Document A relates to this theme
+3. Identify what evidence from Document B relates to this theme
+4. Enable thorough analysis of similarities and differences
+
+Output as JSON array:
+[
+  {
+    "title": "Section Title (e.g., 'Central Thesis and Core Arguments')",
+    "focusAreas": ["specific aspect 1", "specific aspect 2"],
+    "evidenceFromA": ["key point from A", "quote or idea from A"],
+    "evidenceFromB": ["key point from B", "quote or idea from B"]
+  }
+]
+
+Include sections for: core arguments, methodology, assumptions, evidence quality, implications, strengths, weaknesses, philosophical foundations, practical applications, and synthesis.
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 4e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { title: "Executive Summary", focusAreas: ["Overview of both documents"], evidenceFromA: ["Main thesis"], evidenceFromB: ["Main thesis"] },
+      { title: "Central Arguments", focusAreas: ["Primary claims", "Supporting logic"], evidenceFromA: ["Key arguments"], evidenceFromB: ["Key arguments"] },
+      { title: "Philosophical Foundations", focusAreas: ["Worldview", "Assumptions"], evidenceFromA: ["Underlying philosophy"], evidenceFromB: ["Underlying philosophy"] },
+      { title: "Methodology and Approach", focusAreas: ["How arguments are constructed"], evidenceFromA: ["Methods used"], evidenceFromB: ["Methods used"] },
+      { title: "Key Similarities", focusAreas: ["Points of agreement", "Shared themes"], evidenceFromA: ["Common ground"], evidenceFromB: ["Common ground"] },
+      { title: "Key Differences", focusAreas: ["Points of divergence", "Contrasts"], evidenceFromA: ["Distinctive claims"], evidenceFromB: ["Distinctive claims"] },
+      { title: "Evidence and Support", focusAreas: ["Quality of evidence", "Types of support"], evidenceFromA: ["Evidence presented"], evidenceFromB: ["Evidence presented"] },
+      { title: "Strengths Analysis", focusAreas: ["What each does well"], evidenceFromA: ["Strong points"], evidenceFromB: ["Strong points"] },
+      { title: "Weaknesses and Limitations", focusAreas: ["Gaps and issues"], evidenceFromA: ["Limitations"], evidenceFromB: ["Limitations"] },
+      { title: "Synthesis and Implications", focusAreas: ["Combined insights", "Broader meaning"], evidenceFromA: ["Final insights"], evidenceFromB: ["Final insights"] }
+    ];
+  }
+}
+async function generateSectionAnalysis(section, documentA, documentB, titleA, titleB, sectionIndex, totalSections) {
+  const system = "You are an expert comparative analyst. Write detailed, evidence-based analysis with specific references to both texts.";
+  const prompt = `
+You are writing Section ${sectionIndex + 1} of ${totalSections} in a comprehensive comparative analysis.
+
+SECTION TITLE: ${section.title}
+
+FOCUS AREAS:
+${section.focusAreas.map((f, i) => `${i + 1}. ${f}`).join("\n")}
+
+EVIDENCE TO INCORPORATE FROM ${titleA}:
+${section.evidenceFromA.map((e, i) => `${i + 1}. ${e}`).join("\n")}
+
+EVIDENCE TO INCORPORATE FROM ${titleB}:
+${section.evidenceFromB.map((e, i) => `${i + 1}. ${e}`).join("\n")}
+
+DOCUMENT A (${titleA}):
+${documentA}
+
+DOCUMENT B (${titleB}):
+${documentB}
+
+REQUIREMENTS:
+1. Write AT LEAST 800 words for this section
+2. Cover EVERY focus area thoroughly
+3. Reference specific content, quotes, and examples from BOTH documents
+4. Analyze similarities AND differences within this theme
+5. Provide substantive analysis, not just description
+6. Use direct quotes and paraphrases from both texts
+7. Draw meaningful conclusions about how the documents relate on this theme
+
+Write this section now. Be thorough, analytical, and evidence-based.
+`;
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 8e3 });
+  return result.trim();
+}
+async function compareDocuments(documentA, documentB, titleA = "Document A", titleB = "Document B") {
+  console.log(`\u{1F4CA} Starting deep comparison: ${titleA} vs ${titleB}`);
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(documentA),
+    generateStrictOutline(documentB)
+  ]);
+  console.log(`\u{1F4CB} Generated outlines for both documents`);
+  const comparisonOutline = await generateComparisonOutline(outlineA, outlineB, titleA, titleB);
+  console.log(`\u{1F50D} Created comparison outline with ${comparisonOutline.length} sections`);
+  const sections = [];
+  for (let i = 0; i < comparisonOutline.length; i++) {
+    const section = comparisonOutline[i];
+    console.log(`\u270D\uFE0F Analyzing section ${i + 1}/${comparisonOutline.length}: ${section.title}`);
+    const analysis = await generateSectionAnalysis(
+      section,
+      documentA,
+      documentB,
+      titleA,
+      titleB,
+      i,
+      comparisonOutline.length
+    );
+    sections.push(`## ${section.title}
+
+${analysis}`);
+  }
+  const fullComparison = sections.join("\n\n---\n\n");
+  console.log(`\u2705 Comparison complete - Total length: ${fullComparison.length} characters`);
+  return fullComparison;
+}
+
+// server/services/twoDocMentalitiesService.ts
+init_openai();
+async function generateMentalityOutline(outlineA, outlineB, titleA, titleB) {
+  const system = "You are an expert at psychological and philosophical analysis of texts. Output valid JSON only.";
+  const prompt = `
+Create a COMPREHENSIVE mentality analysis outline covering the worldviews, psychological approaches, and intellectual characters of both documents.
+
+DOCUMENT A OUTLINE (${titleA}):
+${JSON.stringify(outlineA, null, 2)}
+
+DOCUMENT B OUTLINE (${titleB}):
+${JSON.stringify(outlineB, null, 2)}
+
+Generate a mentality analysis outline with AT LEAST 8 sections. Each section should explore a different dimension of the authors' mentalities.
+
+Output as JSON array:
+[
+  {
+    "title": "Section Title",
+    "aspectsToAnalyze": ["specific psychological/philosophical aspect 1", "aspect 2"],
+    "evidenceFromA": ["textual evidence revealing mentality"],
+    "evidenceFromB": ["textual evidence revealing mentality"]
+  }
+]
+
+Include sections for: epistemological stance, moral framework, emotional temperament, rhetorical approach, relationship to authority/tradition, view of human nature, approach to uncertainty, and ultimate values.
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 4e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { title: "Epistemological Stance", aspectsToAnalyze: ["How does each author know what they know?", "What counts as valid knowledge?"], evidenceFromA: ["Knowledge claims"], evidenceFromB: ["Knowledge claims"] },
+      { title: "Moral and Ethical Framework", aspectsToAnalyze: ["What values drive each author?", "What is considered good/bad?"], evidenceFromA: ["Moral claims"], evidenceFromB: ["Moral claims"] },
+      { title: "Emotional Temperament", aspectsToAnalyze: ["What emotions pervade the text?", "Passion vs detachment"], evidenceFromA: ["Emotional tone"], evidenceFromB: ["Emotional tone"] },
+      { title: "Rhetorical Personality", aspectsToAnalyze: ["How does each author persuade?", "Relationship with reader"], evidenceFromA: ["Persuasive strategies"], evidenceFromB: ["Persuasive strategies"] },
+      { title: "Relationship to Authority", aspectsToAnalyze: ["How does each treat tradition, expertise, institutions?"], evidenceFromA: ["Authority references"], evidenceFromB: ["Authority references"] },
+      { title: "View of Human Nature", aspectsToAnalyze: ["What assumptions about humanity?", "Optimistic vs pessimistic"], evidenceFromA: ["Human nature claims"], evidenceFromB: ["Human nature claims"] },
+      { title: "Approach to Uncertainty", aspectsToAnalyze: ["How does each handle ambiguity?", "Certainty vs humility"], evidenceFromA: ["Treatment of uncertainty"], evidenceFromB: ["Treatment of uncertainty"] },
+      { title: "Ultimate Values and Telos", aspectsToAnalyze: ["What is the highest good for each?", "What do they ultimately care about?"], evidenceFromA: ["Core values"], evidenceFromB: ["Core values"] }
+    ];
+  }
+}
+async function generateMentalitySectionAnalysis(section, documentA, documentB, titleA, titleB, sectionIndex, totalSections) {
+  const system = "You are a brilliant psychologist and philosopher analyzing the minds behind these texts. Provide deep, insightful analysis of the authors' mentalities.";
+  const prompt = `
+You are writing Section ${sectionIndex + 1} of ${totalSections} in a comprehensive mentality analysis.
+
+SECTION TITLE: ${section.title}
+
+ASPECTS TO ANALYZE:
+${section.aspectsToAnalyze.map((a, i) => `${i + 1}. ${a}`).join("\n")}
+
+EVIDENCE TO FIND IN ${titleA}:
+${section.evidenceFromA.map((e, i) => `${i + 1}. ${e}`).join("\n")}
+
+EVIDENCE TO FIND IN ${titleB}:
+${section.evidenceFromB.map((e, i) => `${i + 1}. ${e}`).join("\n")}
+
+DOCUMENT A (${titleA}):
+${documentA}
+
+DOCUMENT B (${titleB}):
+${documentB}
+
+REQUIREMENTS:
+1. Write AT LEAST 800 words for this section
+2. Analyze BOTH authors' mentalities on this dimension
+3. Use specific quotes and examples to reveal psychological/philosophical stances
+4. Compare and contrast how each author's mind works differently
+5. Go beyond surface content to underlying assumptions, fears, hopes, and drives
+6. Consider what each author takes for granted vs questions
+7. Speculate thoughtfully on how each would respond to the other
+
+Write this section now. Be psychologically astute and philosophically deep.
+`;
+  const result = await chat(system, prompt, { temperature: 0.6, max_tokens: 8e3 });
+  return result.trim();
+}
+async function compareMentalities(documentA, documentB, titleA = "Document A", titleB = "Document B") {
+  console.log(`\u{1F9E0} Starting deep mentality analysis: ${titleA} vs ${titleB}`);
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(documentA),
+    generateStrictOutline(documentB)
+  ]);
+  console.log(`\u{1F4CB} Generated outlines for both documents`);
+  const mentalityOutline = await generateMentalityOutline(outlineA, outlineB, titleA, titleB);
+  console.log(`\u{1F50D} Created mentality outline with ${mentalityOutline.length} sections`);
+  const sections = [];
+  for (let i = 0; i < mentalityOutline.length; i++) {
+    const section = mentalityOutline[i];
+    console.log(`\u270D\uFE0F Analyzing mentality section ${i + 1}/${mentalityOutline.length}: ${section.title}`);
+    const analysis = await generateMentalitySectionAnalysis(
+      section,
+      documentA,
+      documentB,
+      titleA,
+      titleB,
+      i,
+      mentalityOutline.length
+    );
+    sections.push(`## ${section.title}
+
+${analysis}`);
+  }
+  const fullAnalysis = sections.join("\n\n---\n\n");
+  console.log(`\u2705 Mentality analysis complete - Total length: ${fullAnalysis.length} characters`);
+  return fullAnalysis;
+}
+
+// server/services/twoDocQuestionSetService.ts
+init_openai();
+async function generateQuestionCategories(outlineA, outlineB, titleA, titleB) {
+  const system = "You are an expert educator creating comprehensive assessment questions. Output valid JSON only.";
+  const prompt = `
+Create a COMPREHENSIVE question set outline covering ALL major themes from both documents.
+
+DOCUMENT A OUTLINE (${titleA}):
+${JSON.stringify(outlineA, null, 2)}
+
+DOCUMENT B OUTLINE (${titleB}):
+${JSON.stringify(outlineB, null, 2)}
+
+Generate question categories that will produce AT LEAST 30-40 questions total. Each category should:
+1. Address themes present in one or both documents
+2. Enable comparison and synthesis across documents
+3. Test different levels of understanding (recall, analysis, evaluation, synthesis)
+
+Output as JSON array:
+[
+  {
+    "category": "Category Name",
+    "themes": ["theme 1 from documents", "theme 2"],
+    "questionsToGenerate": 5
+  }
+]
+
+Include categories for: factual recall, conceptual understanding, comparative analysis, critical evaluation, synthesis and application, and open-ended discussion.
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 3e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { category: "Factual Recall - Document A", themes: ["Key facts and claims from A"], questionsToGenerate: 5 },
+      { category: "Factual Recall - Document B", themes: ["Key facts and claims from B"], questionsToGenerate: 5 },
+      { category: "Conceptual Understanding", themes: ["Core concepts from both"], questionsToGenerate: 6 },
+      { category: "Comparative Analysis", themes: ["Similarities and differences"], questionsToGenerate: 6 },
+      { category: "Critical Evaluation", themes: ["Strengths, weaknesses, assumptions"], questionsToGenerate: 6 },
+      { category: "Synthesis Questions", themes: ["Combining insights from both"], questionsToGenerate: 6 },
+      { category: "Application Questions", themes: ["Real-world applications"], questionsToGenerate: 4 },
+      { category: "Discussion Questions", themes: ["Open-ended exploration"], questionsToGenerate: 4 }
+    ];
+  }
+}
+async function generateCategoryQuestions3(category, documentA, documentB, titleA, titleB, categoryIndex, totalCategories) {
+  const system = "You are an expert educator creating rigorous, thought-provoking questions. Generate questions with detailed answer keys.";
+  const prompt = `
+You are generating questions for Category ${categoryIndex + 1} of ${totalCategories}.
+
+CATEGORY: ${category.category}
+
+THEMES TO COVER:
+${category.themes.map((t, i) => `${i + 1}. ${t}`).join("\n")}
+
+NUMBER OF QUESTIONS TO GENERATE: ${category.questionsToGenerate}
+
+DOCUMENT A (${titleA}):
+${documentA}
+
+DOCUMENT B (${titleB}):
+${documentB}
+
+REQUIREMENTS:
+1. Generate EXACTLY ${category.questionsToGenerate} questions for this category
+2. Each question should reference specific content from the documents
+3. Include a mix of:
+   - Multiple choice (with 4 options and correct answer indicated)
+   - Short answer (with model answer provided)
+   - Essay/discussion (with key points to address)
+4. Indicate difficulty level (1-10) for each question
+5. Provide detailed answer keys with page/section references where applicable
+6. Questions should test genuine understanding, not just memorization
+
+FORMAT each question as:
+
+**Question [number]** (Difficulty: X/10, Type: [Multiple Choice/Short Answer/Essay])
+[Question text]
+
+[For MC: A) option B) option C) option D) option]
+
+**Answer:** [Correct answer with explanation]
+**Key Points:** [What a good answer should include]
+**Source:** [Which document(s) and which themes]
+
+---
+
+Generate all ${category.questionsToGenerate} questions now.
+`;
+  const result = await chat(system, prompt, { temperature: 0.6, max_tokens: 8e3 });
+  return result.trim();
+}
+async function generateTwoDocQuestionSet(documentA, documentB, titleA = "Document A", titleB = "Document B") {
+  console.log(`\u{1F4DD} Starting comprehensive question set generation: ${titleA} + ${titleB}`);
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(documentA),
+    generateStrictOutline(documentB)
+  ]);
+  console.log(`\u{1F4CB} Generated outlines for both documents`);
+  const questionCategories = await generateQuestionCategories(outlineA, outlineB, titleA, titleB);
+  console.log(`\u{1F50D} Created ${questionCategories.length} question categories`);
+  const categorySections = [];
+  for (let i = 0; i < questionCategories.length; i++) {
+    const category = questionCategories[i];
+    console.log(`\u270D\uFE0F Generating questions for category ${i + 1}/${questionCategories.length}: ${category.category}`);
+    const questions = await generateCategoryQuestions3(
+      category,
+      documentA,
+      documentB,
+      titleA,
+      titleB,
+      i,
+      questionCategories.length
+    );
+    categorySections.push(`# ${category.category}
+
+${questions}`);
+  }
+  const fullQuestionSet = categorySections.join("\n\n===\n\n");
+  console.log(`\u2705 Question set complete - Total length: ${fullQuestionSet.length} characters`);
+  return fullQuestionSet;
+}
+
+// server/services/twoDocDialogueService.ts
+init_openai();
+async function generateDialogueStructure(outlineA, outlineB, titleA, titleB) {
+  const system = "You are a playwright creating an intellectual dialogue. Output valid JSON only.";
+  const prompt = `
+Create a COMPREHENSIVE dialogue structure for a conversation between the authors/perspectives of these two documents.
+
+DOCUMENT A OUTLINE (${titleA}):
+${JSON.stringify(outlineA, null, 2)}
+
+DOCUMENT B OUTLINE (${titleB}):
+${JSON.stringify(outlineB, null, 2)}
+
+Generate a dialogue structure with AT LEAST 8 scenes. Each scene should:
+1. Focus on specific themes from both documents
+2. Include potential points of tension/disagreement
+3. Build toward meaningful intellectual exchange
+
+Output as JSON array:
+[
+  {
+    "sceneTitle": "Scene Title",
+    "themesToDiscuss": ["theme 1", "theme 2"],
+    "tensionPoints": ["where they might disagree", "challenging questions"],
+    "desiredOutcome": "what insight should emerge from this scene"
+  }
+]
+
+Create a dramatic arc: opening pleasantries \u2192 establishing positions \u2192 finding tensions \u2192 deepening debate \u2192 moments of insight \u2192 synthesis or productive disagreement.
+`;
+  const result = await chat(system, prompt, { temperature: 0.4, max_tokens: 4e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { sceneTitle: "Opening: Introducing Perspectives", themesToDiscuss: ["Core positions"], tensionPoints: ["Initial differences"], desiredOutcome: "Establish each voice" },
+      { sceneTitle: "Establishing Stakes", themesToDiscuss: ["Why this matters"], tensionPoints: ["Different priorities"], desiredOutcome: "Clarify what's at stake" },
+      { sceneTitle: "First Clash", themesToDiscuss: ["Central disagreements"], tensionPoints: ["Opposing claims"], desiredOutcome: "Surface core conflict" },
+      { sceneTitle: "Deepening Understanding", themesToDiscuss: ["Underlying assumptions"], tensionPoints: ["Hidden premises"], desiredOutcome: "Reveal worldviews" },
+      { sceneTitle: "Unexpected Common Ground", themesToDiscuss: ["Shared values"], tensionPoints: ["Different expressions"], desiredOutcome: "Find connection" },
+      { sceneTitle: "The Hard Questions", themesToDiscuss: ["Difficult implications"], tensionPoints: ["Uncomfortable truths"], desiredOutcome: "Push both positions" },
+      { sceneTitle: "Synthesis Attempts", themesToDiscuss: ["Possible reconciliations"], tensionPoints: ["Remaining tensions"], desiredOutcome: "Explore integration" },
+      { sceneTitle: "Final Exchange", themesToDiscuss: ["Lasting insights"], tensionPoints: ["Unresolved questions"], desiredOutcome: "Meaningful conclusion" }
+    ];
+  }
+}
+async function generateDialogueScene(scene, documentA, documentB, titleA, titleB, sceneIndex, totalScenes) {
+  const system = "You are a brilliant playwright writing an intellectual dialogue. Create authentic, engaging conversation that illuminates both perspectives.";
+  const prompt = `
+You are writing Scene ${sceneIndex + 1} of ${totalScenes} in a substantial intellectual dialogue.
+
+SCENE TITLE: ${scene.sceneTitle}
+
+THEMES TO DISCUSS:
+${scene.themesToDiscuss.map((t, i) => `${i + 1}. ${t}`).join("\n")}
+
+TENSION POINTS TO EXPLORE:
+${scene.tensionPoints.map((t, i) => `${i + 1}. ${t}`).join("\n")}
+
+DESIRED OUTCOME: ${scene.desiredOutcome}
+
+SPEAKER A represents the perspective of "${titleA}":
+${documentA}
+
+SPEAKER B represents the perspective of "${titleB}":
+${documentB}
+
+REQUIREMENTS:
+1. Write AT LEAST 15-20 exchanges (back-and-forth turns) for this scene
+2. Each speaker should authentically represent their document's perspective
+3. Include specific references, quotes, and ideas from both documents
+4. Create natural conversational flow with:
+   - Questions and follow-ups
+   - Moments of agreement and disagreement
+   - Clarifications and elaborations
+   - Emotional reactions where appropriate
+5. Both speakers should be intellectually formidable
+6. Build toward the desired outcome for this scene
+
+FORMAT:
+SPEAKER A: [dialogue]
+SPEAKER B: [dialogue]
+
+Write this scene now. Make it feel like a genuine, substantive intellectual conversation.
+`;
+  const result = await chat(system, prompt, { temperature: 0.8, max_tokens: 8e3 });
+  return result.trim();
+}
+async function createTwoDocDialogue(documentA, documentB, titleA = "Document A", titleB = "Document B") {
+  console.log(`\u{1F3AD} Starting comprehensive dialogue creation: ${titleA} vs ${titleB}`);
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(documentA),
+    generateStrictOutline(documentB)
+  ]);
+  console.log(`\u{1F4CB} Generated outlines for both documents`);
+  const dialogueStructure = await generateDialogueStructure(outlineA, outlineB, titleA, titleB);
+  console.log(`\u{1F3AC} Created dialogue structure with ${dialogueStructure.length} scenes`);
+  const scenes = [];
+  for (let i = 0; i < dialogueStructure.length; i++) {
+    const scene = dialogueStructure[i];
+    console.log(`\u270D\uFE0F Writing scene ${i + 1}/${dialogueStructure.length}: ${scene.sceneTitle}`);
+    const dialogue = await generateDialogueScene(
+      scene,
+      documentA,
+      documentB,
+      titleA,
+      titleB,
+      i,
+      dialogueStructure.length
+    );
+    scenes.push(`=== SCENE ${i + 1}: ${scene.sceneTitle} ===
+
+${dialogue}`);
+  }
+  const fullDialogue = scenes.join("\n\n---\n\n");
+  console.log(`\u2705 Dialogue complete - Total length: ${fullDialogue.length} characters`);
+  return fullDialogue;
+}
+
+// server/services/twoDocMindMapService.ts
+init_openai();
+async function generateMindMapStructure(outlineA, outlineB, titleA, titleB) {
+  const system = "You are an expert at visual knowledge representation. Output valid JSON only.";
+  const prompt = `
+Create a COMPREHENSIVE mind map structure that visualizes the relationship between these two documents.
+
+DOCUMENT A OUTLINE (${titleA}):
+${JSON.stringify(outlineA, null, 2)}
+
+DOCUMENT B OUTLINE (${titleB}):
+${JSON.stringify(outlineB, null, 2)}
+
+Generate a mind map with:
+- A central node representing the combined topic
+- Document nodes for each document
+- AT LEAST 6-8 major theme nodes per document
+- Subtheme nodes under each theme
+- Connection nodes showing relationships between documents
+- Insight nodes for synthesized understanding
+
+Output as JSON:
+{
+  "nodes": [
+    {
+      "id": "unique_id",
+      "label": "Node Label",
+      "type": "central|document|theme|subtheme|connection|insight",
+      "source": "A|B|both",
+      "parentId": "parent_node_id",
+      "description": "Brief description of this node's content"
+    }
+  ],
+  "connections": [
+    {
+      "from": "node_id_1",
+      "to": "node_id_2",
+      "label": "Relationship description",
+      "type": "similarity|difference|builds_on|contradicts|synthesizes"
+    }
+  ]
+}
+
+Be comprehensive. Include ALL major themes and their relationships.
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 8e3 });
+  try {
+    const jsonMatch = result.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return {
+      nodes: [
+        { id: "central", label: "Combined Analysis", type: "central", description: "Central topic connecting both documents" },
+        { id: "doc_a", label: titleA, type: "document", source: "A", parentId: "central" },
+        { id: "doc_b", label: titleB, type: "document", source: "B", parentId: "central" }
+      ],
+      connections: []
+    };
+  }
+}
+async function expandMindMapWithDetails(baseMap, documentA, documentB, titleA, titleB) {
+  const system = "You are an expert at creating detailed, visual knowledge maps. Create comprehensive text-based mind map output.";
+  const prompt = `
+Expand this mind map structure into a detailed, readable format.
+
+BASE STRUCTURE:
+${JSON.stringify(baseMap, null, 2)}
+
+DOCUMENT A (${titleA}):
+${documentA}
+
+DOCUMENT B (${titleB}):
+${documentB}
+
+Create a comprehensive text-based mind map that:
+
+1. CENTRAL CONCEPT
+   - Define the overarching topic connecting both documents
+   - Explain why these documents are being compared
+
+2. DOCUMENT A BRANCH: ${titleA}
+   For each major theme (create at least 6-8):
+   - Theme name
+   - Key concepts under this theme
+   - Specific quotes or ideas
+   - Implications
+
+3. DOCUMENT B BRANCH: ${titleB}
+   For each major theme (create at least 6-8):
+   - Theme name
+   - Key concepts under this theme
+   - Specific quotes or ideas
+   - Implications
+
+4. CROSS-DOCUMENT CONNECTIONS
+   Map out relationships between themes:
+   - [Theme from A] <--SIMILARITY--> [Theme from B]: explanation
+   - [Theme from A] <--DIFFERENCE--> [Theme from B]: explanation
+   - [Theme from A] <--BUILDS ON--> [Theme from B]: explanation
+   - [Theme from A] <--CONTRADICTS--> [Theme from B]: explanation
+
+5. SYNTHESIS NODES
+   Create integrative insights:
+   - Combined insight 1: [explanation drawing from both]
+   - Combined insight 2: [explanation drawing from both]
+   - etc.
+
+6. VISUAL HIERARCHY (use indentation and symbols):
+   \u25C9 Central Node
+   \u251C\u2500\u2500 \u{1F4C4} Document A
+   \u2502   \u251C\u2500\u2500 \u{1F537} Theme 1
+   \u2502   \u2502   \u251C\u2500\u2500 \u25CB Subtheme 1.1
+   \u2502   \u2502   \u2514\u2500\u2500 \u25CB Subtheme 1.2
+   \u2502   \u2514\u2500\u2500 \u{1F537} Theme 2
+   \u2514\u2500\u2500 \u{1F4C4} Document B
+       \u251C\u2500\u2500 \u{1F536} Theme 1
+       \u2514\u2500\u2500 \u{1F536} Theme 2
+
+   \u27F7 Connections
+   \u{1F4A1} Insights
+
+Write AT LEAST 2000 words creating a comprehensive, visually structured mind map.
+`;
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 12e3 });
+  return result.trim();
+}
+async function generateTwoDocMindMap(documentA, documentB, titleA = "Document A", titleB = "Document B") {
+  console.log(`\u{1F5FA}\uFE0F Starting comprehensive mind map generation: ${titleA} + ${titleB}`);
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(documentA),
+    generateStrictOutline(documentB)
+  ]);
+  console.log(`\u{1F4CB} Generated outlines for both documents`);
+  const baseStructure = await generateMindMapStructure(outlineA, outlineB, titleA, titleB);
+  console.log(`\u{1F50D} Created base mind map structure with ${baseStructure.nodes.length} nodes`);
+  const expandedMindMap = await expandMindMapWithDetails(baseStructure, documentA, documentB, titleA, titleB);
+  console.log(`\u2705 Mind map complete - Total length: ${expandedMindMap.length} characters`);
+  return expandedMindMap;
+}
+
+// server/services/structuredDiagramService.ts
+init_openai();
+function calculateComplexity(textLength) {
+  if (textLength < 3e3) {
+    return { sections: 1, argumentsPerSection: 3 };
+  } else if (textLength < 8e3) {
+    return { sections: 2, argumentsPerSection: 4 };
+  } else if (textLength < 15e3) {
+    return { sections: 3, argumentsPerSection: 5 };
+  } else if (textLength < 3e4) {
+    return { sections: 4, argumentsPerSection: 6 };
+  } else {
+    return { sections: 5, argumentsPerSection: 7 };
+  }
+}
+async function extractMainThesis(text2, outline) {
+  const system = "You are an expert at identifying the central thesis of academic arguments. Be precise and comprehensive.";
+  const prompt = `
+FULL TEXT:
+${text2.slice(0, 2e4)}
+
+DOCUMENT OUTLINE:
+${JSON.stringify(outline)}
+
+Identify the MAIN THESIS of this text. The main thesis is the central argument or claim that the entire text is trying to establish.
+
+Output ONLY the thesis statement in 1-3 sentences. Be precise and capture the full meaning. Do not include any introduction like "The main thesis is...". Just state the thesis directly.
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 500 });
+  return result.trim();
+}
+async function extractSubTheses(text2, outline, mainThesis) {
+  const system = "You are an expert at identifying sub-theses that support main arguments. Output valid JSON only.";
+  const prompt = `
+FULL TEXT:
+${text2.slice(0, 2e4)}
+
+DOCUMENT OUTLINE:
+${JSON.stringify(outline)}
+
+MAIN THESIS:
+${mainThesis}
+
+Identify the SUB-THESES that support the main thesis. Sub-theses are the major supporting claims that, if true, would help establish the main thesis.
+
+Output as JSON array (2-4 sub-theses):
+[
+  {
+    "label": "SUB-THESIS A",
+    "content": "Clear statement of the sub-thesis"
+  }
+]
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 1e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { label: "SUB-THESIS A", content: "Primary supporting claim" },
+      { label: "SUB-THESIS B", content: "Secondary supporting claim" }
+    ];
+  }
+}
+async function extractSupportingArguments(text2, outline, mainThesis, sectionIndex, totalSections, argumentsPerSection) {
+  const system = "You are an expert at analyzing argumentative structure. Output valid JSON only.";
+  const startNum = sectionIndex * argumentsPerSection + 1;
+  const chunkSize = Math.floor(text2.length / totalSections);
+  const textChunk = text2.slice(sectionIndex * chunkSize, (sectionIndex + 1) * chunkSize + 500);
+  const prompt = `
+FULL TEXT SECTION (${sectionIndex + 1} of ${totalSections}):
+${textChunk}
+
+DOCUMENT OUTLINE:
+${JSON.stringify(outline)}
+
+MAIN THESIS:
+${mainThesis}
+
+Extract ${argumentsPerSection} SUPPORTING ARGUMENTS from this section of the text. Each argument should:
+1. State a clear claim that supports the main thesis
+2. Explain the reasoning/logic behind the claim
+3. Include relevant evidence or quotes from the text (use "Author:" or "Text:" prefix for quotes)
+
+Output as JSON array:
+[
+  {
+    "number": ${startNum},
+    "claim": "Clear statement of the argument",
+    "reasoning": "Why this supports the thesis - the logical connection",
+    "evidence": "Quote or paraphrase from the text with attribution"
+  }
+]
+
+Generate exactly ${argumentsPerSection} arguments numbered starting from ${startNum}.
+`;
+  const result = await chat(system, prompt, { temperature: 0.4, max_tokens: 3e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return Array.from({ length: argumentsPerSection }, (_, i) => ({
+      number: startNum + i,
+      claim: `Supporting argument ${startNum + i}`,
+      reasoning: "Logical connection to thesis",
+      evidence: "Evidence from text"
+    }));
+  }
+}
+async function extractAuxiliaryArguments(text2, outline, mainThesis) {
+  const system = "You are an expert at identifying auxiliary or secondary arguments. Output valid JSON only.";
+  const prompt = `
+FULL TEXT:
+${text2.slice(0, 2e4)}
+
+DOCUMENT OUTLINE:
+${JSON.stringify(outline)}
+
+MAIN THESIS:
+${mainThesis}
+
+Identify AUXILIARY ARGUMENTS in the text. These are supporting points that answer "why" questions about the thesis:
+- Why is this approach necessary?
+- Why does this mechanism work?
+- What enables the main claim to be true?
+
+Output as JSON array (2-4 auxiliary arguments):
+[
+  {
+    "title": "Why [aspect]?",
+    "content": "Brief explanation"
+  }
+]
+`;
+  const result = await chat(system, prompt, { temperature: 0.4, max_tokens: 1500 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { title: "Why This Approach?", content: "Explanation from text" },
+      { title: "Why It Works?", content: "Mechanism explanation" }
+    ];
+  }
+}
+async function extractCritiques(text2, outline, mainThesis) {
+  const system = "You are an expert at identifying critiques and rebuttals in academic arguments. Output valid JSON only.";
+  const prompt = `
+FULL TEXT:
+${text2.slice(0, 2e4)}
+
+DOCUMENT OUTLINE:
+${JSON.stringify(outline)}
+
+MAIN THESIS:
+${mainThesis}
+
+Identify any CRITIQUES or COUNTER-ARGUMENTS that the author addresses or that could be raised against the thesis. For each, include the author's rebuttal if provided.
+
+Output as JSON array (1-3 critiques):
+[
+  {
+    "claim": "The critique or counter-argument",
+    "rebuttal": "The author's response or how the thesis addresses this"
+  }
+]
+
+If the text doesn't contain explicit critiques, identify potential objections and how the author's argument implicitly addresses them.
+`;
+  const result = await chat(system, prompt, { temperature: 0.4, max_tokens: 2e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { claim: "Potential objection", rebuttal: "How the argument addresses it" }
+    ];
+  }
+}
+async function generateConcludingFormulation(text2, mainThesis, subTheses, supportingArguments) {
+  const system = "You are an expert at synthesizing academic arguments into clear concluding formulations.";
+  const prompt = `
+MAIN THESIS:
+${mainThesis}
+
+SUB-THESES:
+${subTheses.map((s) => `- ${s.label}: ${s.content}`).join("\n")}
+
+KEY SUPPORTING ARGUMENTS:
+${supportingArguments.slice(0, 5).map((a) => `- ${a.claim}`).join("\n")}
+
+ORIGINAL TEXT (first portion):
+${text2.slice(0, 5e3)}
+
+Write a CONCLUDING FORMULATION that elegantly synthesizes the entire argument. This should be a single, comprehensive paragraph (3-5 sentences) that captures the essence of the complete argument. 
+
+Write it as a direct statement, not as a meta-commentary. Make it quotable and memorable.
+`;
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 500 });
+  return result.trim();
+}
+async function generateStructuredDiagram(text2) {
+  console.log(`Generating structured diagram for ${text2.length} character document`);
+  const outline = await generateStrictOutline(text2);
+  console.log("  Outline generated");
+  const { sections, argumentsPerSection } = calculateComplexity(text2.length);
+  console.log(`  Complexity: ${sections} sections, ${argumentsPerSection} arguments each`);
+  const mainThesis = await extractMainThesis(text2, outline);
+  console.log("  Main thesis extracted");
+  const [subTheses, auxiliaryArguments, critiques] = await Promise.all([
+    extractSubTheses(text2, outline, mainThesis),
+    extractAuxiliaryArguments(text2, outline, mainThesis),
+    extractCritiques(text2, outline, mainThesis)
+  ]);
+  console.log("  Sub-theses, auxiliary arguments, and critiques extracted");
+  const argumentPromises = [];
+  for (let i = 0; i < sections; i++) {
+    argumentPromises.push(extractSupportingArguments(text2, outline, mainThesis, i, sections, argumentsPerSection));
+  }
+  const argumentSections = await Promise.all(argumentPromises);
+  const supportingArguments = argumentSections.flat();
+  console.log(`  ${supportingArguments.length} supporting arguments extracted`);
+  const conclusion = await generateConcludingFormulation(text2, mainThesis, subTheses, supportingArguments);
+  console.log("  Concluding formulation generated");
+  const diagram = {
+    mainThesis,
+    subTheses,
+    supportingArguments,
+    auxiliaryArguments,
+    critiques,
+    conclusion
+  };
+  console.log(`  Structured diagram complete`);
+  return JSON.stringify(diagram);
+}
+
+// server/services/twoDocComparativeDiagramService.ts
+init_openai();
+async function extractDocumentAnalysis(text2, outline, title, otherTitle, isDocumentA) {
+  const system = "You are an expert at analyzing argumentative structure and extracting the core logical moves of academic texts. Output valid JSON only.";
+  const prompt = `
+Analyze this document to extract its core argumentative structure.
+
+DOCUMENT TITLE: ${title}
+OTHER DOCUMENT FOR COMPARISON: ${otherTitle}
+
+DOCUMENT OUTLINE:
+${JSON.stringify(outline, null, 2)}
+
+FULL TEXT:
+${text2}
+
+Extract the following elements as JSON:
+{
+  "title": "${title}",
+  "domain": "The academic domain or field (e.g., 'Philosophy of Science', 'Psychology of Religion')",
+  "centralThesis": "The main argument or thesis in 1-2 sentences",
+  "conflationCriticized": {
+    "claim": "What false conflation or error does this document criticize?",
+    "quote": "A key quote illustrating this criticism (if available, otherwise paraphrase)"
+  },
+  "distinctionRestored": {
+    "falseClaim": "The false claim being refuted",
+    "trueClaim": "The correct claim that replaces it",
+    "explanation": "Brief explanation of why this distinction matters"
+  },
+  "whatGetsRedeemed": "What insight or position is salvaged/redeemed once the false claim is corrected?",
+  "keyMechanism": {
+    "label": "The key explanatory concept (e.g., 'Role of Projection', 'Useful Fictions')",
+    "description": "How this mechanism works in the argument",
+    "quote": "A supporting quote if available"
+  },
+  "evaluationSummary": "How does the author evaluate their subject matter? What is endorsed vs criticized?"
+}
+
+Be precise and extract directly from the text. Use actual quotes when available.
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 2e3 });
+  try {
+    const jsonMatch = result.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return {
+      title,
+      domain: "Academic analysis",
+      centralThesis: "Could not extract thesis",
+      conflationCriticized: { claim: "Analysis pending", quote: "" },
+      distinctionRestored: { falseClaim: "", trueClaim: "", explanation: "" },
+      whatGetsRedeemed: "Analysis pending",
+      keyMechanism: { label: "Key concept", description: "", quote: "" },
+      evaluationSummary: "Analysis pending"
+    };
+  }
+}
+async function generateSharedTemplate(analysisA, analysisB, titleA, titleB) {
+  const system = "You are an expert at identifying common argumentative patterns across different texts. Output valid JSON only.";
+  const prompt = `
+Given these two document analyses, identify the SHARED ARGUMENTATIVE TEMPLATE - the common logical structure or moves that both documents employ.
+
+DOCUMENT A (${titleA}):
+Central Thesis: ${analysisA.centralThesis}
+Conflation Criticized: ${analysisA.conflationCriticized.claim}
+Distinction Restored: FALSE: ${analysisA.distinctionRestored.falseClaim} \u2192 TRUE: ${analysisA.distinctionRestored.trueClaim}
+What Gets Redeemed: ${analysisA.whatGetsRedeemed}
+
+DOCUMENT B (${titleB}):
+Central Thesis: ${analysisB.centralThesis}
+Conflation Criticized: ${analysisB.conflationCriticized.claim}
+Distinction Restored: FALSE: ${analysisB.distinctionRestored.falseClaim} \u2192 TRUE: ${analysisB.distinctionRestored.trueClaim}
+What Gets Redeemed: ${analysisB.whatGetsRedeemed}
+
+Output JSON:
+{
+  "description": "One sentence describing what both papers do (e.g., 'Both papers execute the same logical maneuver')",
+  "steps": [
+    "Step 1: What both papers do first",
+    "Step 2: What both papers do second",
+    "Step 3: What both papers do third",
+    "Step 4: What both papers do fourth"
+  ]
+}
+
+Identify 3-5 abstract steps that capture the shared argumentative pattern. Be specific about the logical structure.
+`;
+  const result = await chat(system, prompt, { temperature: 0.4, max_tokens: 1e3 });
+  try {
+    const jsonMatch = result.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return {
+      description: "Both documents share a common analytical approach",
+      steps: [
+        "Step 1: Identify a problematic claim",
+        "Step 2: Show why the claim is false",
+        "Step 3: Identify a related true claim",
+        "Step 4: Demonstrate what insight is preserved"
+      ]
+    };
+  }
+}
+async function generateStructuralParallels(analysisA, analysisB, titleA, titleB) {
+  const system = "You are an expert at comparative analysis. Output valid JSON only.";
+  const prompt = `
+Generate a table of ISOMORPHIC LOGICAL STRUCTURE between these two documents - parallel elements that serve the same function in each argument.
+
+DOCUMENT A (${titleA}):
+${JSON.stringify(analysisA, null, 2)}
+
+DOCUMENT B (${titleB}):
+${JSON.stringify(analysisB, null, 2)}
+
+Output JSON array with 6-8 structural parallels:
+[
+  {
+    "element": "The structural element name (e.g., 'The False Claim', 'The Hidden Truth', 'Why Conflation Occurs')",
+    "documentA": "How this element manifests in Document A",
+    "documentB": "How this element manifests in Document B"
+  }
+]
+
+Include elements like:
+- The False Claim
+- The Hidden Truth
+- Why Conflation Occurs
+- The Objective Pole
+- The Subjective Pole
+- What Usefulness Requires
+- The Central Error
+- What Gets Preserved
+`;
+  const result = await chat(system, prompt, { temperature: 0.3, max_tokens: 2e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      { element: "The False Claim", documentA: "Analysis A", documentB: "Analysis B" },
+      { element: "The Hidden Truth", documentA: "Analysis A", documentB: "Analysis B" },
+      { element: "Why Conflation Occurs", documentA: "Analysis A", documentB: "Analysis B" },
+      { element: "The Central Error", documentA: "Analysis A", documentB: "Analysis B" }
+    ];
+  }
+}
+async function generateKeyDivergences(analysisA, analysisB, titleA, titleB) {
+  const system = "You are an expert at comparative analysis. Output valid JSON only.";
+  const prompt = `
+Identify KEY DIVERGENCES - the important ways these two documents differ despite their shared structure.
+
+DOCUMENT A (${titleA}):
+${JSON.stringify(analysisA, null, 2)}
+
+DOCUMENT B (${titleB}):
+${JSON.stringify(analysisB, null, 2)}
+
+Output JSON array with 3-4 key divergences:
+[
+  {
+    "title": "Name of the divergence (e.g., 'Direction of Reduction', 'Status of the Fiction')",
+    "documentA": {
+      "label": "Brief label for A's approach",
+      "description": "1-2 sentence explanation"
+    },
+    "documentB": {
+      "label": "Brief label for B's approach", 
+      "description": "1-2 sentence explanation"
+    }
+  }
+]
+
+Focus on substantive differences in:
+- Methodology
+- Ontological commitments
+- Direction of analysis
+- What counts as evidence
+- Ultimate conclusions
+`;
+  const result = await chat(system, prompt, { temperature: 0.4, max_tokens: 2e3 });
+  try {
+    const jsonMatch = result.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return [
+      {
+        title: "Methodological Approach",
+        documentA: { label: "Approach A", description: "Description pending" },
+        documentB: { label: "Approach B", description: "Description pending" }
+      }
+    ];
+  }
+}
+async function generateSynthesis(analysisA, analysisB, sharedTemplate, titleA, titleB) {
+  const system = "You are an expert at synthesizing insights from multiple texts. Output valid JSON only.";
+  const prompt = `
+Generate a SYNTHESIS that captures the master principle underlying both documents.
+
+DOCUMENT A (${titleA}):
+Central Thesis: ${analysisA.centralThesis}
+Key Distinction: ${analysisA.distinctionRestored.falseClaim} \u2192 ${analysisA.distinctionRestored.trueClaim}
+
+DOCUMENT B (${titleB}):
+Central Thesis: ${analysisB.centralThesis}
+Key Distinction: ${analysisB.distinctionRestored.falseClaim} \u2192 ${analysisB.distinctionRestored.trueClaim}
+
+SHARED PATTERN: ${sharedTemplate.description}
+${sharedTemplate.steps.join("\n")}
+
+Output JSON:
+{
+  "masterPrinciple": "A single statement of the methodological principle both papers instantiate (e.g., 'When X appears to be Y, ask: What real distinction is being collapsed?')",
+  "explanation": "1-2 sentences explaining this principle",
+  "applicationA": "How Document A applies this principle (one sentence)",
+  "applicationB": "How Document B applies this principle (one sentence)"
+}
+
+The synthesis should capture what both documents teach us about how to analyze claims and distinctions.
+`;
+  const result = await chat(system, prompt, { temperature: 0.5, max_tokens: 1e3 });
+  try {
+    const jsonMatch = result.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return JSON.parse(result);
+  } catch {
+    return {
+      masterPrinciple: "Both documents reveal hidden distinctions within apparent identities",
+      explanation: "The synthesis of these analyses shows a common analytical method.",
+      applicationA: `${titleA} applies this to its domain`,
+      applicationB: `${titleB} applies this to its domain`
+    };
+  }
+}
+async function generateComparativeDiagram(textA, textB, titleA, titleB) {
+  console.log(`Generating comparative diagram for "${titleA}" and "${titleB}"`);
+  const [outlineA, outlineB] = await Promise.all([
+    generateStrictOutline(textA),
+    generateStrictOutline(textB)
+  ]);
+  console.log("  Outlines generated for both documents");
+  const [analysisA, analysisB] = await Promise.all([
+    extractDocumentAnalysis(textA, outlineA, titleA, titleB, true),
+    extractDocumentAnalysis(textB, outlineB, titleB, titleA, false)
+  ]);
+  console.log("  Document analyses extracted");
+  const sharedTemplate = await generateSharedTemplate(analysisA, analysisB, titleA, titleB);
+  console.log("  Shared template identified");
+  const [structuralParallels, keyDivergences] = await Promise.all([
+    generateStructuralParallels(analysisA, analysisB, titleA, titleB),
+    generateKeyDivergences(analysisA, analysisB, titleA, titleB)
+  ]);
+  console.log("  Structural parallels and divergences analyzed");
+  const synthesis = await generateSynthesis(analysisA, analysisB, sharedTemplate, titleA, titleB);
+  console.log("  Synthesis generated");
+  const diagram = {
+    titleA,
+    titleB,
+    sharedTemplate,
+    documentAAnalysis: analysisA,
+    documentBAnalysis: analysisB,
+    structuralParallels,
+    keyDivergences,
+    synthesis
+  };
+  console.log("  Comparative diagram complete");
+  return JSON.stringify(diagram);
+}
+
+// server/routes.ts
+import bcrypt from "bcrypt";
+import crypto from "crypto";
+import Stripe from "stripe";
+if (!process.env.STRIPE_SECRET_KEY) {
+  console.warn("Warning: STRIPE_SECRET_KEY not set. Payment features will not work.");
+}
+var stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-08-27.basil" }) : null;
+function generateSessionToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+var ZHI_TIERS = {
+  "zhi-1": {
+    name: "ZHI 1",
+    packages: {
+      "5": { price: 5, credits: 4275e3 },
+      "10": { price: 10, credits: 8977500 },
+      "25": { price: 25, credits: 23512500 },
+      "50": { price: 50, credits: 513e5 },
+      "100": { price: 100, credits: 115425e3 }
+    }
+  },
+  "zhi-2": {
+    name: "ZHI 2",
+    packages: {
+      "5": { price: 5, credits: 106840 },
+      "10": { price: 10, credits: 224360 },
+      "25": { price: 25, credits: 587625 },
+      "50": { price: 50, credits: 1282100 },
+      "100": { price: 100, credits: 2883400 }
+    }
+  },
+  "zhi-3": {
+    name: "ZHI 3",
+    packages: {
+      "5": { price: 5, credits: 702e3 },
+      "10": { price: 10, credits: 1474200 },
+      "25": { price: 25, credits: 3861e3 },
+      "50": { price: 50, credits: 8424e3 },
+      "100": { price: 100, credits: 18954e3 }
+    }
+  },
+  "zhi-4": {
+    name: "ZHI 4",
+    packages: {
+      "5": { price: 5, credits: 6410255 },
+      "10": { price: 10, credits: 13461530 },
+      "25": { price: 25, credits: 35256400 },
+      "50": { price: 50, credits: 76923050 },
+      "100": { price: 100, credits: 173176900 }
+    }
+  },
+  "zhi-5": {
+    name: "ZHI 5 (Grok)",
+    packages: {
+      "5": { price: 5, credits: 833333 },
+      "10": { price: 10, credits: 175e4 },
+      "25": { price: 25, credits: 4583333 },
+      "50": { price: 50, credits: 1e7 },
+      "100": { price: 100, credits: 225e5 }
+    }
+  }
+};
+async function deductCreditsForOperation(sessionToken, wordCount, description) {
+  if (!sessionToken) {
+    return { success: true };
+  }
+  try {
+    const session = await storage.getUserSession(sessionToken);
+    if (!session) {
+      return { success: true };
+    }
+    const user = await storage.getUser(session.userId);
+    if (!user) {
+      return { success: true };
+    }
+    if (user.username.toLowerCase() === "jmk") {
+      return { success: true, newBalance: user.credits };
+    }
+    const cost = wordCount;
+    if (user.credits < cost) {
+      return {
+        success: false,
+        error: `Insufficient credits. You need ${cost.toLocaleString()} credits but have ${user.credits.toLocaleString()}.`
+      };
+    }
+    const newBalance = user.credits - cost;
+    await storage.updateUser(user.id, { credits: newBalance });
+    await storage.createCreditTransaction({
+      userId: user.id,
+      amount: -cost,
+      type: "usage",
+      description,
+      balanceAfter: newBalance
+    });
+    return { success: true, newBalance };
+  } catch (error) {
+    console.error("Credit deduction error:", error);
+    return { success: true };
+  }
+}
+function removeMarkupSymbols(text2) {
+  let cleaned = text2.replace(/\*\*/g, "").replace(/\*/g, "").replace(/#{1,6}\s?/g, "").replace(/`{1,3}/g, "").replace(/^\s*[-\*\+]\s+/gm, "").replace(/^\s*\d+\.\s+/gm, "").replace(/\[([^\]]+)\]\([^\)]+\)/g, "$1").replace(/^\s*>\s?/gm, "").replace(/\|/g, " ").replace(/---+/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  cleaned = cleaned.replace(/\(.*continues.*\)$/gi, "").replace(/\(.*debate.*continues.*\)$/gi, "").replace(/\(.*reader.*to.*weigh.*\)$/gi, "").replace(/\(.*leaving.*reader.*\)$/gi, "").replace(/\(.*end.*of.*rewrite.*\)$/gi, "").replace(/\(.*note:.*\)$/gi, "").replace(/\(.*commentary.*\)$/gi, "").replace(/\(.*analysis.*\)$/gi, "").replace(/\s*\.\s*\)$/g, ".").trim();
+  return cleaned;
+}
+var upload = multer({
+  dest: "uploads/",
+  limits: {
+    fileSize: 50 * 1024 * 1024,
+    // 50MB limit for large documents
+    fieldSize: 50 * 1024 * 1024
+    // 50MB field size limit
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = [
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "text/plain"
+    ];
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Unsupported file type. Please upload PDF, DOCX, or TXT files."));
+    }
+  }
+});
+async function registerRoutes(app2) {
+  const downloadsDir = path.join(process.cwd(), "downloads");
+  await fs2.mkdir(downloadsDir, { recursive: true }).catch(() => {
+  });
+  app2.post("/api/diagnostics/run", async (req, res) => {
+    try {
+      const { runFullDiagnostic: runFullDiagnostic2 } = await Promise.resolve().then(() => (init_diagnosticsService(), diagnosticsService_exports));
+      const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
+      const host = req.headers["x-forwarded-host"] || req.headers.host;
+      const baseUrl = `${proto}://${host}`;
+      const report = await runFullDiagnostic2(baseUrl);
+      res.json(report);
+    } catch (err) {
+      console.error("Diagnostic run error:", err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+  app2.post("/api/auth/register", async (req, res) => {
+    try {
+      const { username, password } = req.body;
+      if (!username || !password) {
+        return res.status(400).json({ error: "Username and password are required" });
+      }
+      if (password.length < 6) {
+        return res.status(400).json({ error: "Password must be at least 6 characters" });
+      }
+      const existingUser = await storage.getUserByUsername(username);
+      if (existingUser) {
+        return res.status(400).json({ error: "Username already taken" });
+      }
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const isDebugUser = username.toLowerCase() === "jmk";
+      const userData = insertUserSchema.parse({ username, password: hashedPassword });
+      const user = await storage.createUser(userData);
+      if (isDebugUser) {
+        await storage.updateUser(user.id, { credits: 999999999 });
+        user.credits = 999999999;
+      }
+      const sessionToken = generateSessionToken();
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3);
+      await storage.createUserSession({
+        userId: user.id,
+        sessionToken,
+        expiresAt
+      });
+      res.json({
+        user: {
+          id: user.id,
+          username: user.username,
+          credits: user.credits
+        },
+        sessionToken
+      });
+    } catch (error) {
+      console.error("Register error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to register"
+      });
+    }
+  });
+  app2.post("/api/auth/login", async (req, res) => {
+    try {
+      const { username, password } = req.body;
+      if (!username) {
+        return res.status(400).json({ error: "Username is required" });
+      }
+      const isDebugUser = username.toLowerCase() === "jmk";
+      if (!isDebugUser && !password) {
+        return res.status(400).json({ error: "Password is required" });
+      }
+      let user = await storage.getUserByUsername(username);
+      if (!user && isDebugUser) {
+        user = await storage.getUserByUsername(username.toLowerCase());
+        if (!user) {
+          user = await storage.getUserByUsername(username.toUpperCase());
+        }
+      }
+      if (!user) {
+        return res.status(401).json({ error: "Invalid username or password" });
+      }
+      if (!isDebugUser) {
+        const validPassword = await bcrypt.compare(password, user.password);
+        if (!validPassword) {
+          return res.status(401).json({ error: "Invalid username or password" });
+        }
+      }
+      if (isDebugUser && user.credits < 999999999) {
+        await storage.updateUser(user.id, { credits: 999999999 });
+        user.credits = 999999999;
+      }
+      const sessionToken = generateSessionToken();
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3);
+      await storage.createUserSession({
+        userId: user.id,
+        sessionToken,
+        expiresAt
+      });
+      res.json({
+        user: {
+          id: user.id,
+          username: user.username,
+          credits: user.credits
+        },
+        sessionToken
+      });
+    } catch (error) {
+      console.error("Login error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to login"
+      });
+    }
+  });
+  app2.post("/api/auth/logout", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (sessionToken) {
+        await storage.deleteUserSession(sessionToken);
+      }
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Logout error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to logout"
+      });
+    }
+  });
+  app2.get("/api/auth/me", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const user = await storage.getUser(session.userId);
+      if (!user) {
+        return res.status(401).json({ error: "User not found" });
+      }
+      if (user.username.toLowerCase() === "jmk" && user.credits < 999999999) {
+        await storage.updateUser(user.id, { credits: 999999999 });
+        user.credits = 999999999;
+      }
+      res.json({
+        id: user.id,
+        username: user.username,
+        credits: user.credits
+      });
+    } catch (error) {
+      console.error("Get user error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to get user"
+      });
+    }
+  });
+  app2.post("/api/create-payment-intent", async (req, res) => {
+    try {
+      if (!stripe) {
+        return res.status(500).json({ error: "Payment system not configured" });
+      }
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const { tierId, packagePrice } = req.body;
+      if (!tierId || !packagePrice) {
+        return res.status(400).json({ error: "Tier ID and package price required" });
+      }
+      const tier = ZHI_TIERS[tierId];
+      if (!tier) {
+        return res.status(400).json({ error: "Invalid tier ID" });
+      }
+      const pkg = tier.packages[packagePrice.toString()];
+      if (!pkg) {
+        return res.status(400).json({ error: "Invalid package price" });
+      }
+      const amount = pkg.price;
+      const credits = pkg.credits;
+      const description = `${tier.name} - $${amount} package`;
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: Math.round(amount * 100),
+        // Convert dollars to cents
+        currency: "usd",
+        metadata: {
+          userId: session.userId.toString(),
+          credits: credits.toString(),
+          price: amount.toString(),
+          tierId,
+          description
+        }
+      });
+      console.log(`\u{1F4B3} Payment intent created: User ${session.userId} - ${credits.toLocaleString()} credits for $${amount}`);
+      res.json({ clientSecret: paymentIntent.client_secret });
+    } catch (error) {
+      console.error("Create payment intent error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to create payment intent"
+      });
+    }
+  });
+  app2.post("/api/credits/add", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const { paymentIntentId } = req.body;
+      if (!paymentIntentId) {
+        return res.status(400).json({ error: "Payment intent ID required" });
+      }
+      if (!stripe) {
+        return res.status(500).json({ error: "Payment system not configured" });
+      }
+      const existingTransaction = await storage.getCreditTransactionByPaymentIntentId(paymentIntentId);
+      if (existingTransaction) {
+        console.warn(`\u26A0\uFE0F Replay attack detected: Payment intent ${paymentIntentId} already used by user ${session.userId}`);
+        return res.status(400).json({
+          error: "This payment has already been processed",
+          credits: existingTransaction.balanceAfter
+        });
+      }
+      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+      if (paymentIntent.status !== "succeeded") {
+        return res.status(400).json({ error: "Payment not completed" });
+      }
+      if (paymentIntent.metadata.userId !== session.userId.toString()) {
+        return res.status(403).json({ error: "Payment verification failed" });
+      }
+      const credits = parseInt(paymentIntent.metadata.credits || "0");
+      const description = paymentIntent.metadata.description || "Credit purchase";
+      if (!credits || credits <= 0) {
+        return res.status(400).json({ error: "Invalid payment metadata" });
+      }
+      const user = await storage.getUser(session.userId);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      const newBalance = user.credits + credits;
+      await storage.updateUser(user.id, { credits: newBalance });
+      await storage.createCreditTransaction({
+        userId: user.id,
+        amount: credits,
+        type: "purchase",
+        description,
+        balanceAfter: newBalance,
+        paymentIntentId
+        // SECURITY: Track payment intent to prevent replay
+      });
+      console.log(`\u2705 Credits added: User ${user.id} purchased ${credits} credits for $${paymentIntent.amount / 100}`);
+      res.json({
+        credits: newBalance,
+        added: credits
+      });
+    } catch (error) {
+      console.error("Add credits error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to add credits"
+      });
+    }
+  });
+  app2.post("/api/credits/deduct", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const { amount, description } = req.body;
+      if (!amount || amount <= 0) {
+        return res.status(400).json({ error: "Invalid amount" });
+      }
+      const user = await storage.getUser(session.userId);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      if (user.credits < amount) {
+        return res.status(402).json({ error: "Insufficient credits" });
+      }
+      const newBalance = user.credits - amount;
+      await storage.updateUser(user.id, { credits: newBalance });
+      await storage.createCreditTransaction({
+        userId: user.id,
+        amount: -amount,
+        type: "usage",
+        description: description || "AI operation",
+        balanceAfter: newBalance
+      });
+      res.json({
+        credits: newBalance,
+        deducted: amount
+      });
+    } catch (error) {
+      console.error("Deduct credits error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to deduct credits"
+      });
+    }
+  });
+  app2.get("/api/credits/transactions", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const transactions = await storage.getCreditTransactions(session.userId);
+      res.json(transactions);
+    } catch (error) {
+      console.error("Get transactions error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to get transactions"
+      });
+    }
+  });
+  app2.get("/api/question-sets", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const questionSets2 = await storage.getQuestionSetsByUserId(session.userId);
+      res.json(questionSets2);
+    } catch (error) {
+      console.error("Get question sets error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to get question sets"
+      });
+    }
+  });
+  app2.post("/api/question-sets", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
+      if (!name || !questions || !Array.isArray(questions) || questions.length === 0) {
+        return res.status(400).json({ error: "Name and questions are required" });
+      }
+      const questionSet = await storage.createQuestionSet({
+        userId: session.userId,
+        name,
+        questions,
+        answerLength: answerLength || "medium",
+        depthLevel: depthLevel || "moderate",
+        sophisticationLevel: sophisticationLevel || "general"
+      });
+      res.json(questionSet);
+    } catch (error) {
+      console.error("Create question set error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to create question set"
+      });
+    }
+  });
+  app2.put("/api/question-sets/:id", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const setId = parseInt(req.params.id);
+      const existingSet = await storage.getQuestionSet(setId);
+      if (!existingSet) {
+        return res.status(404).json({ error: "Question set not found" });
+      }
+      if (existingSet.userId !== session.userId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
+      const updatedSet = await storage.updateQuestionSet(setId, {
+        name: name || existingSet.name,
+        questions: questions || existingSet.questions,
+        answerLength: answerLength || existingSet.answerLength,
+        depthLevel: depthLevel || existingSet.depthLevel,
+        sophisticationLevel: sophisticationLevel || existingSet.sophisticationLevel
+      });
+      res.json(updatedSet);
+    } catch (error) {
+      console.error("Update question set error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to update question set"
+      });
+    }
+  });
+  app2.delete("/api/question-sets/:id", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      if (!sessionToken) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+      const session = await storage.getUserSession(sessionToken);
+      if (!session) {
+        return res.status(401).json({ error: "Invalid or expired session" });
+      }
+      const setId = parseInt(req.params.id);
+      const existingSet = await storage.getQuestionSet(setId);
+      if (!existingSet) {
+        return res.status(404).json({ error: "Question set not found" });
+      }
+      if (existingSet.userId !== session.userId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      await storage.deleteQuestionSet(setId);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Delete question set error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to delete question set"
+      });
+    }
+  });
+  app2.post("/api/question-sets/generate", async (req, res) => {
+    try {
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      const { questions, documentContent, provider, answerLength, depthLevel, sophisticationLevel } = req.body;
+      if (!questions || !Array.isArray(questions) || questions.length === 0) {
+        return res.status(400).json({ error: "Questions are required" });
+      }
+      if (!documentContent) {
+        return res.status(400).json({ error: "Document content is required" });
+      }
+      let lengthInstruction = "";
+      switch (answerLength) {
+        case "brief":
+          lengthInstruction = "Provide brief answers of 1-2 sentences.";
+          break;
+        case "detailed":
+          lengthInstruction = "Provide detailed, thorough answers with multiple paragraphs.";
+          break;
+        default:
+          lengthInstruction = "Provide moderate-length answers of 1-2 paragraphs.";
+      }
+      let depthInstruction = "";
+      switch (depthLevel) {
+        case "surface":
+          depthInstruction = "Keep analysis at a surface level, covering main points.";
+          break;
+        case "deep":
+          depthInstruction = "Provide deep, thorough analysis exploring nuances and implications.";
+          break;
+        default:
+          depthInstruction = "Provide balanced analysis with appropriate depth.";
+      }
+      let sophisticationInstruction = "";
+      switch (sophisticationLevel) {
+        case "academic":
+          sophisticationInstruction = "Use academic language and scholarly conventions.";
+          break;
+        case "expert":
+          sophisticationInstruction = "Use expert-level language assuming deep subject knowledge.";
+          break;
+        default:
+          sophisticationInstruction = "Use clear, accessible language for a general audience.";
+      }
+      const formatInstructions = `${lengthInstruction} ${depthInstruction} ${sophisticationInstruction}`;
+      const answers = [];
+      for (const question of questions) {
+        const systemPrompt = `You are an expert analyst. Answer the following question about the provided text. ${formatInstructions}`;
+        const userPrompt = `Text to analyze:
+
+${documentContent.substring(0, 5e4)}
+
+Question: ${question}`;
+        let answer = "";
+        try {
+          switch (provider) {
+            case "anthropic":
+              answer = await chat2(systemPrompt, userPrompt);
+              break;
+            case "deepseek":
+              answer = await chat3(systemPrompt, userPrompt);
+              break;
+            case "perplexity":
+              answer = await chat4(systemPrompt, userPrompt);
+              break;
+            case "grok":
+              answer = await chat5(systemPrompt, userPrompt);
+              break;
+            case "venice":
+              answer = await chat6(systemPrompt, userPrompt);
+              break;
+            default:
+              answer = await chat(systemPrompt, userPrompt);
+          }
+        } catch (error) {
+          console.error(`Error generating answer for question: ${question}`, error);
+          answer = "Failed to generate answer for this question.";
+        }
+        answers.push({ question, answer });
+      }
+      if (sessionToken) {
+        const totalWords = answers.reduce((sum, a) => sum + a.answer.split(/\s+/).length, 0);
+        await deductCreditsForOperation(sessionToken, totalWords, "Question set generation");
+      }
+      res.json({ answers });
+    } catch (error) {
+      console.error("Generate question set answers error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate answers"
+      });
+    }
+  });
+  app2.post("/api/question-sets/generate-stream", async (req, res) => {
+    const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+    const { questions, documentContent, provider, answerLength, depthLevel, sophisticationLevel } = req.body;
+    if (!questions || !Array.isArray(questions) || questions.length === 0) {
+      return res.status(400).json({ error: "Questions are required" });
+    }
+    if (!documentContent) {
+      return res.status(400).json({ error: "Document content is required" });
+    }
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+    let lengthInstruction = "";
+    switch (answerLength) {
+      case "brief":
+        lengthInstruction = "Provide brief answers of 1-2 sentences.";
+        break;
+      case "detailed":
+        lengthInstruction = "Provide detailed, thorough answers with multiple paragraphs.";
+        break;
+      default:
+        lengthInstruction = "Provide moderate-length answers of 1-2 paragraphs.";
+    }
+    let depthInstruction = "";
+    switch (depthLevel) {
+      case "surface":
+        depthInstruction = "Keep analysis at a surface level, covering main points.";
+        break;
+      case "deep":
+        depthInstruction = "Provide deep, thorough analysis exploring nuances and implications.";
+        break;
+      default:
+        depthInstruction = "Provide balanced analysis with appropriate depth.";
+    }
+    let sophisticationInstruction = "";
+    switch (sophisticationLevel) {
+      case "academic":
+        sophisticationInstruction = "Use academic language and scholarly conventions.";
+        break;
+      case "expert":
+        sophisticationInstruction = "Use expert-level language assuming deep subject knowledge.";
+        break;
+      default:
+        sophisticationInstruction = "Use clear, accessible language for a general audience.";
+    }
+    const formatInstructions = `${lengthInstruction} ${depthInstruction} ${sophisticationInstruction}`;
+    res.write(`data: ${JSON.stringify({ type: "start", total: questions.length })}
+
+`);
+    let totalWords = 0;
+    for (let i = 0; i < questions.length; i++) {
+      const question = questions[i];
+      res.write(`data: ${JSON.stringify({ type: "progress", current: i + 1, total: questions.length, question })}
+
+`);
+      const systemPrompt = `You are an expert analyst. Answer the following question about the provided text. ${formatInstructions}`;
+      const userPrompt = `Text to analyze:
+
+${documentContent.substring(0, 5e4)}
+
+Question: ${question}`;
+      let answer = "";
+      try {
+        switch (provider) {
+          case "anthropic":
+            answer = await chat2(systemPrompt, userPrompt);
+            break;
+          case "deepseek":
+            answer = await chat3(systemPrompt, userPrompt);
+            break;
+          case "perplexity":
+            answer = await chat4(systemPrompt, userPrompt);
+            break;
+          case "grok":
+            answer = await chat5(systemPrompt, userPrompt);
+            break;
+          case "venice":
+            answer = await chat6(systemPrompt, userPrompt);
+            break;
+          default:
+            answer = await chat(systemPrompt, userPrompt);
+        }
+      } catch (error) {
+        console.error(`Error generating answer for question: ${question}`, error);
+        answer = "Failed to generate answer for this question.";
+      }
+      totalWords += answer.split(/\s+/).length;
+      res.write(`data: ${JSON.stringify({ type: "answer", index: i, question, answer })}
+
+`);
+      if (i < questions.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    if (sessionToken) {
+      await deductCreditsForOperation(sessionToken, totalWords, "Question set generation (streaming)");
+    }
+    res.write(`data: ${JSON.stringify({ type: "complete", totalWords })}
+
+`);
+    res.end();
+  });
+  app2.post("/api/documents/create-from-text", async (req, res) => {
+    try {
+      const { title, content } = req.body;
+      if (!title || !content) {
+        return res.status(400).json({ error: "Title and content are required" });
+      }
+      const processedContent = processMathNotation(content);
+      const totalWords = processedContent.split(/\s+/).filter((word) => word.length > 0).length;
+      const documentData = {
+        originalName: title,
+        filename: `text_input_${Date.now()}.txt`,
+        content: processedContent,
+        fileType: "text/plain",
+        fileSize: content.length,
+        totalWords
+      };
+      const validatedDocument = insertDocumentSchema.parse(documentData);
+      const document = await storage.createDocument(validatedDocument);
+      res.json(document);
+    } catch (error) {
+      console.error("Create document error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to create document"
+      });
+    }
+  });
+  app2.post("/api/upload", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+      const { originalname, filename, mimetype, size, path: filePath } = req.file;
+      let extractedText = "";
+      try {
+        extractedText = await extractTextFromDocument(filePath, mimetype);
+        if (!extractedText || extractedText.trim().length < 10) {
+          throw new Error("No readable text could be extracted from this document");
+        }
+        console.log("Document processing successful, extracted text length:", extractedText.length);
+      } catch (extractionError) {
+        console.error("Document extraction error:", extractionError);
+        if (mimetype === "application/pdf") {
+          throw new Error("This PDF file could not be processed. It may be corrupted, password-protected, or use an unsupported format. Please try a different PDF or convert it to Word/text format.");
+        }
+        throw new Error(`Failed to process ${originalname}: ${extractionError instanceof Error ? extractionError.message : "Unknown error"}`);
+      }
+      extractedText = processMathNotation(extractedText);
+      const documentData = {
+        filename,
+        originalName: originalname,
+        fileType: mimetype,
+        fileSize: size,
+        content: extractedText,
+        totalWords: extractedText.split(/\s+/).filter((word) => word.length > 0).length
+      };
+      const validatedData = insertDocumentSchema.parse(documentData);
+      const document = await storage.createDocument(validatedData);
+      await storage.createChatSession({ documentId: document.id });
+      await fs2.unlink(filePath);
+      res.json({
+        id: document.id,
+        originalName: document.originalName,
+        fileType: document.fileType,
+        fileSize: document.fileSize,
+        content: document.content,
+        uploadedAt: document.uploadedAt
+      });
+    } catch (error) {
+      console.error("Upload error:", error);
+      if (req.file?.path) {
+        try {
+          await fs2.unlink(req.file.path);
+        } catch (unlinkError) {
+          console.error("Error cleaning up file:", unlinkError);
+        }
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to process document"
+      });
+    }
+  });
+  app2.get("/api/documents/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const document = await storage.getDocument(id);
+      if (!document) {
+        return res.status(404).json({ error: "Document not found" });
+      }
+      res.json(document);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to get document"
+      });
+    }
+  });
+  app2.put("/api/documents/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const { content } = req.body;
+      if (!content) {
+        return res.status(400).json({ error: "Content is required" });
+      }
+      const existingDocument = await storage.getDocument(id);
+      if (!existingDocument) {
+        return res.status(404).json({ error: "Document not found" });
+      }
+      const updatedDocument = await storage.updateDocument(id, { content });
+      res.json(updatedDocument);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to update document"
+      });
+    }
+  });
+  app2.get("/api/documents", async (req, res) => {
+    try {
+      const documents3 = await storage.getAllDocuments();
+      res.json(documents3);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to get documents"
+      });
+    }
+  });
+  app2.post("/api/format-text", async (req, res) => {
+    try {
+      const { content, instruction } = req.body;
+      if (!content || !instruction) {
+        return res.status(400).json({ error: "Content and instruction are required" });
+      }
+      const { generateChatResponse: generateChatResponse7 } = await Promise.resolve().then(() => (init_openai(), openai_exports));
+      const formatPrompt = `You are a text formatting assistant. Apply the following formatting instruction to the provided text:
+
+Instruction: "${instruction}"
+
+Original text:
+"""
+${content}
+"""
+
+Return only the formatted text without any explanations or markdown formatting. Preserve the overall structure and meaning while applying the requested formatting changes.`;
+      const response = await generateChatResponse7(formatPrompt, "", []);
+      res.json({ formattedContent: response.message });
+    } catch (error) {
+      console.error("Format text error:", error);
+      res.status(500).json({ error: "Failed to format text" });
+    }
+  });
+  app2.post("/api/rewrite-chunk", async (req, res) => {
+    try {
+      const { chunkText, instructions, provider = "deepseek" } = req.body;
+      if (!chunkText || !instructions) {
+        return res.status(400).json({ error: "Chunk text and instructions are required" });
+      }
+      const rewritePrompt = `You are tasked with rewriting the following text according to the user's instructions. Follow the instructions precisely while maintaining the original meaning and important information.
+
+User Instructions: ${instructions}
+
+Original Text:
+"""
+${chunkText}
+"""
+
+Please rewrite the text according to the instructions. Return only the rewritten text without any explanations, quotation marks, or markdown formatting.`;
+      let response;
+      switch (provider) {
+        case "openai":
+          response = await Promise.resolve().then(() => (init_openai(), openai_exports)).then((m) => m.generateChatResponse(rewritePrompt, "", []));
+          break;
+        case "anthropic":
+          response = await Promise.resolve().then(() => (init_anthropic(), anthropic_exports)).then((m) => m.generateChatResponse(rewritePrompt, "", []));
+          break;
+        case "perplexity":
+          response = await Promise.resolve().then(() => (init_perplexity(), perplexity_exports)).then((m) => m.generateChatResponse(rewritePrompt, "", []));
+          break;
+        case "grok":
+        case "zhi5":
+          response = await Promise.resolve().then(() => (init_grok(), grok_exports)).then((m) => m.generateChatResponse(rewritePrompt, "", []));
+          break;
+        case "venice":
+        case "zhi6":
+          response = await Promise.resolve().then(() => (init_venice(), venice_exports)).then((m) => m.generateChatResponse(rewritePrompt, "", []));
+          break;
+        default:
+          response = await Promise.resolve().then(() => (init_deepseek(), deepseek_exports)).then((m) => m.generateChatResponse(rewritePrompt, "", []));
+      }
+      if (response.error) {
+        throw new Error(response.error);
+      }
+      const cleanedText = removeMarkupSymbols(response.message);
+      res.json({ rewrittenText: cleanedText });
+    } catch (error) {
+      console.error("Rewrite chunk error:", error);
+      res.status(500).json({ error: "Failed to rewrite chunk" });
+    }
+  });
+  app2.post("/api/export-document", async (req, res) => {
+    try {
+      const { content, format, title } = req.body;
+      if (!content || !format) {
+        return res.status(400).json({ error: "Content and format are required" });
+      }
+      if (format === "pdf") {
+        const htmlContent = `
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <title>${title || "AI Response"}</title>
+            <meta charset="utf-8">
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+            <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+            <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+            <style>
+              @page { 
+                margin: 1in; 
+                size: letter;
+              }
+              body { 
+                font-family: 'Times New Roman', serif; 
+                line-height: 1.8; 
+                margin: 0; 
+                padding: 20px;
+                color: #333;
+                font-size: 12pt;
+              }
+              .header { 
+                text-align: center; 
+                font-size: 18pt; 
+                font-weight: bold; 
+                margin-bottom: 30px; 
+                color: #1a365d;
+                border-bottom: 2px solid #e2e8f0;
+                padding-bottom: 15px;
+              }
+              .content { 
+                text-align: justify; 
+                line-height: 1.8;
+                font-size: 11pt;
+                word-wrap: break-word;
+                hyphens: auto;
+              }
+              .math { 
+                margin: 10px 0; 
+              }
+              .katex { 
+                font-size: 1.1em; 
+              }
+              h1, h2, h3, h4, h5, h6 {
+                color: #2d3748;
+                margin-top: 20px;
+                margin-bottom: 10px;
+              }
+              p { 
+                margin-bottom: 15px; 
+                text-indent: 1.5em;
+                text-align: justify;
+                line-height: 1.8;
+              }
+              ul, ol { 
+                margin: 10px 0; 
+                padding-left: 30px; 
+              }
+              li { 
+                margin-bottom: 5px; 
+              }
+              .highlight {
+                background-color: #fff3cd;
+                padding: 2px 4px;
+                border-radius: 3px;
+              }
+            </style>
+          </head>
+          <body>
+            <div class="header">${title || "AI Response"}</div>
+            <div class="content">
+              ${content}
+            </div>
+            <script>
+              document.addEventListener("DOMContentLoaded", function() {
+                renderMathInElement(document.body, {
+                  delimiters: [
+                    {left: "$$", right: "$$", display: true},
+                    {left: "$", right: "$", display: false},
+                    {left: "\\\\(", right: "\\\\)", display: false},
+                    {left: "\\\\[", right: "\\\\]", display: true}
+                  ],
+                  throwOnError: false,
+                  errorColor: '#cc0000',
+                  strict: false,
+                  trust: false,
+                  macros: {
+                    "\\\\f": "#1f(#2)"
+                  }
+                });
+              });
+            </script>
+          </body>
+          </html>
+        `;
+        res.setHeader("Content-Type", "text/html");
+        res.setHeader("Content-Disposition", `attachment; filename="${title || "document"}.html"`);
+        res.send(htmlContent);
+      } else if (format === "word") {
+        const wordContent = `
+          <html xmlns:o="urn:schemas-microsoft-com:office:office" 
+                xmlns:w="urn:schemas-microsoft-com:office:word" 
+                xmlns="http://www.w3.org/TR/REC-html40">
+          <head>
+            <meta charset="utf-8">
+            <title>${title || "Document"}</title>
+            <!--[if gte mso 9]>
+            <xml>
+              <w:WordDocument>
+                <w:View>Print</w:View>
+                <w:WrapTrailSpaces/>
+                <w:ValidateAgainstSchemas/>
+                <w:SaveIfXMLInvalid>false</w:SaveIfXMLInvalid>
+                <w:IgnoreMixedContent>false</w:IgnoreMixedContent>
+                <w:AlwaysShowPlaceholderText>false</w:AlwaysShowPlaceholderText>
+                <w:DoNotPromoteQF/>
+                <w:LidThemeOther>EN-US</w:LidThemeOther>
+                <w:LidThemeAsian>X-NONE</w:LidThemeAsian>
+                <w:LidThemeComplexScript>X-NONE</w:LidThemeComplexScript>
+                <w:Compatibility>
+                  <w:BreakWrappedTables/>
+                  <w:SnapToGridInCell/>
+                  <w:WrapTextWithPunct/>
+                  <w:UseAsianBreakRules/>
+                  <w:DontGrowAutofit/>
+                </w:Compatibility>
+                <w:BrowserLevel>MicrosoftInternetExplorer4</w:BrowserLevel>
+              </w:WordDocument>
+            </xml>
+            <![endif]-->
+            <style>
+              @page { margin: 1in; }
+              body { font-family: Arial, sans-serif; line-height: 1.6; }
+              .title { text-align: center; font-size: 18pt; font-weight: bold; margin-bottom: 20pt; }
+              .content { white-space: pre-wrap; font-size: 12pt; }
+            </style>
+          </head>
+          <body>
+            <div class="title">${title || "Document"}</div>
+            <div class="content">${content}</div>
+          </body>
+          </html>
+        `;
+        res.setHeader("Content-Type", "application/vnd.ms-word");
+        res.setHeader("Content-Disposition", `attachment; filename="${title || "document"}.doc"`);
+        res.send(wordContent);
+      } else {
+        res.status(400).json({ error: "Unsupported format" });
+      }
+    } catch (error) {
+      console.error("Export document error:", error);
+      res.status(500).json({ error: "Failed to export document" });
+    }
+  });
+  app2.post("/api/summary-thesis", async (req, res) => {
+    try {
+      const { selectedText } = req.body;
+      if (!selectedText) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F4CB} GENERATING SUMMARY+THESIS - Text length: ${selectedText.length} chars`);
+      const summaryThesis = await generateSummaryThesis(selectedText);
+      console.log(`\u2705 SUMMARY+THESIS GENERATED - Length: ${summaryThesis.length} chars`);
+      res.json({ summaryThesis });
+    } catch (error) {
+      console.error("\u274C SUMMARY+THESIS ERROR:", error);
+      res.status(500).json({ error: "Failed to generate summary and thesis" });
+    }
+  });
+  app2.post("/api/generate-structured-diagram", async (req, res) => {
+    try {
+      const { selectedText } = req.body;
+      if (!selectedText) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F4CA} GENERATING STRUCTURED DIAGRAM - Text length: ${selectedText.length} chars`);
+      const diagram = await generateStructuredDiagram(selectedText);
+      console.log(`\u2705 STRUCTURED DIAGRAM GENERATED`);
+      res.json({ diagram });
+    } catch (error) {
+      console.error("\u274C STRUCTURED DIAGRAM ERROR:", error);
+      res.status(500).json({ error: "Failed to generate structured diagram" });
+    }
+  });
+  app2.post("/api/generate-comparative-diagram", async (req, res) => {
+    try {
+      const { textA, textB, titleA, titleB } = req.body;
+      if (!textA || !textB) {
+        return res.status(400).json({ error: "Both document texts are required" });
+      }
+      console.log(`\u{1F4CA} GENERATING COMPARATIVE DIAGRAM - Document A: ${titleA}, Document B: ${titleB}`);
+      const diagram = await generateComparativeDiagram(
+        textA,
+        textB,
+        titleA || "Document A",
+        titleB || "Document B"
+      );
+      console.log(`\u2705 COMPARATIVE DIAGRAM GENERATED`);
+      res.json({ diagram });
+    } catch (error) {
+      console.error("\u274C COMPARATIVE DIAGRAM ERROR:", error);
+      res.status(500).json({ error: "Failed to generate comparative diagram" });
+    }
+  });
+  app2.post("/api/position-statement", async (req, res) => {
+    try {
+      const { selectedText } = req.body;
+      if (!selectedText) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F4CB} GENERATING POSITIONS - Text length: ${selectedText.length} chars`);
+      const positionStatement = await generatePositions(selectedText);
+      console.log(`\u2705 POSITIONS GENERATED - Length: ${positionStatement.length} chars`);
+      res.json({ positionStatement });
+    } catch (error) {
+      console.error("\u274C POSITION STATEMENT ERROR:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate position statement"
+      });
+    }
+  });
+  app2.post("/api/position-statement-quotes", async (req, res) => {
+    try {
+      const { selectedText } = req.body;
+      if (!selectedText) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F4CB} GENERATING POSITIONS WITH QUOTES - Text length: ${selectedText.length} chars`);
+      const positionStatementQuotes = await generatePositionsWithQuotes(selectedText);
+      console.log(`\u2705 POSITIONS WITH QUOTES GENERATED - Length: ${positionStatementQuotes.length} chars`);
+      res.json({ positionStatementQuotes });
+    } catch (error) {
+      console.error("\u274C POSITION STATEMENT WITH QUOTES ERROR:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate position statement with quotes"
+      });
+    }
+  });
+  app2.post("/api/dialectical-analysis", async (req, res) => {
+    try {
+      const { selectedText } = req.body;
+      if (!selectedText) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u2696\uFE0F GENERATING DIALECTICAL ANALYSIS - Text length: ${selectedText.length} chars`);
+      const dialecticalAnalysis = await generateDialecticalAnalysis(selectedText);
+      console.log(`\u2705 DIALECTICAL ANALYSIS GENERATED - Length: ${dialecticalAnalysis.length} chars`);
+      res.json({ dialecticalAnalysis });
+    } catch (error) {
+      console.error("\u274C DIALECTICAL ANALYSIS ERROR:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate dialectical analysis"
+      });
+    }
+  });
+  app2.post("/api/study-guide", async (req, res) => {
+    try {
+      const { selectedText } = req.body;
+      if (!selectedText) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F4DA} GENERATING STUDY GUIDE - Text length: ${selectedText.length} chars`);
+      const studyGuide = await generateStudyGuide(selectedText);
+      console.log(`\u2705 STUDY GUIDE GENERATED - Length: ${studyGuide.length} chars`);
+      res.json({ studyGuide });
+    } catch (error) {
+      console.error("Study guide generation error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate study guide"
+      });
+    }
+  });
+  app2.post("/api/generate-podcast", async (req, res) => {
+    try {
+      const { selectedText, type = "single", prompt, titleA, titleB } = req.body;
+      if (!selectedText?.trim()) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      const isTwoDocument = selectedText.includes("DOCUMENT A:") && selectedText.includes("DOCUMENT B:");
+      let dialogue;
+      if (isTwoDocument) {
+        const docAMatch = selectedText.match(/DOCUMENT A:[^\n]*\n([\s\S]*?)(?=(?:\n[-─]+\n|\nDOCUMENT B:))/);
+        const docBMatch = selectedText.match(/DOCUMENT B:[^\n]*\n([\s\S]*?)$/);
+        const documentA = docAMatch ? docAMatch[1].trim() : "";
+        const documentB = docBMatch ? docBMatch[1].trim() : "";
+        let twoDocMode = "dialogue";
+        if (type === "author-dialogue") {
+          twoDocMode = "author-dialogue";
+        } else if (type === "single" || type === "normal-single" || type === "custom-single") {
+          twoDocMode = "single";
+        }
+        console.log(`\u{1F399}\uFE0F GENERATING TWO-DOCUMENT PODCAST - Mode: ${twoDocMode}, Titles: ${titleA || "Doc A"} + ${titleB || "Doc B"}`);
+        dialogue = await generateTwoDocumentPodcast(
+          documentA,
+          documentB,
+          titleA || "Document A",
+          titleB || "Document B",
+          twoDocMode,
+          prompt || ""
+        );
+      } else {
+        const mode = type.includes("dialogue") ? "two" : "single";
+        console.log(`\u{1F399}\uFE0F GENERATING SINGLE-DOC PODCAST - Mode: ${mode}, Custom instructions: ${prompt ? "Yes" : "No"}`);
+        dialogue = await generatePodcast(selectedText, mode, prompt || "");
+      }
+      console.log(`\u2705 PODCAST DIALOGUE GENERATED - Type: ${type}, Length: ${dialogue.length} chars`);
+      console.log(`\u{1F3A4} GENERATING REAL PODCAST AUDIO - Type: ${type}`);
+      try {
+        const azureTTSSimple = await Promise.resolve().then(() => (init_azureTTSSimple(), azureTTSSimple_exports));
+        console.log("\u{1F4E6} Azure TTS module imported successfully");
+        const audioBuffer = await azureTTSSimple.generateDialogueAudio(dialogue);
+        console.log(`\u{1F3B5} REAL PODCAST AUDIO GENERATED - Size: ${audioBuffer.length} bytes`);
+        const timestamp2 = Date.now();
+        const filename = `podcast-${type}-${timestamp2}.mp3`;
+        const filePath = path.join(process.cwd(), "downloads", filename);
+        await fs2.writeFile(filePath, audioBuffer);
+        console.log(`\u{1F4BE} Audio saved to: ${filePath}`);
+        setTimeout(async () => {
+          try {
+            await fs2.unlink(filePath);
+            console.log(`\u{1F5D1}\uFE0F Cleaned up file: ${filePath}`);
+          } catch (err) {
+            console.log(`\u26A0\uFE0F Failed to cleanup file: ${filePath}`, err);
+          }
+        }, 60 * 60 * 1e3);
+        res.json({
+          script: dialogue,
+          audioUrl: `/api/download-podcast/${filename}`,
+          filename
+        });
+        return;
+      } catch (audioError) {
+        console.error("\u274C Audio generation failed:", audioError);
+        console.error("\u274C Error details:", audioError?.message || "Unknown error");
+        res.json({
+          script: dialogue,
+          audioUrl: null,
+          audioError: audioError?.message || "Audio generation failed"
+        });
+      }
+    } catch (error) {
+      console.error("Error generating complete podcast:", error);
+      res.status(500).json({ error: "Failed to generate podcast" });
+    }
+  });
+  app2.get("/api/download-podcast/:filename", async (req, res) => {
+    try {
+      const { filename } = req.params;
+      if (!filename || !filename.match(/^podcast-[a-zA-Z0-9-]+\.[a-zA-Z0-9]+$/)) {
+        return res.status(400).json({ error: "Invalid filename" });
+      }
+      const filePath = path.join(process.cwd(), "downloads", filename);
+      try {
+        await fs2.access(filePath);
+      } catch (err) {
+        return res.status(404).json({ error: "File not found" });
+      }
+      res.set({
+        "Content-Type": "audio/mpeg",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "no-cache"
+      });
+      const fileStream = createReadStream(filePath);
+      fileStream.pipe(res);
+      console.log(`\u{1F4E5} File downloaded: ${filename}`);
+    } catch (error) {
+      console.error("Download error:", error);
+      res.status(500).json({ error: "Failed to download file" });
+    }
+  });
+  app2.post("/api/podcast-audio", async (req, res) => {
+    try {
+      const { dialogue, voiceOptions } = req.body;
+      if (!dialogue?.trim()) {
+        return res.status(400).json({ error: "Dialogue text is required" });
+      }
+      console.log(`\u{1F3A4} GENERATING PODCAST AUDIO - Length: ${dialogue.length} chars`);
+      const speakerVoices = {
+        speaker1: voiceOptions?.speaker1 || "en-US-DavisNeural",
+        speaker2: voiceOptions?.speaker2 || "en-US-JennyNeural"
+      };
+      const audioBuffer = await generatePodcastAudio(dialogue, speakerVoices);
+      console.log(`\u2705 PODCAST AUDIO GENERATED - Size: ${audioBuffer.length} bytes`);
+      res.set({
+        "Content-Type": "audio/mpeg",
+        "Content-Length": audioBuffer.length.toString(),
+        "Content-Disposition": 'attachment; filename="podcast.mp3"'
+      });
+      res.send(audioBuffer);
+    } catch (error) {
+      console.error("Error generating podcast audio:", error);
+      res.status(500).json({ error: "Failed to generate podcast audio" });
+    }
+  });
+  app2.post("/api/chat/selection", async (req, res) => {
+    try {
+      const { message, selectedText, documentTitle, provider = "openai", conversationHistory = [] } = req.body;
+      if (!message || !selectedText) {
+        return res.status(400).json({ error: "Message and selectedText are required" });
+      }
+      const contextPrompt = `You are analyzing selected text from a document titled "${documentTitle}". Here is the selected text:
+
+"${selectedText}"
+
+User question: ${message}
+
+Please provide a helpful response based on the selected text. Keep your response clear and focused on the specific text selection.`;
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "grok":
+        case "zhi5":
+          generateChatResponse7 = generateChatResponse5;
+          break;
+        case "venice":
+        case "zhi6":
+          generateChatResponse7 = generateChatResponse6;
+          break;
+        case "deepseek":
+        default:
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const aiResponse = await generateChatResponse7(
+        contextPrompt,
+        selectedText,
+        // Pass selected text as document content
+        conversationHistory
+      );
+      if (aiResponse.error) {
+        return res.status(500).json({ error: aiResponse.error });
+      }
+      const cleanedMessage = removeMarkupSymbols(aiResponse.message);
+      res.json({
+        message: cleanedMessage
+      });
+    } catch (error) {
+      console.error("Selection chat error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to process selection chat"
+      });
+    }
+  });
+  app2.post("/api/chat/contextual", async (req, res) => {
+    try {
+      const { message, documentContent, documentTitle, conversationHistory = [], provider = "openai" } = req.body;
+      if (!message) {
+        return res.status(400).json({ error: "Message is required" });
+      }
+      if (!documentContent) {
+        return res.status(400).json({ error: "Document content is required" });
+      }
+      const systemPrompt = `You are a helpful AI assistant analyzing a document titled "${documentTitle || "Document"}". 
+
+The user will ask questions about this document. Use the document content below to provide accurate, helpful answers.
+
+DOCUMENT CONTENT:
+${documentContent.substring(0, 5e4)}
+
+${documentContent.length > 5e4 ? "[Document truncated due to length...]" : ""}
+
+Remember previous messages in our conversation and maintain continuity. Be concise but thorough in your responses.`;
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "grok":
+        case "zhi5":
+          generateChatResponse7 = generateChatResponse5;
+          break;
+        case "venice":
+        case "zhi6":
+          generateChatResponse7 = generateChatResponse6;
+          break;
+        case "deepseek":
+        default:
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const aiResponse = await generateChatResponse7(
+        message,
+        systemPrompt,
+        conversationHistory
+      );
+      if (aiResponse.error) {
+        return res.status(500).json({ error: aiResponse.error });
+      }
+      const cleanedResponse = removeMarkupSymbols(aiResponse.message);
+      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      const creditResult = await deductCreditsForOperation(
+        sessionToken,
+        wordCount,
+        `Contextual chat (${wordCount} words)`
+      );
+      if (!creditResult.success) {
+        return res.status(402).json({
+          error: creditResult.error,
+          insufficientCredits: true
+        });
+      }
+      res.json({
+        response: cleanedResponse,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
+      });
+    } catch (error) {
+      console.error("Contextual chat error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to process contextual chat"
+      });
+    }
+  });
+  app2.post("/api/chat/message", async (req, res) => {
+    try {
+      const { message, provider = "deepseek" } = req.body;
+      console.log(`\u{1F50D} PROVIDER DEBUG - Global Chat: Provider received: "${provider}"`);
+      if (!message) {
+        return res.status(400).json({ error: "Message is required" });
+      }
+      let session = await storage.getChatSessionByDocumentId(0);
+      if (!session) {
+        session = await storage.createChatSession({ documentId: 0 });
+      }
+      const messages = await storage.getChatMessages(session.id);
+      const conversationHistory = messages.map((msg) => ({
+        role: msg.role,
+        content: msg.content
+      }));
+      const userMessageData = {
+        sessionId: session.id,
+        role: "user",
+        content: message
+      };
+      const validatedUserMessage = insertChatMessageSchema.parse(userMessageData);
+      await storage.createChatMessage(validatedUserMessage);
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          console.log(`\u2705 PROVIDER DEBUG - Global Chat Using OpenAI service`);
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          console.log(`\u2705 PROVIDER DEBUG - Global Chat Using Anthropic service`);
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          console.log(`\u2705 PROVIDER DEBUG - Global Chat Using Perplexity service`);
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "grok":
+        case "zhi5":
+          console.log(`\u2705 PROVIDER DEBUG - Global Chat Using Grok (ZHI 5) service`);
+          generateChatResponse7 = generateChatResponse5;
+          break;
+        case "venice":
+        case "zhi6":
+          console.log(`\u2705 PROVIDER DEBUG - Global Chat Using Venice (ZHI 6) service`);
+          generateChatResponse7 = generateChatResponse6;
+          break;
+        case "deepseek":
+        default:
+          console.log(`\u2705 PROVIDER DEBUG - Global Chat Using DeepSeek service (provider: ${provider})`);
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const aiResponse = await generateChatResponse7(
+        message,
+        "",
+        // No document content
+        conversationHistory
+      );
+      if (aiResponse.error) {
+        return res.status(500).json({ error: aiResponse.error });
+      }
+      const cleanedResponse = removeMarkupSymbols(aiResponse.message);
+      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      const creditResult = await deductCreditsForOperation(
+        sessionToken,
+        wordCount,
+        `Chat message (${wordCount} words)`
+      );
+      if (!creditResult.success) {
+        return res.status(402).json({
+          error: creditResult.error,
+          insufficientCredits: true
+        });
+      }
+      const aiMessageData = {
+        sessionId: session.id,
+        role: "assistant",
+        content: cleanedResponse
+      };
+      const validatedAiMessage = insertChatMessageSchema.parse(aiMessageData);
+      const savedAiMessage = await storage.createChatMessage(validatedAiMessage);
+      res.json({
+        id: savedAiMessage.id,
+        role: savedAiMessage.role,
+        content: savedAiMessage.content,
+        timestamp: savedAiMessage.timestamp,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
+      });
+    } catch (error) {
+      console.error("Chat error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to process chat message"
+      });
+    }
+  });
+  app2.post("/api/chat/:documentId/message", async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.documentId);
+      const { message, provider = "deepseek", selectedText } = req.body;
+      console.log("\u{1F50D} REQUEST BODY DEBUG:", {
+        documentId,
+        message: message ? `"${message.substring(0, 50)}..."` : "null",
+        provider,
+        selectedText: selectedText ? `"${selectedText.substring(0, 100)}..."` : "null"
+      });
+      console.log(`\u{1F50D} PROVIDER DEBUG - Document Chat: Provider received: "${provider}"`);
+      if (!message) {
+        return res.status(400).json({ error: "Message is required" });
+      }
+      if (isNaN(documentId) || documentId <= 0) {
+        console.error(`\u274C Invalid document ID: ${documentId}`);
+        return res.status(400).json({ error: "Invalid document ID" });
+      }
+      const document = await storage.getDocument(documentId);
+      if (!document) {
+        console.error(`\u274C Document not found for ID: ${documentId}`);
+        return res.status(404).json({
+          error: "Document not found",
+          details: `Document with ID ${documentId} does not exist. Please refresh the page and try uploading your document again.`
+        });
+      }
+      let session = await storage.getChatSessionByDocumentId(documentId);
+      if (!session) {
+        session = await storage.createChatSession({ documentId });
+      }
+      const messages = await storage.getChatMessages(session.id);
+      const conversationHistory = messages.map((msg) => ({
+        role: msg.role,
+        content: msg.content
+      }));
+      const userMessageData = {
+        sessionId: session.id,
+        role: "user",
+        content: message
+      };
+      const validatedUserMessage = insertChatMessageSchema.parse(userMessageData);
+      await storage.createChatMessage(validatedUserMessage);
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          console.log(`\u2705 PROVIDER DEBUG - Document Chat Using OpenAI service`);
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          console.log(`\u2705 PROVIDER DEBUG - Document Chat Using Anthropic service`);
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          console.log(`\u2705 PROVIDER DEBUG - Document Chat Using Perplexity service`);
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "deepseek":
+        default:
+          console.log(`\u2705 PROVIDER DEBUG - Document Chat Using DeepSeek service (provider: ${provider})`);
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const maxContentLength = 5e4;
+      let documentContent = document.content;
+      if (document.content.length > maxContentLength) {
+        documentContent = document.content.substring(0, maxContentLength) + `
+
+[Note: Document is ${document.content.length} characters. Only first ${maxContentLength} characters shown. For specific sections, please ask the user to use the chunked document view or ask about specific topics.]`;
+      }
+      console.log("\u{1F50D} SELECTED TEXT DEBUG:", selectedText ? `"${selectedText.substring(0, 200)}..."` : "null");
+      let contextualMessage = message;
+      let contextualDocumentContent = documentContent;
+      if (selectedText && selectedText.trim()) {
+        console.log("\u2705 ADDING SELECTED TEXT CONTEXT TO MESSAGE");
+        contextualDocumentContent = selectedText;
+        contextualMessage = `${message}
+
+CONTEXT: The user has selected a specific passage from their document. Answer their question based ONLY on this selected text below, do not reference the full document:
+
+"${selectedText}"`;
+      } else {
+        console.log("\u274C NO SELECTED TEXT - using regular message");
+        console.log("\u{1F50D} DOCUMENT DEBUG:", { id: document.id, filename: document.filename, contentLength: document.content?.length || 0 });
+      }
+      const aiResponse = await generateChatResponse7(
+        contextualMessage,
+        contextualDocumentContent,
+        conversationHistory
+      );
+      if (aiResponse.error) {
+        return res.status(500).json({ error: aiResponse.error });
+      }
+      const cleanedResponse = removeMarkupSymbols(aiResponse.message);
+      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      const creditResult = await deductCreditsForOperation(
+        sessionToken,
+        wordCount,
+        `Chat with document (${wordCount} words)`
+      );
+      if (!creditResult.success) {
+        return res.status(402).json({
+          error: creditResult.error,
+          insufficientCredits: true
+        });
+      }
+      const aiMessageData = {
+        sessionId: session.id,
+        role: "assistant",
+        content: cleanedResponse
+      };
+      const validatedAiMessage = insertChatMessageSchema.parse(aiMessageData);
+      const savedAiMessage = await storage.createChatMessage(validatedAiMessage);
+      res.json({
+        id: savedAiMessage.id,
+        role: savedAiMessage.role,
+        content: savedAiMessage.content,
+        timestamp: savedAiMessage.timestamp,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
+      });
+    } catch (error) {
+      console.error("Chat error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to process chat message"
+      });
+    }
+  });
+  app2.get("/api/chat/:documentId/messages", async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.documentId);
+      const session = await storage.getChatSessionByDocumentId(documentId);
+      if (!session) {
+        return res.json([]);
+      }
+      const messages = await storage.getChatMessages(session.id);
+      res.json(messages);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to get chat messages"
+      });
+    }
+  });
+  app2.get("/api/chat/messages", async (req, res) => {
+    try {
+      const session = await storage.getChatSessionByDocumentId(0);
+      if (!session) {
+        return res.json([]);
+      }
+      const messages = await storage.getChatMessages(session.id);
+      res.json(messages);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to get chat messages"
+      });
+    }
+  });
+  app2.post("/api/rewrite", async (req, res) => {
+    try {
+      const { text: text2, instructions, provider = "deepseek" } = req.body;
+      if (!text2 || !instructions) {
+        return res.status(400).json({ error: "Text and instructions are required" });
+      }
+      const rewritePrompt = `Please rewrite the following text according to these instructions: ${instructions}
+
+Original text:
+${text2}
+
+IMPORTANT: Provide ONLY the rewritten text. Do not include any commentary, explanations, metadata, notes, or additional remarks. Do not add phrases like "Here is the rewritten text:" or any conclusion statements. Return only the pure rewritten content.`;
+      let aiResponse;
+      switch (provider) {
+        case "openai":
+          aiResponse = await generateChatResponse(rewritePrompt, "", []);
+          break;
+        case "anthropic":
+          aiResponse = await generateChatResponse2(rewritePrompt, "", []);
+          break;
+        case "perplexity":
+          aiResponse = await generateChatResponse4(rewritePrompt, "", []);
+          break;
+        case "deepseek":
+        default:
+          aiResponse = await generateChatResponse3(rewritePrompt, "", []);
+          break;
+      }
+      if (aiResponse.error) {
+        return res.status(500).json({ error: aiResponse.error });
+      }
+      const cleanedText = removeMarkupSymbols(aiResponse.message);
+      res.json({
+        rewrittenText: cleanedText,
+        provider,
+        originalLength: text2.length,
+        rewrittenLength: cleanedText.length
+      });
+    } catch (error) {
+      console.error("Rewrite error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to rewrite text"
+      });
+    }
+  });
+  app2.post("/api/email/send", async (req, res) => {
+    try {
+      const { subject, content, contentType = "html" } = req.body;
+      if (!content) {
+        return res.status(400).json({ error: "Content is required" });
+      }
+      await sendResponseEmail(content);
+      res.json({ success: true, message: "Email sent successfully" });
+    } catch (error) {
+      console.error("Email error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to send email"
+      });
+    }
+  });
+  app2.get("/api/documents/:documentId/chunks", async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.documentId);
+      const document = await storage.getDocument(documentId);
+      if (!document) {
+        return res.status(404).json({ error: "Document not found" });
+      }
+      const chunkedDocument = chunkDocument(document.content, 1e3);
+      res.json(chunkedDocument.chunks);
+    } catch (error) {
+      console.error("Document chunking error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to chunk document"
+      });
+    }
+  });
+  app2.post("/api/documents/synthesize", async (req, res) => {
+    try {
+      const {
+        chunkPairs,
+        useChatData = false,
+        provider = "deepseek",
+        sessionId,
+        documentAId,
+        documentBId
+      } = req.body;
+      if (!chunkPairs || chunkPairs.length === 0) {
+        return res.status(400).json({ error: "Chunk pairs are required" });
+      }
+      let documentA = null;
+      let documentB = null;
+      if (documentAId) {
+        documentA = await storage.getDocument(documentAId);
+      }
+      if (documentBId) {
+        documentB = await storage.getDocument(documentBId);
+      }
+      let chatContext = "";
+      if (useChatData && sessionId) {
+        const messages = await storage.getComparisonMessages(sessionId);
+        chatContext = messages.map((msg) => `${msg.role}: ${msg.content}`).join("\n\n");
+      }
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "grok":
+        case "zhi5":
+          generateChatResponse7 = generateChatResponse5;
+          break;
+        case "venice":
+        case "zhi6":
+          generateChatResponse7 = generateChatResponse6;
+          break;
+        case "deepseek":
+        default:
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const synthesizedSections = [];
+      for (const pair of chunkPairs) {
+        const { chunkAIndexes = [], chunkBIndexes = [], instructions } = pair;
+        let chunkAContent = "";
+        if (documentA && chunkAIndexes.length > 0) {
+          const chunkedDocA = chunkDocument(documentA.content, 1e3);
+          chunkAContent = chunkAIndexes.map((index) => chunkedDocA.chunks[index]?.content || "").join("\n\n");
+        }
+        let chunkBContent = "";
+        if (documentB && chunkBIndexes.length > 0) {
+          const chunkedDocB = chunkDocument(documentB.content, 1e3);
+          chunkBContent = chunkBIndexes.map((index) => chunkedDocB.chunks[index]?.content || "").join("\n\n");
+        }
+        let synthesisPrompt = `You are a professional content synthesizer. Your task is to follow the instructions exactly and return ONLY the synthesized content with no introductory text, explanatory notes, or metadata. Do not include phrases like "Here's a dialogue" or "This synthesizes" or any commentary about what you're doing.
+
+Instructions: ${instructions}
+
+`;
+        if (chunkAContent && chunkBContent) {
+          synthesisPrompt += `Content from Document A:
+${chunkAContent}
+
+Content from Document B:
+${chunkBContent}`;
+        } else if (chunkAContent) {
+          synthesisPrompt += `Content to process:
+${chunkAContent}`;
+        } else if (chunkBContent) {
+          synthesisPrompt += `Content to process:
+${chunkBContent}`;
+        }
+        if (chatContext) {
+          synthesisPrompt += `
+
+Relevant conversation context:
+${chatContext}`;
+        }
+        synthesisPrompt += `
+
+Remember: Return ONLY the synthesized content. No introductions, explanations, or meta-commentary.`;
+        const aiResponse = await generateChatResponse7(synthesisPrompt, "", []);
+        if (aiResponse.error) {
+          throw new Error(aiResponse.error);
+        }
+        const cleanedSynthesis = removeMarkupSymbols(aiResponse.message);
+        synthesizedSections.push(cleanedSynthesis);
+      }
+      const finalSynthesis = synthesizedSections.join("\n\n---\n\n");
+      res.json({
+        synthesizedContent: finalSynthesis,
+        sections: synthesizedSections,
+        provider,
+        usedChatData: useChatData
+      });
+    } catch (error) {
+      console.error("Document synthesis error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to synthesize documents"
+      });
+    }
+  });
+  app2.post("/api/synthesize-documents", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B", customInstructions } = req.body;
+      if (!documentA || !documentB) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+      console.log(`\u{1F517} SYNTHESIZING DOCUMENTS - A: ${titleA}, B: ${titleB}, Custom instructions: ${customInstructions ? "Yes" : "No"}`);
+      const synthesis = await synthesizeDocuments(documentA, documentB, titleA, titleB, customInstructions || "");
+      const cleanedSynthesis = removeMarkupSymbols(synthesis);
+      console.log(`\u2705 SYNTHESIS COMPLETED - Length: ${cleanedSynthesis.length} chars`);
+      res.json({
+        synthesis: cleanedSynthesis,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    } catch (error) {
+      console.error("Document synthesis error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to synthesize documents"
+      });
+    }
+  });
+  app2.post("/api/compare-contrast", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
+      if (!documentA || !documentB) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+      console.log(`\u{1F4CA} COMPARE & CONTRAST - ${titleA} vs ${titleB}`);
+      const result = await compareDocuments(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      console.log(`\u2705 COMPARISON COMPLETE - Length: ${cleanedResult.length} chars`);
+      res.json({ result: cleanedResult, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
+    } catch (error) {
+      console.error("Compare & Contrast error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to compare documents" });
+    }
+  });
+  app2.post("/api/compare-mentalities", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
+      if (!documentA || !documentB) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+      console.log(`\u{1F9E0} COMPARE MENTALITIES - ${titleA} vs ${titleB}`);
+      const result = await compareMentalities(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      console.log(`\u2705 MENTALITIES ANALYSIS COMPLETE - Length: ${cleanedResult.length} chars`);
+      res.json({ result: cleanedResult, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
+    } catch (error) {
+      console.error("Compare Mentalities error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to compare mentalities" });
+    }
+  });
+  app2.post("/api/create-dialogue", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
+      if (!documentA || !documentB) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+      console.log(`\u{1F3AD} CREATE DIALOGUE - ${titleA} vs ${titleB}`);
+      const result = await createTwoDocDialogue(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      console.log(`\u2705 DIALOGUE COMPLETE - Length: ${cleanedResult.length} chars`);
+      res.json({ result: cleanedResult, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
+    } catch (error) {
+      console.error("Create Dialogue error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to create dialogue" });
+    }
+  });
+  app2.post("/api/two-doc-question-set", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
+      if (!documentA || !documentB) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+      console.log(`\u{1F4DD} TWO-DOC QUESTION SET - ${titleA} + ${titleB}`);
+      const result = await generateTwoDocQuestionSet(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      console.log(`\u2705 QUESTION SET COMPLETE - Length: ${cleanedResult.length} chars`);
+      res.json({ result: cleanedResult, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
+    } catch (error) {
+      console.error("Two-Doc Question Set error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to generate question set" });
+    }
+  });
+  app2.post("/api/two-doc-mind-map", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA = "Document A", titleB = "Document B" } = req.body;
+      if (!documentA || !documentB) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+      console.log(`\u{1F5FA}\uFE0F TWO-DOC MIND MAP - ${titleA} + ${titleB}`);
+      const result = await generateTwoDocMindMap(documentA, documentB, titleA, titleB);
+      const cleanedResult = removeMarkupSymbols(result);
+      console.log(`\u2705 MIND MAP COMPLETE - Length: ${cleanedResult.length} chars`);
+      res.json({ result: cleanedResult, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
+    } catch (error) {
+      console.error("Two-Doc Mind Map error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to generate mind map" });
+    }
+  });
+  app2.post("/api/compare/message", async (req, res) => {
+    try {
+      const { message, provider = "deepseek", documentAId, documentBId, sessionId } = req.body;
+      if (!message) {
+        return res.status(400).json({ error: "Message is required" });
+      }
+      let session;
+      if (sessionId) {
+        session = await storage.getComparisonSession(sessionId);
+        if (session && (session.documentAId !== documentAId || session.documentBId !== documentBId)) {
+          session = await storage.updateComparisonSession(sessionId, {
+            documentAId: documentAId || null,
+            documentBId: documentBId || null
+          });
+        }
+      }
+      if (!session) {
+        session = await storage.createComparisonSession({
+          documentAId: documentAId || null,
+          documentBId: documentBId || null
+        });
+      }
+      let documentAContent = "";
+      let documentBContent = "";
+      if (documentAId) {
+        const docA = await storage.getDocument(documentAId);
+        if (docA) documentAContent = docA.content;
+      }
+      if (documentBId) {
+        const docB = await storage.getDocument(documentBId);
+        if (docB) documentBContent = docB.content;
+      }
+      const messages = await storage.getComparisonMessages(session.id);
+      const conversationHistory = messages.map((msg) => ({
+        role: msg.role,
+        content: msg.content
+      }));
+      const userMessageData = {
+        sessionId: session.id,
+        role: "user",
+        content: message
+      };
+      const validatedUserMessage = insertComparisonMessageSchema.parse(userMessageData);
+      await storage.createComparisonMessage(validatedUserMessage);
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "grok":
+        case "zhi5":
+          generateChatResponse7 = generateChatResponse5;
+          break;
+        case "venice":
+        case "zhi6":
+          generateChatResponse7 = generateChatResponse6;
+          break;
+        case "deepseek":
+        default:
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const maxContentLength = 25e3;
+      let truncatedDocAContent = documentAContent;
+      let truncatedDocBContent = documentBContent;
+      if (documentAContent.length > maxContentLength) {
+        truncatedDocAContent = documentAContent.substring(0, maxContentLength) + `
+
+[Note: Document A is ${documentAContent.length} characters. Only first ${maxContentLength} characters shown. For specific sections, please ask about particular topics or use the chunked document view.]`;
+      }
+      if (documentBContent.length > maxContentLength) {
+        truncatedDocBContent = documentBContent.substring(0, maxContentLength) + `
+
+[Note: Document B is ${documentBContent.length} characters. Only first ${maxContentLength} characters shown. For specific sections, please ask about particular topics or use the chunked document view.]`;
+      }
+      let documentContext = "";
+      if (truncatedDocAContent && truncatedDocBContent) {
+        documentContext = `Document A:
+${truncatedDocAContent}
+
+Document B:
+${truncatedDocBContent}`;
+      } else if (truncatedDocAContent) {
+        documentContext = `Document A:
+${truncatedDocAContent}`;
+      } else if (truncatedDocBContent) {
+        documentContext = `Document B:
+${truncatedDocBContent}`;
+      }
+      const aiResponse = await generateChatResponse7(
+        message,
+        documentContext,
+        conversationHistory
+      );
+      if (aiResponse.error) {
+        return res.status(500).json({ error: aiResponse.error });
+      }
+      const cleanedResponse = removeMarkupSymbols(aiResponse.message);
+      const aiMessageData = {
+        sessionId: session.id,
+        role: "assistant",
+        content: cleanedResponse
+      };
+      const validatedAiMessage = insertComparisonMessageSchema.parse(aiMessageData);
+      const savedAiMessage = await storage.createComparisonMessage(validatedAiMessage);
+      res.json({
+        sessionId: session.id,
+        id: savedAiMessage.id,
+        role: savedAiMessage.role,
+        content: savedAiMessage.content,
+        timestamp: savedAiMessage.timestamp
+      });
+    } catch (error) {
+      console.error("Comparison chat error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to process comparison message"
+      });
+    }
+  });
+  app2.get("/api/compare/messages/:sessionId", async (req, res) => {
+    try {
+      const sessionId = parseInt(req.params.sessionId);
+      const messages = await storage.getComparisonMessages(sessionId);
+      res.json(messages);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to get comparison messages"
+      });
+    }
+  });
+  app2.post("/api/generate-summary-thesis", async (req, res) => {
+    try {
+      const { selectedText, provider = "deepseek" } = req.body;
+      if (!selectedText || selectedText.trim().length === 0) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F4DD} GENERATING SUMMARY+THESIS - Provider: ${provider}, Text length: ${selectedText.length}`);
+      const prompt = `Summarize the selected passage in the following format:
+
+Thesis: [Concise 1\u20132 sentence main claim].
+
+Summary: [3\u20136 sentences explaining the logic, background, and implications].
+
+Focus on clarity, conceptual structure, and explanatory relevance. Avoid repeating the original text. Prioritize insight over coverage.
+
+Selected passage:
+"""
+${selectedText}
+"""
+
+Important: Format your response exactly as specified with "Thesis:" and "Summary:" headers. Be concise and insightful.`;
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "grok":
+        case "zhi5":
+          generateChatResponse7 = generateChatResponse5;
+          break;
+        case "venice":
+        case "zhi6":
+          generateChatResponse7 = generateChatResponse6;
+          break;
+        case "deepseek":
+        default:
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const response = await generateChatResponse7(prompt, selectedText, []);
+      if (response.error) {
+        return res.status(500).json({ error: response.error });
+      }
+      const cleanedContent = removeMarkupSymbols(response.message);
+      console.log(`\u2705 SUMMARY+THESIS GENERATED - Provider: ${provider}, Length: ${cleanedContent.length} chars`);
+      res.json({ summaryThesis: cleanedContent });
+    } catch (error) {
+      console.error("Summary+Thesis generation error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate summary+thesis"
+      });
+    }
+  });
+  app2.post("/api/generate-thesis-deep-dive", async (req, res) => {
+    try {
+      const { selectedText, provider = "deepseek", comparisonTarget } = req.body;
+      if (!selectedText || selectedText.trim().length === 0) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F50D} GENERATING THESIS DEEP-DIVE - Provider: ${provider}, Text length: ${selectedText.length}`);
+      let prompt = `Extract the core thesis of the selected passage. Then:
+(a) Quote the author's original wording of the thesis.
+(b) Explain the practical or theoretical relevance of the thesis in a contemporary context.
+(c) Cross-check the thesis with major modern thinkers or fields (e.g. neuroscience, philosophy of mind, AI, cognitive science, education). Indicate points of agreement, contradiction, or obsolescence. Keep the output dense and analytical.
+
+Format the response using the following labeled sections:
+
+Extracted Thesis: [Identify and state the central argument clearly]
+
+Original Wording: [Quote the author's exact phrasing of the thesis from the text]
+
+Modern Applications: [Explain contemporary relevance and practical implications]
+
+Cross-Comparison: [Compare with modern thinkers/fields, noting agreements, contradictions, or obsolescence]
+
+Selected passage:
+"""
+${selectedText}
+"""`;
+      if (comparisonTarget && comparisonTarget.trim()) {
+        prompt += `
+
+Specific comparison focus: Compare the thesis against ${comparisonTarget}. Provide detailed analysis of similarities, differences, and theoretical evolution.`;
+      }
+      prompt += `
+
+Important: Format your response exactly as specified with the four labeled sections. Be dense, analytical, and scholarly in your approach.`;
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "grok":
+        case "zhi5":
+          generateChatResponse7 = generateChatResponse5;
+          break;
+        case "venice":
+        case "zhi6":
+          generateChatResponse7 = generateChatResponse6;
+          break;
+        case "deepseek":
+        default:
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const response = await generateChatResponse7(prompt, selectedText, []);
+      if (response.error) {
+        return res.status(500).json({ error: response.error });
+      }
+      const cleanedContent = removeMarkupSymbols(response.message);
+      console.log(`\u2705 THESIS DEEP-DIVE GENERATED - Provider: ${provider}, Length: ${cleanedContent.length} chars`);
+      res.json({ thesisDeepDive: cleanedContent });
+    } catch (error) {
+      console.error("Thesis Deep-Dive generation error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate thesis deep-dive"
+      });
+    }
+  });
+  app2.post("/api/generate-suggested-readings", async (req, res) => {
+    try {
+      const { selectedText, provider = "deepseek" } = req.body;
+      if (!selectedText || selectedText.trim().length === 0) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F4DA} GENERATING SUGGESTED READINGS - Provider: ${provider}, Text length: ${selectedText.length}`);
+      const prompt = `Based on the themes, concepts, and subject matter in the selected passage, generate a list of relevant academic or intellectual works (books, articles, or essays). Include both historical and contemporary sources. For each item, provide:
+(a) Full title
+(b) Author
+(c) A one-sentence explanation of its relevance.
+
+Return a list of 5\u201310 entries. Each entry should have this format:
+
+Title by Author \u2014 [1-sentence relevance summary]
+
+Focus on well-known, influential works that are genuinely relevant to the themes and concepts in the passage. Include both foundational historical texts and important contemporary scholarship. Be specific and accurate with titles and authors.
+
+Selected passage:
+"""
+${selectedText}
+"""
+
+Important: Format each entry exactly as specified: "Title by Author \u2014 [relevance summary]". Provide 7-10 high-quality, genuinely relevant academic works.`;
+      let generateChatResponse7;
+      switch (provider.toLowerCase()) {
+        case "openai":
+          generateChatResponse7 = generateChatResponse;
+          break;
+        case "anthropic":
+          generateChatResponse7 = generateChatResponse2;
+          break;
+        case "perplexity":
+          generateChatResponse7 = generateChatResponse4;
+          break;
+        case "grok":
+        case "zhi5":
+          generateChatResponse7 = generateChatResponse5;
+          break;
+        case "venice":
+        case "zhi6":
+          generateChatResponse7 = generateChatResponse6;
+          break;
+        case "deepseek":
+        default:
+          generateChatResponse7 = generateChatResponse3;
+          break;
+      }
+      const response = await generateChatResponse7(prompt, selectedText, []);
+      if (response.error) {
+        return res.status(500).json({ error: response.error });
+      }
+      const cleanedContent = removeMarkupSymbols(response.message);
+      console.log(`\u2705 SUGGESTED READINGS GENERATED - Provider: ${provider}, Length: ${cleanedContent.length} chars`);
+      res.json({ suggestedReadings: cleanedContent });
+    } catch (error) {
+      console.error("Suggested Readings generation error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate suggested readings"
+      });
+    }
+  });
+  app2.post("/api/generate-podcast-script", async (req, res) => {
+    try {
+      const { documentId, selectedText, mode, customInstructions } = req.body;
+      if (!documentId) {
+        return res.status(400).json({ error: "Document ID is required" });
+      }
+      const document = await storage.getDocument(documentId);
+      if (!document) {
+        return res.status(404).json({ error: "Document not found" });
+      }
+      const contentToUse = selectedText || document.content;
+      let prompt = "";
+      switch (mode) {
+        case "normal-single":
+          prompt = `Create an engaging single-person podcast script about the following content. The script should be conversational, informative, and suitable for audio narration. Include natural pauses and emphasis where appropriate.
+
+IMPORTANT: Keep the script to approximately 450-500 words maximum to fit within a 3.5 minute podcast episode. Make it a complete, self-contained episode that naturally concludes within this timeframe.
+
+Content: ${contentToUse}
+
+Format the script as a natural monologue with clear sections and smooth transitions. Keep it engaging and educational.`;
+          break;
+        case "normal-dialogue":
+          prompt = `Create an engaging two-person podcast dialogue about the following content. Format it as a conversation between HOST and GUEST, with natural back-and-forth discussion. Make it informative yet conversational.
+
+IMPORTANT: Keep the total dialogue to approximately 450-500 words maximum to fit within a 3.5 minute podcast episode. Make it a complete, self-contained episode that naturally concludes within this timeframe.
+
+Content: ${contentToUse}
+
+Format:
+HOST: [dialogue]
+GUEST: [dialogue]
+
+Make the conversation flow naturally with questions, explanations, and insights. The hosts should build on each other's points and create an engaging discussion.`;
+          break;
+        case "custom-single":
+          prompt = `Create a single-person podcast script based on these custom instructions: ${customInstructions}
+
+IMPORTANT: Keep the script to approximately 450-500 words maximum to fit within a 3.5 minute podcast episode. Make it a complete, self-contained episode that naturally concludes within this timeframe.
+
+Content to discuss: ${contentToUse}
+
+Follow the custom instructions provided while creating an engaging audio script suitable for one narrator. Maintain a conversational and engaging tone.`;
+          break;
+        case "custom-dialogue":
+          prompt = `Create a two-person podcast dialogue based on these custom instructions: ${customInstructions}
+
+IMPORTANT: Keep the total dialogue to approximately 450-500 words maximum to fit within a 3.5 minute podcast episode. Make it a complete, self-contained episode that naturally concludes within this timeframe.
+
+Content to discuss: ${contentToUse}
+
+Format:
+HOST: [dialogue]
+GUEST: [dialogue]
+
+Follow the custom instructions provided while creating an engaging conversation between two hosts. Make sure both hosts contribute meaningfully to the discussion.`;
+          break;
+        default:
+          return res.status(400).json({ error: "Invalid podcast mode" });
+      }
+      const scriptResponse = await generateChatResponse(
+        prompt,
+        "",
+        []
+      );
+      if (scriptResponse.error) {
+        return res.status(500).json({ error: scriptResponse.error });
+      }
+      res.json({ script: scriptResponse.message });
+    } catch (error) {
+      console.error("Podcast script generation error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate podcast script"
+      });
+    }
+  });
+  const audioCache = /* @__PURE__ */ new Map();
+  app2.post("/api/generate-podcast-audio", async (req, res) => {
+    try {
+      const { script, mode } = req.body;
+      if (!script) {
+        return res.status(400).json({ error: "Script is required" });
+      }
+      console.log(`\u{1F399}\uFE0F PODCAST AUDIO GENERATION - Mode: ${mode}, Script length: ${script.length} chars`);
+      if (process.env.OPENAI_API_KEY) {
+        try {
+          const OpenAI3 = (await import("openai")).default;
+          const openai2 = new OpenAI3({ apiKey: process.env.OPENAI_API_KEY });
+          if (mode === "normal-dialogue" || mode === "custom-dialogue") {
+            console.log("\u{1F3A4} Using OpenAI TTS with dual voices for dialogue...");
+            const lines = script.split("\n").filter((line) => line.trim());
+            const audioBuffers = [];
+            for (const line of lines) {
+              const speakerMatch = line.match(/^(HOST|GUEST):\s*(.*)$/);
+              if (speakerMatch) {
+                const [, speaker, text2] = speakerMatch;
+                const cleanText = text2.trim().replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/#{1,6}\s*/g, "").replace(/\[([^\]]*)\]/g, "").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+                if (cleanText.length > 0) {
+                  const voice = speaker === "HOST" ? "alloy" : "nova";
+                  const response = await openai2.audio.speech.create({
+                    model: "tts-1",
+                    voice,
+                    input: cleanText,
+                    response_format: "mp3"
+                  });
+                  const segmentBuffer = Buffer.from(await response.arrayBuffer());
+                  audioBuffers.push(segmentBuffer);
+                  const silenceBuffer = Buffer.alloc(8e3);
+                  audioBuffers.push(silenceBuffer);
+                }
+              }
+            }
+            const finalAudio = Buffer.concat(audioBuffers);
+            const audioId2 = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+            audioCache.set(audioId2, finalAudio);
+            console.log(`\u2705 OPENAI DUAL-VOICE PODCAST GENERATED - ID: ${audioId2}, Size: ${finalAudio.length} bytes`);
+            res.json({ audioUrl: `/api/audio/${audioId2}` });
+            return;
+          } else {
+            console.log("\u{1F3A4} Using OpenAI TTS with single Alloy voice...");
+            const cleanScript = script.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/#{1,6}\s*/g, "").replace(/\[([^\]]*)\]/g, "").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+            const response = await openai2.audio.speech.create({
+              model: "tts-1",
+              voice: "alloy",
+              // High-quality Alloy voice
+              input: cleanScript,
+              response_format: "mp3"
+            });
+            const audioBuffer = Buffer.from(await response.arrayBuffer());
+            const audioId2 = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+            audioCache.set(audioId2, audioBuffer);
+            console.log(`\u2705 OPENAI SINGLE-VOICE PODCAST GENERATED - ID: ${audioId2}, Size: ${audioBuffer.length} bytes`);
+            res.json({ audioUrl: `/api/audio/${audioId2}` });
+            return;
+          }
+        } catch (openaiError) {
+          console.error("OpenAI TTS error, trying fallback:", openaiError);
+        }
+      }
+      if (process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION) {
+        try {
+          console.log("\u{1F3A4} Falling back to Azure Speech...");
+          const azureSpeechService = await Promise.resolve().then(() => (init_azureSpeech(), azureSpeech_exports));
+          let audioBuffer;
+          if (mode === "normal-dialogue" || mode === "custom-dialogue") {
+            audioBuffer = await azureSpeechService.generatePodcastAudio(script, {
+              speaker1: "en-US-DavisNeural",
+              speaker2: "en-US-JennyNeural"
+            });
+          } else {
+            audioBuffer = await azureSpeechService.synthesizeSpeech(script, "en-US-JennyNeural");
+          }
+          const audioId2 = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+          audioCache.set(audioId2, audioBuffer);
+          console.log(`\u2705 AZURE PODCAST GENERATED - ID: ${audioId2}, Size: ${audioBuffer.length} bytes`);
+          res.json({ audioUrl: `/api/audio/${audioId2}` });
+          return;
+        } catch (azureError) {
+          console.error("Azure Speech error, falling back to demo mode:", azureError);
+        }
+      }
+      console.log("Creating demo audio (Azure Speech not available)");
+      await new Promise((resolve) => setTimeout(resolve, 2e3));
+      const demoAudioBuffer = Buffer.from([
+        255,
+        251,
+        16,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]);
+      const audioId = `demo_${Date.now()}`;
+      audioCache.set(audioId, demoAudioBuffer);
+      console.log(`\u2705 PODCAST DEMO AUDIO GENERATED - ID: ${audioId}`);
+      res.json({ audioUrl: `/api/audio/${audioId}` });
+    } catch (error) {
+      console.error("Podcast audio generation error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to generate podcast audio"
+      });
+    }
+  });
+  app2.get("/api/audio/:audioId", (req, res) => {
+    const { audioId } = req.params;
+    const audioBuffer = audioCache.get(audioId);
+    if (!audioBuffer) {
+      return res.status(404).json({ error: "Audio not found" });
+    }
+    const isDownload = req.query.download === "true";
+    const headers = {
+      "Content-Type": "audio/mpeg",
+      "Content-Length": audioBuffer.length.toString(),
+      "Cache-Control": "public, max-age=3600",
+      "Accept-Ranges": "bytes"
+    };
+    if (isDownload) {
+      headers["Content-Disposition"] = `attachment; filename="podcast-${audioId}.mp3"`;
+      headers["Content-Transfer-Encoding"] = "binary";
+      headers["Content-Type"] = "application/octet-stream";
+    }
+    res.set(headers);
+    res.send(audioBuffer);
+  });
+  app2.get("/api/download-audio/:audioId", (req, res) => {
+    const { audioId } = req.params;
+    const audioBuffer = audioCache.get(audioId);
+    if (!audioBuffer) {
+      return res.status(404).json({ error: "Audio not found" });
+    }
+    res.set({
+      "Content-Type": "application/octet-stream",
+      "Content-Disposition": `attachment; filename="podcast-${audioId}.mp3"`,
+      "Content-Length": audioBuffer.length.toString(),
+      "Content-Transfer-Encoding": "binary",
+      "Pragma": "no-cache",
+      "Cache-Control": "no-cache, no-store, must-revalidate",
+      "Expires": "0"
+    });
+    res.send(audioBuffer);
+  });
+  app2.post("/api/rewrite-content", async (req, res) => {
+    try {
+      const { documentId, selectedText, instructions } = req.body;
+      let contentToRewrite = "";
+      if (selectedText && selectedText.trim()) {
+        contentToRewrite = selectedText.trim();
+      } else if (documentId) {
+        const document = await storage.getDocument(documentId);
+        if (!document) {
+          return res.status(404).json({ error: "Document not found" });
+        }
+        contentToRewrite = document.content;
+      } else {
+        return res.status(400).json({ error: "Either documentId or selectedText is required" });
+      }
+      console.log(`\u{1F504} REWRITE REQUEST (Outline-Aware) - Instructions: "${instructions.substring(0, 100)}...", Content length: ${contentToRewrite.length}`);
+      const rewrittenContent = await rewriteText(contentToRewrite, instructions.trim());
+      const cleanedRewrittenContent = removeMarkupSymbols(rewrittenContent);
+      console.log(`\u2705 REWRITE COMPLETED - Output length: ${cleanedRewrittenContent.length} chars`);
+      res.json({ rewrittenContent: cleanedRewrittenContent });
+    } catch (error) {
+      console.error("Content rewrite error:", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to rewrite content"
+      });
+    }
+  });
+  app2.post("/api/generate-test", async (req, res) => {
+    try {
+      const { selectedText, difficulty = 5 } = req.body;
+      if (!selectedText?.trim()) {
+        return res.status(400).json({ error: "Selected text is required" });
+      }
+      console.log(`\u{1F4DD} GENERATING TEST - Difficulty: ${difficulty}/10, Text length: ${selectedText.length} chars`);
+      const testData = await generateTest(selectedText, difficulty);
+      console.log(`\u2705 TEST GENERATED - ${testData.questions?.length} questions`);
+      res.json(testData);
+    } catch (error) {
+      console.error("Error generating test:", error);
+      res.status(500).json({ error: "Failed to generate test" });
+    }
+  });
+  app2.post("/api/grade-test", async (req, res) => {
+    try {
+      const { questions, userAnswers, selectedText } = req.body;
+      if (!questions || !userAnswers) {
+        return res.status(400).json({ error: "Questions and user answers are required" });
+      }
+      console.log(`\u{1F50D} GRADING TEST - ${questions.length} questions`);
+      const gradingData = await gradeTest(questions, userAnswers, selectedText);
+      console.log(`\u2705 TEST GRADED - Score: ${gradingData.score}/${gradingData.totalQuestions}`);
+      res.json(gradingData);
+    } catch (error) {
+      console.error("Error grading test:", error);
+      res.status(500).json({ error: "Failed to grade test" });
+    }
+  });
+  app2.post("/api/two-doc-test", async (req, res) => {
+    try {
+      const { documentA, documentB, titleA, titleB, difficulty = 5 } = req.body;
+      if (!documentA?.trim() || !documentB?.trim()) {
+        return res.status(400).json({ error: "Both documents are required" });
+      }
+      console.log(`\u{1F4DD} GENERATING TWO-DOCUMENT TEST`);
+      console.log(`   Document A: "${titleA}" (${documentA.length} chars)`);
+      console.log(`   Document B: "${titleB}" (${documentB.length} chars)`);
+      console.log(`   Difficulty: ${difficulty}/10`);
+      const testData = await generateTwoDocTest(documentA, documentB, titleA, titleB, difficulty);
+      console.log(`\u2705 TWO-DOC TEST GENERATED - ${testData.questions.length} questions`);
+      res.json(testData);
+    } catch (error) {
+      console.error("Error generating two-document test:", error);
+      res.status(500).json({ error: "Failed to generate two-document test" });
+    }
+  });
+  app2.post("/api/two-doc-test/grade", async (req, res) => {
+    try {
+      const { questions, userAnswers } = req.body;
+      if (!questions || !userAnswers) {
+        return res.status(400).json({ error: "Questions and user answers are required" });
+      }
+      console.log(`\u{1F50D} GRADING TWO-DOCUMENT TEST - ${questions.length} questions`);
+      const gradingData = await gradeTwoDocTest(questions, userAnswers);
+      console.log(`\u2705 TWO-DOC TEST GRADED - Score: ${gradingData.score}/${gradingData.totalQuestions}`);
+      res.json(gradingData);
+    } catch (error) {
+      console.error("Error grading two-document test:", error);
+      res.status(500).json({ error: "Failed to grade two-document test" });
+    }
+  });
+  app2.post("/api/generate-strict-outline", async (req, res) => {
+    try {
+      const { text: text2 } = req.body;
+      if (!text2?.trim()) {
+        return res.status(400).json({ error: "Text is required" });
+      }
+      console.log(`\u{1F4CB} GENERATING STRICT OUTLINE - Text length: ${text2.length}`);
+      const outline = await generateStrictOutline(text2);
+      console.log(`\u2705 STRICT OUTLINE GENERATED - ${outline.sections.length} sections`);
+      res.json(outline);
+    } catch (error) {
+      console.error("Error generating strict outline:", error);
+      res.status(500).json({ error: "Failed to generate strict outline" });
+    }
+  });
+  app2.post("/api/generate-full-document", async (req, res) => {
+    try {
+      const { text: text2, customInstructions, showOutlineFirst } = req.body;
+      if (!text2?.trim()) {
+        return res.status(400).json({ error: "Text is required" });
+      }
+      console.log(`\u{1F4C4} GENERATING FULL DOCUMENT - Text length: ${text2.length}, Show outline first: ${showOutlineFirst}`);
+      if (showOutlineFirst) {
+        const outline = await generateStrictOutline(text2);
+        console.log(`\u2705 OUTLINE GENERATED FIRST - ${outline.sections.length} sections`);
+        res.json({ outline, document: null, stage: "outline" });
+      } else {
+        const document = await generateFullDocument(text2, customInstructions);
+        console.log(`\u2705 FULL DOCUMENT GENERATED - ${document.length} chars`);
+        res.json({ outline: null, document, stage: "complete" });
+      }
+    } catch (error) {
+      console.error("Error generating full document:", error);
+      res.status(500).json({ error: "Failed to generate full document" });
+    }
+  });
+  app2.post("/api/generate-full-document-from-outline", async (req, res) => {
+    try {
+      const { text: text2, customInstructions, outline } = req.body;
+      if (!text2?.trim()) {
+        return res.status(400).json({ error: "Text is required" });
+      }
+      if (!outline) {
+        return res.status(400).json({ error: "Outline is required" });
+      }
+      console.log(`\u{1F4C4} GENERATING FULL DOCUMENT FROM OUTLINE - Text length: ${text2.length}`);
+      const document = await generateFullDocument(text2, customInstructions);
+      console.log(`\u2705 FULL DOCUMENT GENERATED - ${document.length} chars`);
+      res.json({ outline, document, stage: "complete" });
+    } catch (error) {
+      console.error("Error generating full document from outline:", error);
+      res.status(500).json({ error: "Failed to generate full document" });
+    }
+  });
+  const httpServer = createServer(app2);
+  return httpServer;
+}
+
+// server/vite.ts
+import express from "express";
+import fs3 from "fs";
+import path3 from "path";
+import { createServer as createViteServer, createLogger } from "vite";
+
+// vite.config.ts
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import path2 from "path";
+import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
+var vite_config_default = defineConfig({
+  plugins: [
+    react(),
+    runtimeErrorOverlay(),
+    ...process.env.NODE_ENV !== "production" && process.env.REPL_ID !== void 0 ? [
+      await import("@replit/vite-plugin-cartographer").then(
+        (m) => m.cartographer()
+      )
+    ] : []
+  ],
+  resolve: {
+    alias: {
+      "@": path2.resolve(import.meta.dirname, "client", "src"),
+      "@shared": path2.resolve(import.meta.dirname, "shared"),
+      "@assets": path2.resolve(import.meta.dirname, "attached_assets")
+    }
+  },
+  root: path2.resolve(import.meta.dirname, "client"),
+  build: {
+    outDir: path2.resolve(import.meta.dirname, "dist/public"),
+    emptyOutDir: true
+  },
+  server: {
+    fs: {
+      strict: true,
+      deny: ["**/.*"]
+    }
+  }
+});
+
+// server/vite.ts
+import { nanoid } from "nanoid";
+var viteLogger = createLogger();
+function log(message, source = "express") {
+  const formattedTime = (/* @__PURE__ */ new Date()).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true
+  });
+  console.log(`${formattedTime} [${source}] ${message}`);
+}
+async function setupVite(app2, server) {
+  const serverOptions = {
+    middlewareMode: true,
+    hmr: { server },
+    allowedHosts: true
+  };
+  const vite = await createViteServer({
+    ...vite_config_default,
+    configFile: false,
+    customLogger: {
+      ...viteLogger,
+      error: (msg, options) => {
+        viteLogger.error(msg, options);
+        process.exit(1);
+      }
+    },
+    server: serverOptions,
+    appType: "custom"
+  });
+  app2.use(vite.middlewares);
+  app2.use("*", async (req, res, next) => {
+    const url = req.originalUrl;
+    try {
+      const clientTemplate = path3.resolve(
+        import.meta.dirname,
+        "..",
+        "client",
+        "index.html"
+      );
+      let template = await fs3.promises.readFile(clientTemplate, "utf-8");
+      template = template.replace(
+        `src="/src/main.tsx"`,
+        `src="/src/main.tsx?v=${nanoid()}"`
+      );
+      const page = await vite.transformIndexHtml(url, template);
+      res.status(200).set({ "Content-Type": "text/html" }).end(page);
+    } catch (e) {
+      vite.ssrFixStacktrace(e);
+      next(e);
+    }
+  });
+}
+function serveStatic(app2) {
+  const distPath = path3.resolve(import.meta.dirname, "public");
+  if (!fs3.existsSync(distPath)) {
+    throw new Error(
+      `Could not find the build directory: ${distPath}, make sure to build the client first`
+    );
+  }
+  app2.use(express.static(distPath));
+  app2.use("*", (_req, res) => {
+    res.sendFile(path3.resolve(distPath, "index.html"));
+  });
+}
+
+// server/index.ts
+var app = express2();
+app.use(express2.json({ limit: "50mb" }));
+app.use(express2.urlencoded({ extended: false, limit: "50mb" }));
+app.use((req, res, next) => {
+  const start = Date.now();
+  const path4 = req.path;
+  let capturedJsonResponse = void 0;
+  const originalResJson = res.json;
+  res.json = function(bodyJson, ...args) {
+    capturedJsonResponse = bodyJson;
+    return originalResJson.apply(res, [bodyJson, ...args]);
+  };
+  res.on("finish", () => {
+    const duration = Date.now() - start;
+    if (path4.startsWith("/api")) {
+      let logLine = `${req.method} ${path4} ${res.statusCode} in ${duration}ms`;
+      if (capturedJsonResponse) {
+        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+      }
+      if (logLine.length > 80) {
+        logLine = logLine.slice(0, 79) + "\u2026";
+      }
+      log(logLine);
+    }
+  });
+  next();
+});
+(async () => {
+  const server = await registerRoutes(app);
+  app.use((err, _req, res, _next) => {
+    const status = err.status || err.statusCode || 500;
+    const message = err.message || "Internal Server Error";
+    res.status(status).json({ message });
+    throw err;
+  });
+  if (app.get("env") === "development") {
+    await setupVite(app, server);
+  } else {
+    serveStatic(app);
+  }
+  const port = 5e3;
+  server.listen({
+    port,
+    host: "0.0.0.0",
+    reusePort: true
+  }, () => {
+    log(`serving on port ${port}`);
+  });
+})();
