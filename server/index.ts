@@ -1,10 +1,14 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { registerAuthRoutes, requireAuth } from "./auth";
 
 const app = express();
 app.use(express.json({ limit: '250mb' }));
 app.use(express.urlencoded({ extended: false, limit: '250mb' }));
+app.set("trust proxy", 1);
+registerAuthRoutes(app);
+app.use("/api", requireAuth);
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -44,7 +48,7 @@ app.use((req, res, next) => {
     const message = err.message || "Internal Server Error";
 
     res.status(status).json({ message });
-    throw err;
+    console.error(err);
   });
 
   // importantly only setup vite in development and after

@@ -4,6 +4,7 @@ import multer from "multer";
 import path from "path";
 import fs from "fs/promises";
 import { createReadStream } from "fs";
+import { randomUUID } from "node:crypto";
 import { storage } from "./storage";
 import { extractTextFromDocument, processMathNotation } from "./services/documentProcessor";
 import { chunkDocument } from "./services/documentChunker";
@@ -99,6 +100,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');
   await fs.mkdir(downloadsDir, { recursive: true }).catch(() => {});
+  const podcastFiles = new Map<string, { userId: number; filePath: string }>();
   registerCoherenceRoutes(app);
   void recoverPendingJobs().catch(error => {
     console.error("Coherence job recovery failed:", error);
@@ -108,10 +110,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/diagnostics/run", async (req, res) => {
     try {
       const { runFullDiagnostic } = await import("./services/diagnosticsService");
-      const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "http";
-      const host = req.headers["x-forwarded-host"] || req.headers.host;
-      const baseUrl = `${proto}://${host}`;
-      const report = await runFullDiagnostic(baseUrl);
+      const report = await runFullDiagnostic("http://127.0.0.1:5000", req.headers.cookie);
       res.json(report);
     } catch (err) {
       console.error("Diagnostic run error:", err);
@@ -121,7 +120,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   // Question Set Routes
   
-  // Get public question sets. Historical account-linked sets remain private.
+  // Get question sets owned by the authenticated user.
   app.get("/api/question-sets", async (_req, res) => {
     try {
       res.json(await storage.getPublicQuestionSets());
@@ -133,7 +132,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // Create question set (public)
+  // Create a question set for the authenticated user.
   app.post("/api/question-sets", async (req, res) => {
     try {
       const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
@@ -143,7 +142,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const questionSet = await storage.createQuestionSet({
-        userId: null,
         name,
         questions,
         answerLength: answerLength || 'medium',
@@ -161,13 +159,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // Update public question set only.
+  // Update an authenticated user's question set.
   app.put("/api/question-sets/:id", async (req, res) => {
     try {
       const setId = parseInt(req.params.id);
       const existingSet = await storage.getQuestionSet(setId);
       
-      if (!existingSet || existingSet.userId !== null) {
+      if (!existingSet) {
         return res.status(404).json({ error: "Question set not found" });
       }
       
@@ -191,13 +189,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // Delete public question set only.
+  // Delete an authenticated user's question set.
   app.delete("/api/question-sets/:id", async (req, res) => {
     try {
       const setId = parseInt(req.params.id);
       const existingSet = await storage.getQuestionSet(setId);
       
-      if (!existingSet || existingSet.userId !== null) {
+      if (!existingSet) {
         return res.status(404).json({ error: "Question set not found" });
       }
       
@@ -1066,17 +1064,18 @@ Please rewrite the text according to the instructions. Return only the rewritten
         console.log(`🎵 REAL PODCAST AUDIO GENERATED - Size: ${audioBuffer.length} bytes`);
 
         // Save to temporary file for download
-        const timestamp = Date.now();
-        const filename = `podcast-${type}-${timestamp}.mp3`;
+        const filename = `podcast-${randomUUID()}.mp3`;
         const filePath = path.join(process.cwd(), 'downloads', filename);
         
         await fs.writeFile(filePath, audioBuffer);
+        podcastFiles.set(filename, { userId: req.authUser!.id, filePath });
         console.log(`💾 Audio saved to: ${filePath}`);
 
         // Schedule file cleanup after 1 hour
         setTimeout(async () => {
           try {
             await fs.unlink(filePath);
+            podcastFiles.delete(filename);
             console.log(`🗑️ Cleaned up file: ${filePath}`);
           } catch (err) {
             console.log(`⚠️ Failed to cleanup file: ${filePath}`, err);
@@ -1119,7 +1118,11 @@ Please rewrite the text according to the instructions. Return only the rewritten
         return res.status(400).json({ error: "Invalid filename" });
       }
       
-      const filePath = path.join(process.cwd(), 'downloads', filename);
+      const ownedFile = podcastFiles.get(filename);
+      if (!ownedFile || ownedFile.userId !== req.authUser!.id) {
+        return res.status(404).json({ error: "File not found" });
+      }
+      const filePath = ownedFile.filePath;
       
       // Check if file exists
       try {
@@ -2512,7 +2515,7 @@ Follow the custom instructions provided while creating an engaging conversation 
   });
 
   // Store generated audio in memory for demo purposes
-  const audioCache = new Map<string, Buffer>();
+  const audioCache = new Map<string, { userId: number; buffer: Buffer }>();
 
   // Generate podcast audio using Azure Speech
   app.post("/api/generate-podcast-audio", async (req, res) => {
@@ -2576,8 +2579,8 @@ Follow the custom instructions provided while creating an engaging conversation 
             const finalAudio = Buffer.concat(audioBuffers);
             
             // Create unique audio ID and cache the audio
-            const audioId = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-            audioCache.set(audioId, finalAudio);
+            const audioId = randomUUID();
+            audioCache.set(audioId, { userId: req.authUser!.id, buffer: finalAudio });
             
             console.log(`✅ OPENAI DUAL-VOICE PODCAST GENERATED - ID: ${audioId}, Size: ${finalAudio.length} bytes`);
             
@@ -2607,8 +2610,8 @@ Follow the custom instructions provided while creating an engaging conversation 
             const audioBuffer = Buffer.from(await response.arrayBuffer());
             
             // Create unique audio ID and cache the audio
-            const audioId = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-            audioCache.set(audioId, audioBuffer);
+            const audioId = randomUUID();
+            audioCache.set(audioId, { userId: req.authUser!.id, buffer: audioBuffer });
             
             console.log(`✅ OPENAI SINGLE-VOICE PODCAST GENERATED - ID: ${audioId}, Size: ${audioBuffer.length} bytes`);
             
@@ -2640,8 +2643,8 @@ Follow the custom instructions provided while creating an engaging conversation 
           }
           
           // Create unique audio ID and cache the audio
-          const audioId = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-          audioCache.set(audioId, audioBuffer);
+          const audioId = randomUUID();
+          audioCache.set(audioId, { userId: req.authUser!.id, buffer: audioBuffer });
           
           console.log(`✅ AZURE PODCAST GENERATED - ID: ${audioId}, Size: ${audioBuffer.length} bytes`);
           
@@ -2666,8 +2669,8 @@ Follow the custom instructions provided while creating an engaging conversation 
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
       ]);
       
-      const audioId = `demo_${Date.now()}`;
-      audioCache.set(audioId, demoAudioBuffer);
+      const audioId = randomUUID();
+      audioCache.set(audioId, { userId: req.authUser!.id, buffer: demoAudioBuffer });
       
       console.log(`✅ PODCAST DEMO AUDIO GENERATED - ID: ${audioId}`);
       res.json({ audioUrl: `/api/audio/${audioId}` });
@@ -2683,11 +2686,12 @@ Follow the custom instructions provided while creating an engaging conversation 
   // Serve generated audio files
   app.get("/api/audio/:audioId", (req, res) => {
     const { audioId } = req.params;
-    const audioBuffer = audioCache.get(audioId);
+    const audio = audioCache.get(audioId);
     
-    if (!audioBuffer) {
+    if (!audio || audio.userId !== req.authUser!.id) {
       return res.status(404).json({ error: "Audio not found" });
     }
+    const audioBuffer = audio.buffer;
     
     // Check if this is a download request
     const isDownload = req.query.download === 'true';
@@ -2695,7 +2699,7 @@ Follow the custom instructions provided while creating an engaging conversation 
     const headers: Record<string, string> = {
       'Content-Type': 'audio/mpeg',
       'Content-Length': audioBuffer.length.toString(),
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'private, max-age=3600',
       'Accept-Ranges': 'bytes'
     };
     
@@ -2713,11 +2717,12 @@ Follow the custom instructions provided while creating an engaging conversation 
   // Dedicated download endpoint
   app.get("/api/download-audio/:audioId", (req, res) => {
     const { audioId } = req.params;
-    const audioBuffer = audioCache.get(audioId);
+    const audio = audioCache.get(audioId);
     
-    if (!audioBuffer) {
+    if (!audio || audio.userId !== req.authUser!.id) {
       return res.status(404).json({ error: "Audio not found" });
     }
+    const audioBuffer = audio.buffer;
     
     // Force download with aggressive headers
     res.set({

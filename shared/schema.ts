@@ -2,6 +2,32 @@ import { pgTable, text, serial, integer, boolean, timestamp, uuid, jsonb, index,
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  googleSubject: text("google_subject").notNull(),
+  email: text("email").notNull(),
+  name: text("name").notNull(),
+  pictureUrl: text("picture_url"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("users_google_subject_unique").on(table.googleSubject),
+  uniqueIndex("users_email_unique").on(table.email),
+]);
+
+export const authSessions = pgTable("auth_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("auth_sessions_token_hash_unique").on(table.tokenHash),
+  index("auth_sessions_user_expiry_idx").on(table.userId, table.expiresAt),
+]);
+
 export const documents = pgTable("documents", {
   id: serial("id").primaryKey(),
   filename: text("filename").notNull(),
@@ -12,13 +38,13 @@ export const documents = pgTable("documents", {
   isChunked: boolean("is_chunked").default(false).notNull(),
   chunkCount: integer("chunk_count").default(1).notNull(),
   totalWords: integer("total_words").notNull(),
-  userId: integer("user_id"),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
 });
 
 export const documentChunks = pgTable("document_chunks", {
   id: serial("id").primaryKey(),
-  documentId: integer("document_id").references(() => documents.id).notNull(),
+  documentId: integer("document_id").references(() => documents.id, { onDelete: "cascade" }).notNull(),
   chunkIndex: integer("chunk_index").notNull(),
   content: text("content").notNull(),
   wordCount: integer("word_count").notNull(),
@@ -30,8 +56,8 @@ export const documentChunks = pgTable("document_chunks", {
 
 export const chatSessions = pgTable("chat_sessions", {
   id: serial("id").primaryKey(),
-  documentId: integer("document_id").references(() => documents.id).notNull(),
-  userId: integer("user_id"),
+  documentId: integer("document_id").references(() => documents.id, { onDelete: "cascade" }),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -39,13 +65,13 @@ export const comparisonSessions = pgTable("comparison_sessions", {
   id: serial("id").primaryKey(),
   documentAId: integer("document_a_id").references(() => documents.id),
   documentBId: integer("document_b_id").references(() => documents.id),
-  userId: integer("user_id"),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const comparisonMessages = pgTable("comparison_messages", {
   id: serial("id").primaryKey(),
-  sessionId: integer("session_id").references(() => comparisonSessions.id).notNull(),
+  sessionId: integer("session_id").references(() => comparisonSessions.id, { onDelete: "cascade" }).notNull(),
   role: text("role").notNull(), // 'user' or 'assistant'
   content: text("content").notNull(),
   timestamp: timestamp("timestamp").defaultNow().notNull(),
@@ -53,7 +79,7 @@ export const comparisonMessages = pgTable("comparison_messages", {
 
 export const chatMessages = pgTable("chat_messages", {
   id: serial("id").primaryKey(),
-  sessionId: integer("session_id").references(() => chatSessions.id).notNull(),
+  sessionId: integer("session_id").references(() => chatSessions.id, { onDelete: "cascade" }).notNull(),
   role: text("role").notNull(), // 'user' or 'assistant'
   content: text("content").notNull(),
   timestamp: timestamp("timestamp").defaultNow().notNull(),
@@ -64,11 +90,13 @@ export const insertDocumentSchema = createInsertSchema(documents).omit({
   uploadedAt: true,
   isChunked: true,
   chunkCount: true,
+  userId: true,
 });
 
 export const insertChatSessionSchema = createInsertSchema(chatSessions).omit({
   id: true,
   createdAt: true,
+  userId: true,
 });
 
 export const insertChatMessageSchema = createInsertSchema(chatMessages).omit({
@@ -79,6 +107,7 @@ export const insertChatMessageSchema = createInsertSchema(chatMessages).omit({
 export const insertComparisonSessionSchema = createInsertSchema(comparisonSessions).omit({
   id: true,
   createdAt: true,
+  userId: true,
 });
 
 export const insertComparisonMessageSchema = createInsertSchema(comparisonMessages).omit({
@@ -106,7 +135,7 @@ export type ComparisonMessage = typeof comparisonMessages.$inferSelect;
 
 export const questionSets = pgTable("question_sets", {
   id: serial("id").primaryKey(),
-  userId: integer("user_id"),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   questions: text("questions").array().notNull(),
   answerLength: text("answer_length").default('medium').notNull(), // 'brief', 'medium', 'detailed'
@@ -120,16 +149,17 @@ export const insertQuestionSetSchema = createInsertSchema(questionSets).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+  userId: true,
 });
 
 export type InsertQuestionSet = z.infer<typeof insertQuestionSetSchema>;
 export type QuestionSet = typeof questionSets.$inferSelect;
 
-// Coherence state deliberately has no account ownership. Documents are integrated
-// by their integer id by the application layer, rather than by a database FK.
+// Segment ownership is inherited from the parent document and enforced by the
+// authenticated document lookup before segment access.
 export const documentSegments = pgTable("document_segments", {
   id: uuid("id").defaultRandom().primaryKey(),
-  documentId: integer("document_id").notNull(),
+  documentId: integer("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
   segmentIndex: integer("segment_index").notNull(),
   text: text("text").notNull(),
   wordCount: integer("word_count").notNull(),
@@ -148,6 +178,7 @@ export const documentSegments = pgTable("document_segments", {
 
 export const coherenceJobs = pgTable("coherence_jobs", {
   id: uuid("id").defaultRandom().primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   documentId: integer("document_id").notNull(),
   operation: text("operation").notNull(),
   provider: text("provider").notNull().default("openai"),

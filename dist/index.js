@@ -11,6 +11,7 @@ var __export = (target, all) => {
 // shared/schema.ts
 var schema_exports = {};
 __export(schema_exports, {
+  authSessions: () => authSessions,
   chatMessages: () => chatMessages,
   chatSessions: () => chatSessions,
   coherenceArtifacts: () => coherenceArtifacts,
@@ -30,14 +31,39 @@ __export(schema_exports, {
   insertQuestionSetSchema: () => insertQuestionSetSchema,
   questionSets: () => questionSets,
   tractatusArchives: () => tractatusArchives,
-  tractatusTiers: () => tractatusTiers
+  tractatusTiers: () => tractatusTiers,
+  users: () => users
 });
 import { pgTable, text, serial, integer, boolean, timestamp, uuid, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
-var documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, questionSets, insertQuestionSetSchema, documentSegments, coherenceJobs, coherenceJobUnits, coherenceArtifacts, tractatusTiers, tractatusArchives;
+var users, authSessions, documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, questionSets, insertQuestionSetSchema, documentSegments, coherenceJobs, coherenceJobUnits, coherenceArtifacts, tractatusTiers, tractatusArchives;
 var init_schema = __esm({
   "shared/schema.ts"() {
     "use strict";
+    users = pgTable("users", {
+      id: serial("id").primaryKey(),
+      googleSubject: text("google_subject").notNull(),
+      email: text("email").notNull(),
+      name: text("name").notNull(),
+      pictureUrl: text("picture_url"),
+      createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+      updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+    }, (table) => [
+      uniqueIndex("users_google_subject_unique").on(table.googleSubject),
+      uniqueIndex("users_email_unique").on(table.email)
+    ]);
+    authSessions = pgTable("auth_sessions", {
+      id: uuid("id").defaultRandom().primaryKey(),
+      userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      tokenHash: text("token_hash").notNull(),
+      expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+      revokedAt: timestamp("revoked_at", { withTimezone: true }),
+      createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+      lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull()
+    }, (table) => [
+      uniqueIndex("auth_sessions_token_hash_unique").on(table.tokenHash),
+      index("auth_sessions_user_expiry_idx").on(table.userId, table.expiresAt)
+    ]);
     documents = pgTable("documents", {
       id: serial("id").primaryKey(),
       filename: text("filename").notNull(),
@@ -48,12 +74,12 @@ var init_schema = __esm({
       isChunked: boolean("is_chunked").default(false).notNull(),
       chunkCount: integer("chunk_count").default(1).notNull(),
       totalWords: integer("total_words").notNull(),
-      userId: integer("user_id"),
+      userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       uploadedAt: timestamp("uploaded_at").defaultNow().notNull()
     });
     documentChunks = pgTable("document_chunks", {
       id: serial("id").primaryKey(),
-      documentId: integer("document_id").references(() => documents.id).notNull(),
+      documentId: integer("document_id").references(() => documents.id, { onDelete: "cascade" }).notNull(),
       chunkIndex: integer("chunk_index").notNull(),
       content: text("content").notNull(),
       wordCount: integer("word_count").notNull(),
@@ -64,20 +90,20 @@ var init_schema = __esm({
     });
     chatSessions = pgTable("chat_sessions", {
       id: serial("id").primaryKey(),
-      documentId: integer("document_id").references(() => documents.id).notNull(),
-      userId: integer("user_id"),
+      documentId: integer("document_id").references(() => documents.id, { onDelete: "cascade" }),
+      userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       createdAt: timestamp("created_at").defaultNow().notNull()
     });
     comparisonSessions = pgTable("comparison_sessions", {
       id: serial("id").primaryKey(),
       documentAId: integer("document_a_id").references(() => documents.id),
       documentBId: integer("document_b_id").references(() => documents.id),
-      userId: integer("user_id"),
+      userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       createdAt: timestamp("created_at").defaultNow().notNull()
     });
     comparisonMessages = pgTable("comparison_messages", {
       id: serial("id").primaryKey(),
-      sessionId: integer("session_id").references(() => comparisonSessions.id).notNull(),
+      sessionId: integer("session_id").references(() => comparisonSessions.id, { onDelete: "cascade" }).notNull(),
       role: text("role").notNull(),
       // 'user' or 'assistant'
       content: text("content").notNull(),
@@ -85,7 +111,7 @@ var init_schema = __esm({
     });
     chatMessages = pgTable("chat_messages", {
       id: serial("id").primaryKey(),
-      sessionId: integer("session_id").references(() => chatSessions.id).notNull(),
+      sessionId: integer("session_id").references(() => chatSessions.id, { onDelete: "cascade" }).notNull(),
       role: text("role").notNull(),
       // 'user' or 'assistant'
       content: text("content").notNull(),
@@ -95,11 +121,13 @@ var init_schema = __esm({
       id: true,
       uploadedAt: true,
       isChunked: true,
-      chunkCount: true
+      chunkCount: true,
+      userId: true
     });
     insertChatSessionSchema = createInsertSchema(chatSessions).omit({
       id: true,
-      createdAt: true
+      createdAt: true,
+      userId: true
     });
     insertChatMessageSchema = createInsertSchema(chatMessages).omit({
       id: true,
@@ -107,7 +135,8 @@ var init_schema = __esm({
     });
     insertComparisonSessionSchema = createInsertSchema(comparisonSessions).omit({
       id: true,
-      createdAt: true
+      createdAt: true,
+      userId: true
     });
     insertComparisonMessageSchema = createInsertSchema(comparisonMessages).omit({
       id: true,
@@ -119,7 +148,7 @@ var init_schema = __esm({
     });
     questionSets = pgTable("question_sets", {
       id: serial("id").primaryKey(),
-      userId: integer("user_id"),
+      userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       name: text("name").notNull(),
       questions: text("questions").array().notNull(),
       answerLength: text("answer_length").default("medium").notNull(),
@@ -134,11 +163,12 @@ var init_schema = __esm({
     insertQuestionSetSchema = createInsertSchema(questionSets).omit({
       id: true,
       createdAt: true,
-      updatedAt: true
+      updatedAt: true,
+      userId: true
     });
     documentSegments = pgTable("document_segments", {
       id: uuid("id").defaultRandom().primaryKey(),
-      documentId: integer("document_id").notNull(),
+      documentId: integer("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
       segmentIndex: integer("segment_index").notNull(),
       text: text("text").notNull(),
       wordCount: integer("word_count").notNull(),
@@ -156,6 +186,7 @@ var init_schema = __esm({
     ]);
     coherenceJobs = pgTable("coherence_jobs", {
       id: uuid("id").defaultRandom().primaryKey(),
+      userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
       documentId: integer("document_id").notNull(),
       operation: text("operation").notNull(),
       provider: text("provider").notNull().default("openai"),
@@ -244,10 +275,10 @@ var init_db = __esm({
     "use strict";
     init_schema();
     neonConfig.webSocketConstructor = ws;
-    if (!process.env.DATABASE_URL) {
-      throw new Error("DATABASE_URL environment variable is not set");
+    if (!process.env.NEON_DATABASE_URL) {
+      throw new Error("NEON_DATABASE_URL environment variable is not set");
     }
-    pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    pool = new Pool({ connectionString: process.env.NEON_DATABASE_URL });
     db = drizzle(pool, { schema: schema_exports });
   }
 });
@@ -368,8 +399,29 @@ var init_chunker = __esm({
   }
 });
 
+// server/authContext.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+function runAsUser(userId, callback) {
+  return authStorage.run({ userId }, callback);
+}
+function currentUserId() {
+  const userId = authStorage.getStore()?.userId;
+  if (!userId) throw new Error("Authenticated user context is required");
+  return userId;
+}
+function optionalUserId() {
+  return authStorage.getStore()?.userId;
+}
+var authStorage;
+var init_authContext = __esm({
+  "server/authContext.ts"() {
+    "use strict";
+    authStorage = new AsyncLocalStorage();
+  }
+});
+
 // server/storage.ts
-import { asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 var DatabaseStorage, storage;
 var init_storage = __esm({
   "server/storage.ts"() {
@@ -377,8 +429,10 @@ var init_storage = __esm({
     init_schema();
     init_db();
     init_chunker();
+    init_authContext();
     DatabaseStorage = class {
       async createDocument(insertDocument) {
+        const userId = currentUserId();
         const segments = chunkDocument(insertDocument.content);
         return db.transaction(async (tx) => {
           const [document] = await tx.insert(documents).values({
@@ -386,7 +440,7 @@ var init_storage = __esm({
             totalWords: wordCount(insertDocument.content),
             isChunked: segments.length > 1,
             chunkCount: Math.max(1, segments.length),
-            userId: insertDocument.userId ?? null
+            userId
           }).returning();
           for (let offset = 0; offset < segments.length; offset += 250) {
             await tx.insert(documentSegments).values(
@@ -397,21 +451,23 @@ var init_storage = __esm({
         });
       }
       async getDocument(id) {
-        const [document] = await db.select().from(documents).where(eq(documents.id, id));
+        const [document] = await db.select().from(documents).where(and(eq(documents.id, id), eq(documents.userId, currentUserId())));
         return document;
       }
       async getAllDocuments() {
-        return db.select().from(documents).orderBy(desc(documents.uploadedAt));
+        return db.select().from(documents).where(eq(documents.userId, currentUserId())).orderBy(desc(documents.uploadedAt));
       }
       async updateDocument(id, updates) {
-        const values = { ...updates };
+        const { userId: _ignoredUserId, ...safeUpdates } = updates;
+        const values = { ...safeUpdates };
+        const owner = currentUserId();
         if (typeof updates.content === "string") {
           const segments = chunkDocument(updates.content);
           values.totalWords = wordCount(updates.content);
           values.isChunked = segments.length > 1;
           values.chunkCount = Math.max(1, segments.length);
           return db.transaction(async (tx) => {
-            const [updatedDocument2] = await tx.update(documents).set(values).where(eq(documents.id, id)).returning();
+            const [updatedDocument2] = await tx.update(documents).set(values).where(and(eq(documents.id, id), eq(documents.userId, owner))).returning();
             if (!updatedDocument2) throw new Error(`Document with id ${id} not found`);
             await tx.delete(documentSegments).where(eq(documentSegments.documentId, id));
             for (let offset = 0; offset < segments.length; offset += 250) {
@@ -422,75 +478,92 @@ var init_storage = __esm({
             return updatedDocument2;
           });
         }
-        const [updatedDocument] = await db.update(documents).set(values).where(eq(documents.id, id)).returning();
+        const [updatedDocument] = await db.update(documents).set(values).where(and(eq(documents.id, id), eq(documents.userId, owner))).returning();
         if (!updatedDocument) throw new Error(`Document with id ${id} not found`);
         return updatedDocument;
       }
       async createChatSession(insertSession) {
+        const userId = currentUserId();
+        const documentId = insertSession.documentId && insertSession.documentId > 0 ? insertSession.documentId : null;
+        if (documentId && !await this.getDocument(documentId)) throw new Error("Document not found");
         const [session] = await db.insert(chatSessions).values({
           ...insertSession,
-          userId: insertSession.userId ?? null
+          documentId,
+          userId
         }).returning();
         return session;
       }
       async getChatSession(id) {
-        const [session] = await db.select().from(chatSessions).where(eq(chatSessions.id, id));
+        const [session] = await db.select().from(chatSessions).where(and(eq(chatSessions.id, id), eq(chatSessions.userId, currentUserId())));
         return session;
       }
       async getChatSessionByDocumentId(documentId) {
-        const [session] = await db.select().from(chatSessions).where(eq(chatSessions.documentId, documentId)).orderBy(desc(chatSessions.createdAt));
+        const userId = currentUserId();
+        const predicate = documentId > 0 ? and(eq(chatSessions.userId, userId), eq(chatSessions.documentId, documentId)) : and(eq(chatSessions.userId, userId), isNull(chatSessions.documentId));
+        const [session] = await db.select().from(chatSessions).where(predicate).orderBy(desc(chatSessions.createdAt));
         return session;
       }
       async createChatMessage(insertMessage) {
+        if (!await this.getChatSession(insertMessage.sessionId)) throw new Error("Chat session not found");
         const [message] = await db.insert(chatMessages).values(insertMessage).returning();
         return message;
       }
       async getChatMessages(sessionId) {
+        if (!await this.getChatSession(sessionId)) return [];
         return db.select().from(chatMessages).where(eq(chatMessages.sessionId, sessionId)).orderBy(asc(chatMessages.timestamp));
       }
       async createComparisonSession(insertSession) {
+        const userId = currentUserId();
+        if (insertSession.documentAId && !await this.getDocument(insertSession.documentAId)) throw new Error("Document A not found");
+        if (insertSession.documentBId && !await this.getDocument(insertSession.documentBId)) throw new Error("Document B not found");
         const [session] = await db.insert(comparisonSessions).values({
           documentAId: insertSession.documentAId ?? null,
           documentBId: insertSession.documentBId ?? null,
-          userId: insertSession.userId ?? null
+          userId
         }).returning();
         return session;
       }
       async getComparisonSession(id) {
-        const [session] = await db.select().from(comparisonSessions).where(eq(comparisonSessions.id, id));
+        const [session] = await db.select().from(comparisonSessions).where(and(eq(comparisonSessions.id, id), eq(comparisonSessions.userId, currentUserId())));
         return session;
       }
       async updateComparisonSession(id, updates) {
-        const [session] = await db.update(comparisonSessions).set(updates).where(eq(comparisonSessions.id, id)).returning();
+        const { userId: _ignoredUserId, ...safeUpdates } = updates;
+        if (safeUpdates.documentAId && !await this.getDocument(safeUpdates.documentAId)) throw new Error("Document A not found");
+        if (safeUpdates.documentBId && !await this.getDocument(safeUpdates.documentBId)) throw new Error("Document B not found");
+        const [session] = await db.update(comparisonSessions).set(safeUpdates).where(and(eq(comparisonSessions.id, id), eq(comparisonSessions.userId, currentUserId()))).returning();
         return session;
       }
       async createComparisonMessage(insertMessage) {
+        if (!await this.getComparisonSession(insertMessage.sessionId)) throw new Error("Comparison session not found");
         const [message] = await db.insert(comparisonMessages).values(insertMessage).returning();
         return message;
       }
       async getComparisonMessages(sessionId) {
+        if (!await this.getComparisonSession(sessionId)) return [];
         return db.select().from(comparisonMessages).where(eq(comparisonMessages.sessionId, sessionId)).orderBy(asc(comparisonMessages.timestamp));
       }
       async createQuestionSet(insertQuestionSet) {
-        const [questionSet] = await db.insert(questionSets).values(insertQuestionSet).returning();
+        const [questionSet] = await db.insert(questionSets).values({ ...insertQuestionSet, userId: currentUserId() }).returning();
         return questionSet;
       }
       async getPublicQuestionSets() {
-        return await db.select().from(questionSets).where(isNull(questionSets.userId)).orderBy(desc(questionSets.createdAt));
+        return await db.select().from(questionSets).where(eq(questionSets.userId, currentUserId())).orderBy(desc(questionSets.createdAt));
       }
       async getQuestionSet(id) {
-        const [questionSet] = await db.select().from(questionSets).where(eq(questionSets.id, id));
+        const [questionSet] = await db.select().from(questionSets).where(and(eq(questionSets.id, id), eq(questionSets.userId, currentUserId())));
         return questionSet;
       }
       async updateQuestionSet(id, updates) {
-        const [updatedSet] = await db.update(questionSets).set({ ...updates, updatedAt: /* @__PURE__ */ new Date() }).where(eq(questionSets.id, id)).returning();
+        const { userId: _ignoredUserId, ...safeUpdates } = updates;
+        const [updatedSet] = await db.update(questionSets).set({ ...safeUpdates, updatedAt: /* @__PURE__ */ new Date() }).where(and(eq(questionSets.id, id), eq(questionSets.userId, currentUserId()))).returning();
         if (!updatedSet) {
           throw new Error(`Question set with id ${id} not found`);
         }
         return updatedSet;
       }
       async deleteQuestionSet(id) {
-        await db.delete(questionSets).where(eq(questionSets.id, id));
+        await db.delete(questionSets).where(and(eq(questionSets.id, id), eq(questionSets.userId, currentUserId())));
       }
     };
     storage = new DatabaseStorage();
@@ -1554,7 +1627,7 @@ function envCheck(name) {
 async function checkSystem() {
   const checks = [];
   checks.push(
-    await timed("env-database", "System", "DATABASE_URL configured", async () => envCheck("DATABASE_URL"))
+    await timed("env-database", "System", "NEON_DATABASE_URL configured", async () => envCheck("NEON_DATABASE_URL"))
   );
   checks.push(
     await timed("db-connection", "System", "Database connection (SELECT 1)", async () => {
@@ -1708,8 +1781,14 @@ async function checkProviders() {
     timed("ai-venice", "AI Providers", "Venice live ping", pingVenice)
   ]);
 }
-async function checkFunctional(baseUrl) {
-  const dfetch = (url, init = {}) => fetch(url, init);
+async function checkFunctional(baseUrl, cookieHeader) {
+  const dfetch = (url, init = {}) => fetch(url, {
+    ...init,
+    headers: {
+      ...init.headers ?? {},
+      ...cookieHeader ? { Cookie: cookieHeader } : {}
+    }
+  });
   const checks = [];
   let createdId = null;
   const probeText = "Diagnostic probe document. This document exists solely so the system can verify that uploads, retrievals, and AI-driven generation endpoints respond correctly. Topic: brevity.";
@@ -1848,13 +1927,13 @@ async function checkFunctional(baseUrl) {
   );
   return checks;
 }
-async function runFullDiagnostic(baseUrl) {
+async function runFullDiagnostic(baseUrl, cookieHeader) {
   const startedAt = /* @__PURE__ */ new Date();
   const start = Date.now();
   const [systemChecks, providerChecks, functionalChecks] = await Promise.all([
     checkSystem(),
     checkProviders(),
-    checkFunctional(baseUrl)
+    checkFunctional(baseUrl, cookieHeader)
   ]);
   const checks = [...systemChecks, ...providerChecks, ...functionalChecks];
   const finishedAt = /* @__PURE__ */ new Date();
@@ -1892,6 +1971,7 @@ import multer from "multer";
 import path from "path";
 import fs2 from "fs/promises";
 import { createReadStream } from "fs";
+import { randomUUID as randomUUID2 } from "node:crypto";
 
 // server/services/documentProcessor.ts
 import fs from "fs/promises";
@@ -4410,7 +4490,7 @@ import { asc as asc4, eq as eq4 } from "drizzle-orm";
 init_db();
 init_schema();
 init_chunker();
-import { and as and2, asc as asc3, eq as eq3, inArray, isNull as isNull2 } from "drizzle-orm";
+import { and as and3, asc as asc3, eq as eq3, inArray, isNull as isNull2 } from "drizzle-orm";
 import { z } from "zod";
 
 // server/coherence/providerRouter.ts
@@ -4439,7 +4519,7 @@ async function routeChat(provider2, system, prompt, maxTokens = 4e3) {
 // server/coherence/tractatusMemory.ts
 init_db();
 init_schema();
-import { and, asc as asc2, eq as eq2 } from "drizzle-orm";
+import { and as and2, asc as asc2, eq as eq2 } from "drizzle-orm";
 var ANTI_SYCOPHANCY_CLAUSES = `- Preserve every REJECTS entry verbatim. Do not soften, qualify, or
   convert a REJECTS into an OPEN.
 - Preserve every numerical value, date, proper name, citation, and
@@ -4576,7 +4656,7 @@ ${flat(source.tree)}`;
     return true;
   }
   async loadAllTiers(jobId, jobType) {
-    return db.select().from(tractatusTiers).where(and(eq2(tractatusTiers.jobId, jobId), eq2(tractatusTiers.jobType, jobType))).orderBy(asc2(tractatusTiers.tier));
+    return db.select().from(tractatusTiers).where(and2(eq2(tractatusTiers.jobId, jobId), eq2(tractatusTiers.jobType, jobType))).orderBy(asc2(tractatusTiers.tier));
   }
   async buildTieredPromptContext(jobId, jobType) {
     const tiers = await this.loadAllTiers(jobId, jobType);
@@ -4623,12 +4703,13 @@ ${flat(bounded.tree)}${pagingNotice}`);
     return { claims, summary: { verified: claims.filter((c) => c.status === "VERIFIED").length, contradicted: claims.filter((c) => c.status === "CONTRADICTED").length, unverifiable: claims.filter((c) => c.status === "UNVERIFIABLE").length } };
   }
   async get(jobId, jobType, tier) {
-    const [row] = await db.select().from(tractatusTiers).where(and(eq2(tractatusTiers.jobId, jobId), eq2(tractatusTiers.jobType, jobType), eq2(tractatusTiers.tier, tier)));
+    const [row] = await db.select().from(tractatusTiers).where(and2(eq2(tractatusTiers.jobId, jobId), eq2(tractatusTiers.jobType, jobType), eq2(tractatusTiers.tier, tier)));
     return row;
   }
 };
 
 // server/coherence/engine.ts
+init_authContext();
 import { createHash as createHash2, randomUUID } from "node:crypto";
 var operationSchema = z.enum(["query", "tractatus", "rewrite", "podcast", "test", "outline", "study-guide", "literature-review", "summary", "thesis-analysis", "diagram", "chat", "synthesize"]);
 var MAX_REQUEST_CHARS = 24e3;
@@ -4703,7 +4784,7 @@ var CoherenceEngine = class {
     const planned = await this.plan(documentId, text2, scope);
     const persisted = planned.drafts;
     const job = await db.transaction(async (tx) => {
-      const [created] = await tx.insert(coherenceJobs).values({ documentId, operation, provider: provider2, instructions, hierarchy: planned.hierarchy, progress: { completed: 0, total: planned.segments, phase: "planned", warnings: [], driftAlerts: [] } }).returning();
+      const [created] = await tx.insert(coherenceJobs).values({ userId: currentUserId(), documentId, operation, provider: provider2, instructions, hierarchy: planned.hierarchy, progress: { completed: 0, total: planned.segments, phase: "planned", warnings: [], driftAlerts: [] } }).returning();
       for (let offset = 0; offset < persisted.length; offset += 250) {
         await tx.insert(coherenceJobUnits).values(persisted.slice(offset, offset + 250).map((segment, index2) => ({
           jobId: created.id,
@@ -4738,6 +4819,7 @@ var CoherenceEngine = class {
     const hierarchy = planHierarchy(segments.length);
     const job = await db.transaction(async (tx) => {
       const [created] = await tx.insert(coherenceJobs).values({
+        userId: currentUserId(),
         documentId: documentIds[0],
         operation,
         provider: provider2,
@@ -4762,7 +4844,7 @@ var CoherenceEngine = class {
   }
   async run(jobId) {
     const runnerToken = randomUUID();
-    const [job] = await db.update(coherenceJobs).set({ runnerToken, updatedAt: /* @__PURE__ */ new Date() }).where(and2(
+    const [job] = await db.update(coherenceJobs).set({ runnerToken, updatedAt: /* @__PURE__ */ new Date() }).where(and3(
       eq3(coherenceJobs.id, jobId),
       isNull2(coherenceJobs.runnerToken),
       inArray(coherenceJobs.status, ["planned", "skeleton", "processing", "synthesizing"])
@@ -4784,7 +4866,7 @@ var CoherenceEngine = class {
       await db.update(coherenceJobs).set({ skeleton, status: "processing", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(coherenceJobs.id, jobId));
       const memory = new TractatusMemory(job.provider);
       await memory.skeletonToTier0(skeleton, jobId, job.operation);
-      const units = await db.select().from(coherenceJobUnits).where(and2(eq3(coherenceJobUnits.jobId, jobId), eq3(coherenceJobUnits.order, 0))).orderBy(asc3(coherenceJobUnits.unitIndex));
+      const units = await db.select().from(coherenceJobUnits).where(and3(eq3(coherenceJobUnits.jobId, jobId), eq3(coherenceJobUnits.order, 0))).orderBy(asc3(coherenceJobUnits.unitIndex));
       for (const unit of units) await this.processUnit(jobId, unit.id, skeleton, memory);
       await this.auditBoundaries(jobId, memory);
       await this.synthesize(jobId, skeleton, memory);
@@ -4795,14 +4877,16 @@ var CoherenceEngine = class {
       }
       await db.update(coherenceJobs).set({ status: "failed", error: error instanceof Error ? error.message : "Unknown coherence failure", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(coherenceJobs.id, jobId));
     } finally {
-      await db.update(coherenceJobs).set({ runnerToken: null, updatedAt: /* @__PURE__ */ new Date() }).where(and2(eq3(coherenceJobs.id, jobId), eq3(coherenceJobs.runnerToken, runnerToken)));
+      await db.update(coherenceJobs).set({ runnerToken: null, updatedAt: /* @__PURE__ */ new Date() }).where(and3(eq3(coherenceJobs.id, jobId), eq3(coherenceJobs.runnerToken, runnerToken)));
     }
   }
   async cancel(jobId) {
+    await this.requireJob(jobId);
     await db.update(coherenceJobs).set({ cancelRequested: true, status: "cancelling", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(coherenceJobs.id, jobId));
   }
   async resume(jobId) {
-    const [resumed] = await db.update(coherenceJobs).set({ cancelRequested: false, status: "planned", error: null, updatedAt: /* @__PURE__ */ new Date() }).where(and2(eq3(coherenceJobs.id, jobId), isNull2(coherenceJobs.runnerToken), inArray(coherenceJobs.status, ["failed", "cancelled"]))).returning();
+    await this.requireJob(jobId);
+    const [resumed] = await db.update(coherenceJobs).set({ cancelRequested: false, status: "planned", error: null, updatedAt: /* @__PURE__ */ new Date() }).where(and3(eq3(coherenceJobs.id, jobId), isNull2(coherenceJobs.runnerToken), inArray(coherenceJobs.status, ["failed", "cancelled"]))).returning();
     if (!resumed) {
       const job = await this.requireJob(jobId);
       throw new Error(job.status === "complete" ? "This job is already complete." : "This job is already running.");
@@ -4842,7 +4926,7 @@ var CoherenceEngine = class {
     const job = await this.requireJob(jobId);
     if (job.cancelRequested) throw new Error("Job cancelled by request.");
     const [unit] = await db.select().from(coherenceJobUnits).where(eq3(coherenceJobUnits.jobId, jobId));
-    const [existing] = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "final")));
+    const [existing] = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "final")));
     if (existing) {
       await this.finishWithArtifact(jobId, existing.id, unit?.id);
       return;
@@ -4875,7 +4959,7 @@ ${source}`;
     if (!unit || unit.status === "complete") return;
     const segments = await db.select().from(documentSegments).where(inArray(documentSegments.id, unit.segmentIds));
     if (!segments.length) throw new Error(`Unit ${unitId} references missing durable segments.`);
-    const [existingArtifact] = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.unitId, unitId), eq3(coherenceArtifacts.kind, "unit-output")));
+    const [existingArtifact] = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.unitId, unitId), eq3(coherenceArtifacts.kind, "unit-output")));
     let artifact = existingArtifact;
     let output = existingArtifact?.content ?? "";
     if (!artifact) {
@@ -4937,13 +5021,13 @@ Return result then DELTA_JSON: {"asserts":[],"rejects":[],"assumes":[],"open":[]
     const job = await this.requireJob(jobId);
     if (job.cancelRequested) throw new Error("Job cancelled by request.");
     await db.update(coherenceJobs).set({ status: "synthesizing", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(coherenceJobs.id, jobId));
-    const [existingFinal] = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "final")));
+    const [existingFinal] = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "final")));
     if (existingFinal) {
       await this.finishWithArtifact(jobId, existingFinal.id);
       return;
     }
-    const artifacts = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "unit-output"))).orderBy(asc3(coherenceArtifacts.createdAt));
-    const audits = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-audit"))).orderBy(asc3(coherenceArtifacts.createdAt));
+    const artifacts = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "unit-output"))).orderBy(asc3(coherenceArtifacts.createdAt));
+    const audits = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-audit"))).orderBy(asc3(coherenceArtifacts.createdAt));
     const repairDirectives = audits.filter((audit) => !/\bNO_REPAIR\b/i.test(audit.content)).map((audit) => audit.content).join("\n\n").slice(-3e3);
     if (job.operation === "tractatus") {
       const tiers = await memory.loadAllTiers(jobId, job.operation);
@@ -4956,7 +5040,7 @@ ${Object.entries(tier.tree).map(([key2, value]) => `${key2}: ${value}`).join("\n
       return;
     }
     if (job.operation === "rewrite") {
-      const repairs = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-repair")));
+      const repairs = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-repair")));
       const repairsAfter = /* @__PURE__ */ new Map();
       for (const repair of repairs) {
         const afterUnit = Number(repair.data.insertAfterUnit);
@@ -5017,7 +5101,7 @@ ${ANTI_SYCOPHANCY_CLAUSES}`;
   async extractSkeleton(text2, instructions, provider2, jobId) {
     const inputKey = hash(`${provider2}\0${instructions}\0${text2}`);
     if (jobId) {
-      const [checkpoint] = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "skeleton"), eq3(coherenceArtifacts.inputKey, inputKey)));
+      const [checkpoint] = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "skeleton"), eq3(coherenceArtifacts.inputKey, inputKey)));
       if (checkpoint) {
         const parsedCheckpoint = skeletonSchema.safeParse(JSON.parse(checkpoint.content));
         if (parsedCheckpoint.success) return parsedCheckpoint.data;
@@ -5052,7 +5136,7 @@ ${text2}`;
   async extractSkeletonFromSegments(jobId, segments, instructions, provider2) {
     const protectedExcerpts = segments.flatMap((segment) => protectedSourceExcerpts(segment.text));
     if (segments.length === 1) return mergeProtectedCommitments(await this.extractSkeleton(segments[0].text.slice(0, MAX_REQUEST_CHARS), instructions, provider2, jobId), protectedExcerpts);
-    const existing = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "leaf-map"))).orderBy(asc3(coherenceArtifacts.createdAt));
+    const existing = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "leaf-map"))).orderBy(asc3(coherenceArtifacts.createdAt));
     const totalWords = segments.reduce((sum, segment) => sum + segment.wordCount, 0);
     const existingWords = existing.reduce((sum, artifact) => sum + Number(artifact.data?.words ?? 0), 0);
     if (existing.length && existingWords >= totalWords) {
@@ -5093,7 +5177,7 @@ ${segment.text}`;
     return mergeProtectedCommitments(await this.reduceMaps(jobId, maps, instructions, provider2), protectedExcerpts);
   }
   async reduceMaps(jobId, maps, instructions, provider2) {
-    const existingReduced = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "reduced-map")));
+    const existingReduced = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "reduced-map")));
     let layer = maps;
     while (layer.length > 1) {
       if ((await this.requireJob(jobId)).cancelRequested) throw new Error("Job cancelled by request.");
@@ -5147,7 +5231,7 @@ ${group.join("\n---\n")}`, 1e3);
   }
   async auditBoundaries(jobId, memory) {
     const job = await this.requireJob(jobId);
-    const artifacts = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "unit-output"))).orderBy(asc3(coherenceArtifacts.createdAt));
+    const artifacts = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "unit-output"))).orderBy(asc3(coherenceArtifacts.createdAt));
     const alerts = [];
     for (let i = 0; i < artifacts.length - 1; i += 8) {
       if ((await this.requireJob(jobId)).cancelRequested) throw new Error("Job cancelled by request.");
@@ -5160,7 +5244,7 @@ ${text2.slice(0, 300)}
 ${text2.slice(-300)}`;
       }).join("\n\n---\n\n");
       const batchInputKey = hash(windowArtifacts.map((artifact) => artifact.checksum).join("\0"));
-      let [batchArtifact] = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-audit-batch"), eq3(coherenceArtifacts.inputKey, batchInputKey)));
+      let [batchArtifact] = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-audit-batch"), eq3(coherenceArtifacts.inputKey, batchInputKey)));
       if (!batchArtifact) {
         const boundaries = windowArtifacts.slice(0, -1).map((_, index2) => i + index2 + 1);
         const prompt = `${ANTI_SYCOPHANCY_CLAUSES}
@@ -5180,7 +5264,7 @@ ${window}`;
           data: { boundaries }
         }).onConflictDoNothing().returning();
         if (!batchArtifact) {
-          [batchArtifact] = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-audit-batch"), eq3(coherenceArtifacts.inputKey, batchInputKey)));
+          [batchArtifact] = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-audit-batch"), eq3(coherenceArtifacts.inputKey, batchInputKey)));
         }
       }
       if (!batchArtifact) throw new Error("Boundary audit batch was not checkpointed.");
@@ -5188,7 +5272,7 @@ ${window}`;
       for (let pairOffset = 0; pairOffset < windowArtifacts.length - 1; pairOffset++) {
         const afterUnit = i + pairOffset + 1;
         const pairInputKey = hash(`${windowArtifacts[pairOffset].checksum}\0${windowArtifacts[pairOffset + 1].checksum}`);
-        let [auditArtifact] = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-audit"), eq3(coherenceArtifacts.inputKey, pairInputKey)));
+        let [auditArtifact] = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-audit"), eq3(coherenceArtifacts.inputKey, pairInputKey)));
         const directive = parsed.find((item) => item.afterUnit === afterUnit)?.directive ?? (/\bNO_REPAIR\b/i.test(batchArtifact.content) ? "NO_REPAIR" : `REPAIR REQUIRED: ${batchArtifact.content}`);
         if (!auditArtifact) {
           [auditArtifact] = await db.insert(coherenceArtifacts).values({
@@ -5216,7 +5300,7 @@ ${left.slice(-1800)}
 UNIT ${afterUnit + 1} START:
 ${right.slice(0, 1800)}`;
           const repairInputKey = hash(`${auditArtifact.content}\0${exactBoundary}`);
-          const [existingRepair] = await db.select().from(coherenceArtifacts).where(and2(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-repair"), eq3(coherenceArtifacts.inputKey, repairInputKey)));
+          const [existingRepair] = await db.select().from(coherenceArtifacts).where(and3(eq3(coherenceArtifacts.jobId, jobId), eq3(coherenceArtifacts.kind, "boundary-repair"), eq3(coherenceArtifacts.inputKey, repairInputKey)));
           if (!existingRepair) {
             const repairPrompt = `${ANTI_SYCOPHANCY_CLAUSES}
 
@@ -5248,7 +5332,9 @@ Write only a concise connective repair passage (maximum 180 words) that applies 
     }
   }
   async requireJob(id) {
-    const [job] = await db.select().from(coherenceJobs).where(eq3(coherenceJobs.id, id));
+    const userId = optionalUserId();
+    const predicate = userId ? and3(eq3(coherenceJobs.id, id), eq3(coherenceJobs.userId, userId)) : eq3(coherenceJobs.id, id);
+    const [job] = await db.select().from(coherenceJobs).where(predicate);
     if (!job) throw new Error(`Coherence job ${id} was not found.`);
     return job;
   }
@@ -5265,10 +5351,11 @@ Write only a concise connective repair passage (maximum 180 words) that applies 
     }).where(eq3(coherenceJobs.id, jobId));
   }
   async ensureDocumentSegments(documentId, providedText = "") {
+    const userId = optionalUserId();
     const [document] = await db.select({
       content: documents.content,
       chunkCount: documents.chunkCount
-    }).from(documents).where(eq3(documents.id, documentId));
+    }).from(documents).where(userId ? and3(eq3(documents.id, documentId), eq3(documents.userId, userId)) : eq3(documents.id, documentId));
     if (!document) throw new Error(`Document ${documentId} was not found.`);
     const source = providedText || document.content;
     if (!source.trim()) throw new Error(`Document ${documentId} has no durable source text.`);
@@ -5305,15 +5392,16 @@ async function recoverPendingJobs() {
 }
 
 // server/coherenceRoutes.ts
+init_storage();
 var provider = z2.enum(["openai", "anthropic", "deepseek", "perplexity", "grok"]).default("openai");
 var startSchema = z2.object({ documentId: z2.number().int().positive(), operation: operationSchema, instructions: z2.string().max(1e5).optional().default(""), provider });
 var idSchema = z2.string().uuid();
 var engineFor = (name) => new CoherenceEngine(name);
 async function documentText(documentId) {
+  const document = await storage.getDocument(documentId);
+  if (!document) throw new Error("Document not found.");
   const segments = await db.select({ id: documentSegments.id }).from(documentSegments).where(eq4(documentSegments.documentId, documentId));
   if (segments.length) return "";
-  const [document] = await db.select({ content: documents.content }).from(documents).where(eq4(documents.id, documentId));
-  if (!document) throw new Error("Document not found.");
   if (!document.content.trim()) throw new Error("Document has no extractable text.");
   return document.content;
 }
@@ -5467,6 +5555,7 @@ data: ${JSON.stringify(await new CoherenceEngine().status(id))}
   app2.get("/api/coherence/jobs/:jobId/tractatus", async (req, res) => {
     try {
       const id = idSchema.parse(req.params.jobId);
+      await new CoherenceEngine().status(id);
       res.json(await db.select().from(tractatusTiers).where(eq4(tractatusTiers.jobId, id)).orderBy(asc4(tractatusTiers.tier)));
     } catch (e) {
       fail(res, e);
@@ -5475,6 +5564,7 @@ data: ${JSON.stringify(await new CoherenceEngine().status(id))}
   app2.get("/api/coherence/jobs/:jobId/tractatus/archives", async (req, res) => {
     try {
       const id = idSchema.parse(req.params.jobId);
+      await new CoherenceEngine().status(id);
       res.json(await db.select().from(tractatusArchives).where(eq4(tractatusArchives.jobId, id)).orderBy(asc4(tractatusArchives.createdAt)));
     } catch (e) {
       fail(res, e);
@@ -5483,6 +5573,7 @@ data: ${JSON.stringify(await new CoherenceEngine().status(id))}
   app2.get("/api/coherence/jobs/:jobId/artifacts", async (req, res) => {
     try {
       const id = idSchema.parse(req.params.jobId);
+      await new CoherenceEngine().status(id);
       const limit = z2.coerce.number().int().min(1).max(250).catch(100).parse(req.query.limit);
       res.json(await db.select().from(coherenceArtifacts).where(eq4(coherenceArtifacts.jobId, id)).orderBy(asc4(coherenceArtifacts.createdAt)).limit(limit));
     } catch (e) {
@@ -5532,6 +5623,7 @@ async function registerRoutes(app2) {
   const downloadsDir = path.join(process.cwd(), "downloads");
   await fs2.mkdir(downloadsDir, { recursive: true }).catch(() => {
   });
+  const podcastFiles = /* @__PURE__ */ new Map();
   registerCoherenceRoutes(app2);
   void recoverPendingJobs().catch((error) => {
     console.error("Coherence job recovery failed:", error);
@@ -5539,10 +5631,7 @@ async function registerRoutes(app2) {
   app2.post("/api/diagnostics/run", async (req, res) => {
     try {
       const { runFullDiagnostic: runFullDiagnostic2 } = await Promise.resolve().then(() => (init_diagnosticsService(), diagnosticsService_exports));
-      const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
-      const host = req.headers["x-forwarded-host"] || req.headers.host;
-      const baseUrl = `${proto}://${host}`;
-      const report = await runFullDiagnostic2(baseUrl);
+      const report = await runFullDiagnostic2("http://127.0.0.1:5000", req.headers.cookie);
       res.json(report);
     } catch (err) {
       console.error("Diagnostic run error:", err);
@@ -5566,7 +5655,6 @@ async function registerRoutes(app2) {
         return res.status(400).json({ error: "Name and questions are required" });
       }
       const questionSet = await storage.createQuestionSet({
-        userId: null,
         name,
         questions,
         answerLength: answerLength || "medium",
@@ -5585,7 +5673,7 @@ async function registerRoutes(app2) {
     try {
       const setId = parseInt(req.params.id);
       const existingSet = await storage.getQuestionSet(setId);
-      if (!existingSet || existingSet.userId !== null) {
+      if (!existingSet) {
         return res.status(404).json({ error: "Question set not found" });
       }
       const { name, questions, answerLength, depthLevel, sophisticationLevel } = req.body;
@@ -5608,7 +5696,7 @@ async function registerRoutes(app2) {
     try {
       const setId = parseInt(req.params.id);
       const existingSet = await storage.getQuestionSet(setId);
-      if (!existingSet || existingSet.userId !== null) {
+      if (!existingSet) {
         return res.status(404).json({ error: "Question set not found" });
       }
       await storage.deleteQuestionSet(setId);
@@ -5925,8 +6013,8 @@ Question: ${question}`;
   });
   app2.get("/api/documents", async (req, res) => {
     try {
-      const documents2 = await storage.getAllDocuments();
-      res.json(documents2);
+      const documents3 = await storage.getAllDocuments();
+      res.json(documents3);
     } catch (error) {
       res.status(500).json({
         error: error instanceof Error ? error.message : "Failed to get documents"
@@ -6325,14 +6413,15 @@ Please rewrite the text according to the instructions. Return only the rewritten
         console.log("\u{1F4E6} Azure TTS module imported successfully");
         const audioBuffer = await azureTTSSimple.generateDialogueAudio(dialogue);
         console.log(`\u{1F3B5} REAL PODCAST AUDIO GENERATED - Size: ${audioBuffer.length} bytes`);
-        const timestamp2 = Date.now();
-        const filename = `podcast-${type}-${timestamp2}.mp3`;
+        const filename = `podcast-${randomUUID2()}.mp3`;
         const filePath = path.join(process.cwd(), "downloads", filename);
         await fs2.writeFile(filePath, audioBuffer);
+        podcastFiles.set(filename, { userId: req.authUser.id, filePath });
         console.log(`\u{1F4BE} Audio saved to: ${filePath}`);
         setTimeout(async () => {
           try {
             await fs2.unlink(filePath);
+            podcastFiles.delete(filename);
             console.log(`\u{1F5D1}\uFE0F Cleaned up file: ${filePath}`);
           } catch (err) {
             console.log(`\u26A0\uFE0F Failed to cleanup file: ${filePath}`, err);
@@ -6364,7 +6453,11 @@ Please rewrite the text according to the instructions. Return only the rewritten
       if (!filename || !filename.match(/^podcast-[a-zA-Z0-9-]+\.[a-zA-Z0-9]+$/)) {
         return res.status(400).json({ error: "Invalid filename" });
       }
-      const filePath = path.join(process.cwd(), "downloads", filename);
+      const ownedFile = podcastFiles.get(filename);
+      if (!ownedFile || ownedFile.userId !== req.authUser.id) {
+        return res.status(404).json({ error: "File not found" });
+      }
+      const filePath = ownedFile.filePath;
       try {
         await fs2.access(filePath);
       } catch (err) {
@@ -7481,8 +7574,8 @@ Follow the custom instructions provided while creating an engaging conversation 
               }
             }
             const finalAudio = Buffer.concat(audioBuffers);
-            const audioId2 = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-            audioCache.set(audioId2, finalAudio);
+            const audioId2 = randomUUID2();
+            audioCache.set(audioId2, { userId: req.authUser.id, buffer: finalAudio });
             console.log(`\u2705 OPENAI DUAL-VOICE PODCAST GENERATED - ID: ${audioId2}, Size: ${finalAudio.length} bytes`);
             res.json({ audioUrl: `/api/audio/${audioId2}` });
             return;
@@ -7497,8 +7590,8 @@ Follow the custom instructions provided while creating an engaging conversation 
               response_format: "mp3"
             });
             const audioBuffer = Buffer.from(await response.arrayBuffer());
-            const audioId2 = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-            audioCache.set(audioId2, audioBuffer);
+            const audioId2 = randomUUID2();
+            audioCache.set(audioId2, { userId: req.authUser.id, buffer: audioBuffer });
             console.log(`\u2705 OPENAI SINGLE-VOICE PODCAST GENERATED - ID: ${audioId2}, Size: ${audioBuffer.length} bytes`);
             res.json({ audioUrl: `/api/audio/${audioId2}` });
             return;
@@ -7520,8 +7613,8 @@ Follow the custom instructions provided while creating an engaging conversation 
           } else {
             audioBuffer = await azureSpeechService.synthesizeSpeech(script, "en-US-JennyNeural");
           }
-          const audioId2 = `podcast_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-          audioCache.set(audioId2, audioBuffer);
+          const audioId2 = randomUUID2();
+          audioCache.set(audioId2, { userId: req.authUser.id, buffer: audioBuffer });
           console.log(`\u2705 AZURE PODCAST GENERATED - ID: ${audioId2}, Size: ${audioBuffer.length} bytes`);
           res.json({ audioUrl: `/api/audio/${audioId2}` });
           return;
@@ -7557,8 +7650,8 @@ Follow the custom instructions provided while creating an engaging conversation 
         0,
         0
       ]);
-      const audioId = `demo_${Date.now()}`;
-      audioCache.set(audioId, demoAudioBuffer);
+      const audioId = randomUUID2();
+      audioCache.set(audioId, { userId: req.authUser.id, buffer: demoAudioBuffer });
       console.log(`\u2705 PODCAST DEMO AUDIO GENERATED - ID: ${audioId}`);
       res.json({ audioUrl: `/api/audio/${audioId}` });
     } catch (error) {
@@ -7570,15 +7663,16 @@ Follow the custom instructions provided while creating an engaging conversation 
   });
   app2.get("/api/audio/:audioId", (req, res) => {
     const { audioId } = req.params;
-    const audioBuffer = audioCache.get(audioId);
-    if (!audioBuffer) {
+    const audio = audioCache.get(audioId);
+    if (!audio || audio.userId !== req.authUser.id) {
       return res.status(404).json({ error: "Audio not found" });
     }
+    const audioBuffer = audio.buffer;
     const isDownload = req.query.download === "true";
     const headers = {
       "Content-Type": "audio/mpeg",
       "Content-Length": audioBuffer.length.toString(),
-      "Cache-Control": "public, max-age=3600",
+      "Cache-Control": "private, max-age=3600",
       "Accept-Ranges": "bytes"
     };
     if (isDownload) {
@@ -7591,10 +7685,11 @@ Follow the custom instructions provided while creating an engaging conversation 
   });
   app2.get("/api/download-audio/:audioId", (req, res) => {
     const { audioId } = req.params;
-    const audioBuffer = audioCache.get(audioId);
-    if (!audioBuffer) {
+    const audio = audioCache.get(audioId);
+    if (!audio || audio.userId !== req.authUser.id) {
       return res.status(404).json({ error: "Audio not found" });
     }
+    const audioBuffer = audio.buffer;
     res.set({
       "Content-Type": "application/octet-stream",
       "Content-Disposition": `attachment; filename="podcast-${audioId}.mp3"`,
@@ -7862,10 +7957,169 @@ function serveStatic(app2) {
   });
 }
 
+// server/auth.ts
+init_schema();
+init_db();
+init_authContext();
+import { createHash as createHash3, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { OAuth2Client } from "google-auth-library";
+import { and as and4, eq as eq5, gt, isNull as isNull3 } from "drizzle-orm";
+var COOKIE = "lbc_session";
+var OAUTH_COOKIE = "lbc_oauth";
+var SESSION_DAYS = 30;
+var GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
+var GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
+function required(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} environment variable is not set`);
+  return value;
+}
+function hash2(value) {
+  return createHash3("sha256").update(value).digest("hex");
+}
+function cookies(req) {
+  return Object.fromEntries((req.headers.cookie ?? "").split(";").map((v) => {
+    const at = v.indexOf("=");
+    return at < 0 ? [v.trim(), ""] : [v.slice(0, at).trim(), v.slice(at + 1)];
+  }).filter((v) => v[0]).map(([k, v]) => [k, decodeURIComponent(v ?? "")]));
+}
+function secure(req) {
+  return req.secure || req.headers["x-forwarded-proto"] === "https" || process.env.NODE_ENV === "production";
+}
+function cookie(name, value, req, maxAge) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure(req) ? "; Secure" : ""}`;
+}
+function origin(req) {
+  const proto = String(req.headers["x-forwarded-proto"] ?? req.protocol).split(",")[0].trim();
+  const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0].trim().toLowerCase();
+  const hostname = host.replace(/:\d+$/, "");
+  const allowed = new Set([
+    "livingbookcreator.xyz",
+    "www.livingbookcreator.xyz",
+    "livingbookxyz-1.replit.app",
+    process.env.REPLIT_DEV_DOMAIN,
+    ...(process.env.REPLIT_DOMAINS ?? "").split(",").map((value) => value.trim()),
+    ...process.env.NODE_ENV === "development" ? ["localhost", "127.0.0.1"] : []
+  ].filter((value) => Boolean(value)));
+  if (!allowed.has(hostname) || !["http", "https"].includes(proto)) throw new Error("Unrecognized application origin");
+  return `${proto}://${host}`;
+}
+function localReturn(value) {
+  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : "/";
+}
+function signState(payload) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signature = createHmac("sha256", required("SESSION_SECRET")).update(encoded).digest("base64url");
+  return `${encoded}.${signature}`;
+}
+function verifyState(value) {
+  const [encoded, signature] = value.split(".");
+  if (!encoded || !signature) throw new Error("Invalid OAuth state");
+  const expected = createHmac("sha256", required("SESSION_SECRET")).update(encoded).digest();
+  const actual = Buffer.from(signature, "base64url");
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw new Error("Invalid OAuth state");
+  const payload = JSON.parse(Buffer.from(encoded, "base64url").toString());
+  if (payload.expires < Date.now()) throw new Error("OAuth request expired");
+  return payload;
+}
+async function loadUser(req) {
+  const token = cookies(req)[COOKIE];
+  if (!token) return null;
+  const [row] = await db.select({
+    sessionId: authSessions.id,
+    id: users.id,
+    email: users.email,
+    name: users.name,
+    pictureUrl: users.pictureUrl
+  }).from(authSessions).innerJoin(users, eq5(users.id, authSessions.userId)).where(and4(
+    eq5(authSessions.tokenHash, hash2(token)),
+    gt(authSessions.expiresAt, /* @__PURE__ */ new Date()),
+    isNull3(authSessions.revokedAt)
+  )).limit(1);
+  return row ? { sessionId: row.sessionId, user: { id: row.id, email: row.email, name: row.name, pictureUrl: row.pictureUrl } } : null;
+}
+function registerAuthRoutes(app2) {
+  app2.get("/api/auth/google", (req, res) => {
+    const state = randomBytes(24).toString("base64url");
+    const nonce = randomBytes(24).toString("base64url");
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash3("sha256").update(verifier).digest("base64url");
+    const returnTo = localReturn(req.query.returnTo);
+    res.setHeader("Set-Cookie", cookie(OAUTH_COOKIE, signState({ state, nonce, verifier, returnTo, expires: Date.now() + 10 * 6e4 }), req, 600));
+    const callback = `${origin(req)}/api/auth/google/callback`;
+    const params = new URLSearchParams({ client_id: required("GOOGLE_CLIENT_ID"), redirect_uri: callback, response_type: "code", scope: "openid email profile", state, nonce, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account" });
+    res.redirect(`${GOOGLE_AUTH}?${params}`);
+  });
+  app2.get("/api/auth/google/callback", async (req, res, next) => {
+    try {
+      const saved = verifyState(cookies(req)[OAUTH_COOKIE] ?? "");
+      if (typeof req.query.state !== "string" || req.query.state !== saved.state || typeof req.query.code !== "string") throw new Error("Invalid OAuth callback");
+      const callback = `${origin(req)}/api/auth/google/callback`;
+      const tokenResponse = await fetch(GOOGLE_TOKEN, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code: req.query.code, client_id: required("GOOGLE_CLIENT_ID"), client_secret: required("GOOGLE_CLIENT_SECRET"), redirect_uri: callback, grant_type: "authorization_code", code_verifier: saved.verifier }) });
+      if (!tokenResponse.ok) throw new Error("Google token exchange failed");
+      const tokens = await tokenResponse.json();
+      if (!tokens.id_token) throw new Error("Google did not return an identity token");
+      const ticket = await new OAuth2Client(required("GOOGLE_CLIENT_ID")).verifyIdToken({ idToken: tokens.id_token, audience: required("GOOGLE_CLIENT_ID") });
+      const profile = ticket.getPayload();
+      if (!profile?.sub || !profile.email || profile.email_verified !== true || profile.nonce !== saved.nonce) throw new Error("Google identity could not be verified");
+      const googleSubject = profile.sub;
+      const email = profile.email;
+      const name = profile.name ?? email;
+      const pictureUrl = profile.picture ?? null;
+      const user = await db.transaction(async (tx) => {
+        const [existing] = await tx.select().from(users).where(eq5(users.googleSubject, googleSubject)).limit(1);
+        if (existing) {
+          const [updated] = await tx.update(users).set({ email, name, pictureUrl, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(users.id, existing.id)).returning();
+          return updated;
+        }
+        const [emailOwner] = await tx.select({ id: users.id }).from(users).where(eq5(users.email, email)).limit(1);
+        if (emailOwner) throw new Error("This email is already linked to a different Google account");
+        const [created] = await tx.insert(users).values({ googleSubject, email, name, pictureUrl }).returning();
+        return created;
+      });
+      const token = randomBytes(32).toString("base64url");
+      const expiresAt = new Date(Date.now() + SESSION_DAYS * 864e5);
+      await db.insert(authSessions).values({ userId: user.id, tokenHash: hash2(token), expiresAt });
+      res.setHeader("Set-Cookie", [
+        cookie(COOKIE, token, req, SESSION_DAYS * 86400),
+        cookie(OAUTH_COOKIE, "", req, 0)
+      ]);
+      res.redirect(saved.returnTo);
+    } catch (error) {
+      next(error);
+    }
+  });
+  app2.get("/api/auth/me", async (req, res) => {
+    const auth = await loadUser(req);
+    if (!auth) return res.status(401).json({ error: "Authentication required" });
+    res.json(auth.user);
+  });
+  app2.post("/api/auth/logout", async (req, res) => {
+    const auth = await loadUser(req);
+    if (auth) await db.update(authSessions).set({ revokedAt: /* @__PURE__ */ new Date() }).where(eq5(authSessions.id, auth.sessionId));
+    res.setHeader("Set-Cookie", cookie(COOKIE, "", req, 0));
+    res.json({ success: true });
+  });
+}
+async function requireAuth(req, res, next) {
+  try {
+    const auth = await loadUser(req);
+    if (!auth) return res.status(401).json({ error: "Authentication required" });
+    req.authUser = auth.user;
+    req.authSessionId = auth.sessionId;
+    runAsUser(auth.user.id, next);
+  } catch (error) {
+    next(error);
+  }
+}
+
 // server/index.ts
 var app = express2();
 app.use(express2.json({ limit: "250mb" }));
 app.use(express2.urlencoded({ extended: false, limit: "250mb" }));
+app.set("trust proxy", 1);
+registerAuthRoutes(app);
+app.use("/api", requireAuth);
 app.use((req, res, next) => {
   const start = Date.now();
   const path4 = req.path;
@@ -7896,7 +8150,7 @@ app.use((req, res, next) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
     res.status(status).json({ message });
-    throw err;
+    console.error(err);
   });
   const isDeployment = !!process.env.REPLIT_DEPLOYMENT;
   if (process.env.NODE_ENV === "development" && !isDeployment) {

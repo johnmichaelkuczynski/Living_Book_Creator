@@ -1,7 +1,8 @@
 import { documents, documentSegments, chatSessions, chatMessages, comparisonSessions, comparisonMessages, questionSets, type Document, type ChatSession, type ChatMessage, type ComparisonSession, type ComparisonMessage, type QuestionSet, type InsertDocument, type InsertChatSession, type InsertChatMessage, type InsertComparisonSession, type InsertComparisonMessage, type InsertQuestionSet } from "@shared/schema";
 import { db } from "./db";
-import { asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { chunkDocument, wordCount } from "./coherence/chunker";
+import { currentUserId } from "./authContext";
 
 export interface IStorage {
   // Document methods
@@ -38,6 +39,7 @@ export interface IStorage {
 
 export class DatabaseStorage implements IStorage {
   async createDocument(insertDocument: InsertDocument): Promise<Document> {
+    const userId = currentUserId();
     const segments = chunkDocument(insertDocument.content);
     return db.transaction(async tx => {
       const [document] = await tx.insert(documents).values({
@@ -45,7 +47,7 @@ export class DatabaseStorage implements IStorage {
         totalWords: wordCount(insertDocument.content),
         isChunked: segments.length > 1,
         chunkCount: Math.max(1, segments.length),
-        userId: insertDocument.userId ?? null,
+        userId,
       }).returning();
       for (let offset = 0; offset < segments.length; offset += 250) {
         await tx.insert(documentSegments).values(
@@ -57,23 +59,25 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getDocument(id: number): Promise<Document | undefined> {
-    const [document] = await db.select().from(documents).where(eq(documents.id, id));
+    const [document] = await db.select().from(documents).where(and(eq(documents.id, id), eq(documents.userId, currentUserId())));
     return document;
   }
 
   async getAllDocuments(): Promise<Document[]> {
-    return db.select().from(documents).orderBy(desc(documents.uploadedAt));
+    return db.select().from(documents).where(eq(documents.userId, currentUserId())).orderBy(desc(documents.uploadedAt));
   }
 
   async updateDocument(id: number, updates: Partial<Document>): Promise<Document> {
-    const values: Partial<Document> = { ...updates };
+    const { userId: _ignoredUserId, ...safeUpdates } = updates;
+    const values: Partial<Document> = { ...safeUpdates };
+    const owner = currentUserId();
     if (typeof updates.content === "string") {
       const segments = chunkDocument(updates.content);
       values.totalWords = wordCount(updates.content);
       values.isChunked = segments.length > 1;
       values.chunkCount = Math.max(1, segments.length);
       return db.transaction(async tx => {
-        const [updatedDocument] = await tx.update(documents).set(values).where(eq(documents.id, id)).returning();
+        const [updatedDocument] = await tx.update(documents).set(values).where(and(eq(documents.id, id), eq(documents.userId, owner))).returning();
         if (!updatedDocument) throw new Error(`Document with id ${id} not found`);
         await tx.delete(documentSegments).where(eq(documentSegments.documentId, id));
         for (let offset = 0; offset < segments.length; offset += 250) {
@@ -84,74 +88,91 @@ export class DatabaseStorage implements IStorage {
         return updatedDocument;
       });
     }
-    const [updatedDocument] = await db.update(documents).set(values).where(eq(documents.id, id)).returning();
+    const [updatedDocument] = await db.update(documents).set(values).where(and(eq(documents.id, id), eq(documents.userId, owner))).returning();
     if (!updatedDocument) throw new Error(`Document with id ${id} not found`);
     return updatedDocument;
   }
 
   async createChatSession(insertSession: InsertChatSession): Promise<ChatSession> {
+    const userId = currentUserId();
+    const documentId = insertSession.documentId && insertSession.documentId > 0 ? insertSession.documentId : null;
+    if (documentId && !(await this.getDocument(documentId))) throw new Error("Document not found");
     const [session] = await db.insert(chatSessions).values({
-      ...insertSession, userId: insertSession.userId ?? null,
+      ...insertSession, documentId, userId,
     }).returning();
     return session;
   }
 
   async getChatSession(id: number): Promise<ChatSession | undefined> {
-    const [session] = await db.select().from(chatSessions).where(eq(chatSessions.id, id));
+    const [session] = await db.select().from(chatSessions).where(and(eq(chatSessions.id, id), eq(chatSessions.userId, currentUserId())));
     return session;
   }
 
   async getChatSessionByDocumentId(documentId: number): Promise<ChatSession | undefined> {
+    const userId = currentUserId();
+    const predicate = documentId > 0
+      ? and(eq(chatSessions.userId, userId), eq(chatSessions.documentId, documentId))
+      : and(eq(chatSessions.userId, userId), isNull(chatSessions.documentId));
     const [session] = await db.select().from(chatSessions)
-      .where(eq(chatSessions.documentId, documentId))
+      .where(predicate)
       .orderBy(desc(chatSessions.createdAt));
     return session;
   }
 
   async createChatMessage(insertMessage: InsertChatMessage): Promise<ChatMessage> {
+    if (!(await this.getChatSession(insertMessage.sessionId))) throw new Error("Chat session not found");
     const [message] = await db.insert(chatMessages).values(insertMessage).returning();
     return message;
   }
 
   async getChatMessages(sessionId: number): Promise<ChatMessage[]> {
+    if (!(await this.getChatSession(sessionId))) return [];
     return db.select().from(chatMessages)
       .where(eq(chatMessages.sessionId, sessionId))
       .orderBy(asc(chatMessages.timestamp));
   }
 
   async createComparisonSession(insertSession: InsertComparisonSession): Promise<ComparisonSession> {
+    const userId = currentUserId();
+    if (insertSession.documentAId && !(await this.getDocument(insertSession.documentAId))) throw new Error("Document A not found");
+    if (insertSession.documentBId && !(await this.getDocument(insertSession.documentBId))) throw new Error("Document B not found");
     const [session] = await db.insert(comparisonSessions).values({
       documentAId: insertSession.documentAId ?? null,
       documentBId: insertSession.documentBId ?? null,
-      userId: insertSession.userId ?? null,
+      userId,
     }).returning();
     return session;
   }
 
   async getComparisonSession(id: number): Promise<ComparisonSession | undefined> {
-    const [session] = await db.select().from(comparisonSessions).where(eq(comparisonSessions.id, id));
+    const [session] = await db.select().from(comparisonSessions).where(and(eq(comparisonSessions.id, id), eq(comparisonSessions.userId, currentUserId())));
     return session;
   }
 
   async updateComparisonSession(id: number, updates: Partial<ComparisonSession>): Promise<ComparisonSession | undefined> {
-    const [session] = await db.update(comparisonSessions).set(updates)
-      .where(eq(comparisonSessions.id, id)).returning();
+    const { userId: _ignoredUserId, ...safeUpdates } = updates;
+    if (safeUpdates.documentAId && !(await this.getDocument(safeUpdates.documentAId))) throw new Error("Document A not found");
+    if (safeUpdates.documentBId && !(await this.getDocument(safeUpdates.documentBId))) throw new Error("Document B not found");
+    const [session] = await db.update(comparisonSessions).set(safeUpdates)
+      .where(and(eq(comparisonSessions.id, id), eq(comparisonSessions.userId, currentUserId()))).returning();
     return session;
   }
 
   async createComparisonMessage(insertMessage: InsertComparisonMessage): Promise<ComparisonMessage> {
+    if (!(await this.getComparisonSession(insertMessage.sessionId))) throw new Error("Comparison session not found");
     const [message] = await db.insert(comparisonMessages).values(insertMessage).returning();
     return message;
   }
 
   async getComparisonMessages(sessionId: number): Promise<ComparisonMessage[]> {
+    if (!(await this.getComparisonSession(sessionId))) return [];
     return db.select().from(comparisonMessages)
       .where(eq(comparisonMessages.sessionId, sessionId))
       .orderBy(asc(comparisonMessages.timestamp));
   }
 
   async createQuestionSet(insertQuestionSet: InsertQuestionSet): Promise<QuestionSet> {
-    const [questionSet] = await db.insert(questionSets).values(insertQuestionSet).returning();
+    const [questionSet] = await db.insert(questionSets).values({ ...insertQuestionSet, userId: currentUserId() }).returning();
     return questionSet;
   }
 
@@ -159,19 +180,20 @@ export class DatabaseStorage implements IStorage {
     return await db
       .select()
       .from(questionSets)
-      .where(isNull(questionSets.userId))
+      .where(eq(questionSets.userId, currentUserId()))
       .orderBy(desc(questionSets.createdAt));
   }
 
   async getQuestionSet(id: number): Promise<QuestionSet | undefined> {
-    const [questionSet] = await db.select().from(questionSets).where(eq(questionSets.id, id));
+    const [questionSet] = await db.select().from(questionSets).where(and(eq(questionSets.id, id), eq(questionSets.userId, currentUserId())));
     return questionSet;
   }
 
   async updateQuestionSet(id: number, updates: Partial<QuestionSet>): Promise<QuestionSet> {
+    const { userId: _ignoredUserId, ...safeUpdates } = updates;
     const [updatedSet] = await db.update(questionSets)
-      .set({ ...updates, updatedAt: new Date() })
-      .where(eq(questionSets.id, id))
+      .set({ ...safeUpdates, updatedAt: new Date() })
+      .where(and(eq(questionSets.id, id), eq(questionSets.userId, currentUserId())))
       .returning();
     if (!updatedSet) {
       throw new Error(`Question set with id ${id} not found`);
@@ -180,7 +202,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteQuestionSet(id: number): Promise<void> {
-    await db.delete(questionSets).where(eq(questionSets.id, id));
+    await db.delete(questionSets).where(and(eq(questionSets.id, id), eq(questionSets.userId, currentUserId())));
   }
 }
 

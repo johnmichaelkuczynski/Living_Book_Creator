@@ -6,6 +6,7 @@ import { chunkDocument, planHierarchy, wordCount } from "./chunker";
 import { routeChat, type CoherenceProvider } from "./providerRouter";
 import { ANTI_SYCOPHANCY_CLAUSES, TractatusMemory, type Skeleton } from "./tractatusMemory";
 import { createHash, randomUUID } from "node:crypto";
+import { currentUserId, optionalUserId } from "../authContext";
 
 export const operationSchema = z.enum(["query", "tractatus", "rewrite", "podcast", "test", "outline", "study-guide", "literature-review", "summary", "thesis-analysis", "diagram", "chat", "synthesize"]);
 export type Operation = z.infer<typeof operationSchema>;
@@ -72,7 +73,7 @@ export class CoherenceEngine {
     const planned = await this.plan(documentId, text, scope);
     const persisted = planned.drafts;
     const job = await db.transaction(async tx => {
-      const [created] = await tx.insert(coherenceJobs).values({ documentId, operation, provider, instructions, hierarchy: planned.hierarchy as unknown as Record<string, unknown>, progress: { completed: 0, total: planned.segments, phase: "planned", warnings: [], driftAlerts: [] } }).returning();
+      const [created] = await tx.insert(coherenceJobs).values({ userId: currentUserId(), documentId, operation, provider, instructions, hierarchy: planned.hierarchy as unknown as Record<string, unknown>, progress: { completed: 0, total: planned.segments, phase: "planned", warnings: [], driftAlerts: [] } }).returning();
       for (let offset = 0; offset < persisted.length; offset += 250) {
         await tx.insert(coherenceJobUnits).values(persisted.slice(offset, offset + 250).map((segment, index) => ({
           jobId: created.id,
@@ -107,6 +108,7 @@ export class CoherenceEngine {
     const hierarchy = planHierarchy(segments.length);
     const job = await db.transaction(async tx => {
       const [created] = await tx.insert(coherenceJobs).values({
+        userId: currentUserId(),
         documentId: documentIds[0],
         operation,
         provider,
@@ -170,8 +172,12 @@ export class CoherenceEngine {
         .where(and(eq(coherenceJobs.id, jobId), eq(coherenceJobs.runnerToken, runnerToken)));
     }
   }
-  async cancel(jobId: string) { await db.update(coherenceJobs).set({ cancelRequested: true, status: "cancelling", updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId)); }
+  async cancel(jobId: string) {
+    await this.requireJob(jobId);
+    await db.update(coherenceJobs).set({ cancelRequested: true, status: "cancelling", updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
+  }
   async resume(jobId: string) {
+    await this.requireJob(jobId);
     const [resumed] = await db.update(coherenceJobs)
       .set({ cancelRequested: false, status: "planned", error: null, updatedAt: new Date() })
       .where(and(eq(coherenceJobs.id, jobId), isNull(coherenceJobs.runnerToken), inArray(coherenceJobs.status, ["failed", "cancelled"])))
@@ -545,7 +551,13 @@ ${source}`;
       await db.update(coherenceJobs).set({ progress: { ...latest.progress, driftAlerts: alerts }, updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
     }
   }
-  private async requireJob(id: string) { const [job] = await db.select().from(coherenceJobs).where(eq(coherenceJobs.id, id)); if (!job) throw new Error(`Coherence job ${id} was not found.`); return job; }
+  private async requireJob(id: string) {
+    const userId = optionalUserId();
+    const predicate = userId ? and(eq(coherenceJobs.id, id), eq(coherenceJobs.userId, userId)) : eq(coherenceJobs.id, id);
+    const [job] = await db.select().from(coherenceJobs).where(predicate);
+    if (!job) throw new Error(`Coherence job ${id} was not found.`);
+    return job;
+  }
   private async finishWithArtifact(jobId: string, artifactId: string, unitId?: string) {
     if (unitId) {
       await db.update(coherenceJobUnits)
@@ -561,10 +573,13 @@ ${source}`;
     }).where(eq(coherenceJobs.id, jobId));
   }
   private async ensureDocumentSegments(documentId: number, providedText = "") {
+    const userId = optionalUserId();
     const [document] = await db.select({
       content: documents.content,
       chunkCount: documents.chunkCount,
-    }).from(documents).where(eq(documents.id, documentId));
+    }).from(documents).where(userId
+      ? and(eq(documents.id, documentId), eq(documents.userId, userId))
+      : eq(documents.id, documentId));
     if (!document) throw new Error(`Document ${documentId} was not found.`);
     const source = providedText || document.content;
     if (!source.trim()) throw new Error(`Document ${documentId} has no durable source text.`);

@@ -76,7 +76,7 @@ async function checkSystem(): Promise<DiagnosticCheck[]> {
   const checks: DiagnosticCheck[] = [];
 
   checks.push(
-    await timed("env-database", "System", "DATABASE_URL configured", async () => envCheck("DATABASE_URL")),
+    await timed("env-database", "System", "NEON_DATABASE_URL configured", async () => envCheck("NEON_DATABASE_URL")),
   );
 
   checks.push(
@@ -244,8 +244,14 @@ async function checkProviders(): Promise<DiagnosticCheck[]> {
   ]);
 }
 
-async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
-  const dfetch = (url: string, init: any = {}) => fetch(url, init);
+async function checkFunctional(baseUrl: string, cookieHeader?: string): Promise<DiagnosticCheck[]> {
+  const dfetch = (url: string, init: RequestInit = {}) => fetch(url, {
+    ...init,
+    headers: {
+      ...(init.headers ?? {}),
+      ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+    },
+  });
   const checks: DiagnosticCheck[] = [];
   let createdId: number | null = null;
 
@@ -413,14 +419,14 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
   return checks;
 }
 
-export async function runFullDiagnostic(baseUrl: string): Promise<DiagnosticReport> {
+export async function runFullDiagnostic(baseUrl: string, cookieHeader?: string): Promise<DiagnosticReport> {
   const startedAt = new Date();
   const start = Date.now();
 
   const [systemChecks, providerChecks, functionalChecks] = await Promise.all([
     checkSystem(),
     checkProviders(),
-    checkFunctional(baseUrl),
+    checkFunctional(baseUrl, cookieHeader),
   ]);
 
   const checks = [...systemChecks, ...providerChecks, ...functionalChecks];

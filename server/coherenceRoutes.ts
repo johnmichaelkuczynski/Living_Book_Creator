@@ -5,16 +5,17 @@ import { db } from "./db";
 import { coherenceArtifacts, documents, documentSegments, tractatusArchives, tractatusTiers } from "@shared/schema";
 import { CoherenceEngine, operationSchema } from "./coherence/engine";
 import type { CoherenceProvider } from "./coherence/providerRouter";
+import { storage } from "./storage";
 
 const provider = z.enum(["openai", "anthropic", "deepseek", "perplexity", "grok"]).default("openai");
 const startSchema = z.object({ documentId: z.number().int().positive(), operation: operationSchema, instructions: z.string().max(100_000).optional().default(""), provider });
 const idSchema = z.string().uuid();
 const engineFor = (name: CoherenceProvider) => new CoherenceEngine(name);
 async function documentText(documentId: number) {
+  const document = await storage.getDocument(documentId);
+  if (!document) throw new Error("Document not found.");
   const segments = await db.select({ id: documentSegments.id }).from(documentSegments).where(eq(documentSegments.documentId, documentId));
   if (segments.length) return "";
-  const [document] = await db.select({ content: documents.content }).from(documents).where(eq(documents.id, documentId));
-  if (!document) throw new Error("Document not found.");
   if (!document.content.trim()) throw new Error("Document has no extractable text.");
   return document.content;
 }
@@ -83,14 +84,15 @@ export function registerCoherenceRoutes(app: Express) {
   app.post("/api/coherence/jobs/:jobId/resume", async (req, res) => { try { const id = idSchema.parse(req.params.jobId); await new CoherenceEngine().resume(id); res.json(await new CoherenceEngine().status(id)); } catch (e) { fail(res, e); } });
   app.post("/api/coherence/:jobId/audit", async (req, res) => { try { const id = idSchema.parse(req.params.jobId); const body = z.object({ text: z.string().min(1).max(1_000_000) }).parse(req.body); res.json(await new CoherenceEngine().audit(id, body.text)); } catch (e) { fail(res, e); } });
   app.get("/api/coherence/jobs/:jobId/tractatus", async (req, res) => {
-    try { const id = idSchema.parse(req.params.jobId); res.json(await db.select().from(tractatusTiers).where(eq(tractatusTiers.jobId, id)).orderBy(asc(tractatusTiers.tier))); } catch (e) { fail(res, e); }
+    try { const id = idSchema.parse(req.params.jobId); await new CoherenceEngine().status(id); res.json(await db.select().from(tractatusTiers).where(eq(tractatusTiers.jobId, id)).orderBy(asc(tractatusTiers.tier))); } catch (e) { fail(res, e); }
   });
   app.get("/api/coherence/jobs/:jobId/tractatus/archives", async (req, res) => {
-    try { const id = idSchema.parse(req.params.jobId); res.json(await db.select().from(tractatusArchives).where(eq(tractatusArchives.jobId, id)).orderBy(asc(tractatusArchives.createdAt))); } catch (e) { fail(res, e); }
+    try { const id = idSchema.parse(req.params.jobId); await new CoherenceEngine().status(id); res.json(await db.select().from(tractatusArchives).where(eq(tractatusArchives.jobId, id)).orderBy(asc(tractatusArchives.createdAt))); } catch (e) { fail(res, e); }
   });
   app.get("/api/coherence/jobs/:jobId/artifacts", async (req, res) => {
     try {
       const id = idSchema.parse(req.params.jobId);
+      await new CoherenceEngine().status(id);
       const limit = z.coerce.number().int().min(1).max(250).catch(100).parse(req.query.limit);
       res.json(await db.select().from(coherenceArtifacts).where(eq(coherenceArtifacts.jobId, id)).orderBy(asc(coherenceArtifacts.createdAt)).limit(limit));
     } catch (e) { fail(res, e); }

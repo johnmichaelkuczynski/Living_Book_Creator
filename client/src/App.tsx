@@ -8,6 +8,7 @@ import FormatterPage from "@/pages/formatter";
 import ComparePage from "@/pages/compare";
 import DiagnosticPage from "@/pages/diagnostic";
 import NotFound from "@/pages/not-found";
+import AuthGate from "@/components/AuthGate";
 
 function Router() {
   return (
@@ -26,7 +27,9 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
-        <Router />
+        <AuthGate>
+          <Router />
+        </AuthGate>
       </TooltipProvider>
     </QueryClientProvider>
   );
