@@ -4419,14 +4419,352 @@ async function generateComparativeDiagram(textA, textB, titleA, titleB) {
 }
 
 // server/routes.ts
-import crypto from "crypto";
+import crypto3 from "crypto";
 import Stripe from "stripe";
+
+// server/googleAuthRoutes.ts
+import crypto2 from "crypto";
+
+// server/googleAuthStore.ts
+import { Pool as Pool2 } from "@neondatabase/serverless";
+import crypto from "crypto";
+var connectionString = process.env.NEON_DATABASE_URL;
+var pool2 = connectionString ? new Pool2({ connectionString }) : null;
+var schemaReady = null;
+function requirePool() {
+  if (!pool2) {
+    throw new Error("Google sign-in storage is not configured");
+  }
+  return pool2;
+}
+function hashToken(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+function ensureGoogleAuthSchema() {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      const db2 = requirePool();
+      await db2.query(`
+        CREATE TABLE IF NOT EXISTS google_auth_users (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          google_subject TEXT NOT NULL UNIQUE,
+          email TEXT NOT NULL,
+          email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+          display_name TEXT,
+          picture_url TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_login_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS google_oauth_transactions (
+          state_hash TEXT PRIMARY KEY,
+          code_verifier TEXT NOT NULL,
+          nonce TEXT NOT NULL,
+          redirect_path TEXT NOT NULL DEFAULT '/',
+          expires_at TIMESTAMPTZ NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS google_auth_sessions (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES google_auth_users(id) ON DELETE CASCADE,
+          token_hash TEXT NOT NULL UNIQUE,
+          expires_at TIMESTAMPTZ NOT NULL,
+          revoked_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE INDEX IF NOT EXISTS google_auth_sessions_user_idx
+          ON google_auth_sessions(user_id);
+        CREATE INDEX IF NOT EXISTS google_auth_sessions_expiry_idx
+          ON google_auth_sessions(expires_at);
+      `);
+    })().catch((error) => {
+      schemaReady = null;
+      throw error;
+    });
+  }
+  return schemaReady;
+}
+async function saveOAuthTransaction(state, codeVerifier, nonce, redirectPath) {
+  await ensureGoogleAuthSchema();
+  await requirePool().query(
+    `INSERT INTO google_oauth_transactions
+       (state_hash, code_verifier, nonce, redirect_path, expires_at)
+     VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes')`,
+    [hashToken(state), codeVerifier, nonce, redirectPath]
+  );
+}
+async function consumeOAuthTransaction(state) {
+  await ensureGoogleAuthSchema();
+  const result = await requirePool().query(
+    `DELETE FROM google_oauth_transactions
+     WHERE state_hash = $1 AND expires_at > NOW()
+     RETURNING code_verifier, nonce, redirect_path`,
+    [hashToken(state)]
+  );
+  const row = result.rows[0];
+  return row ? {
+    codeVerifier: row.code_verifier,
+    nonce: row.nonce,
+    redirectPath: row.redirect_path
+  } : null;
+}
+async function upsertGoogleUser(profile) {
+  await ensureGoogleAuthSchema();
+  const result = await requirePool().query(
+    `INSERT INTO google_auth_users
+       (google_subject, email, email_verified, display_name, picture_url)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (google_subject) DO UPDATE SET
+       email = EXCLUDED.email,
+       email_verified = EXCLUDED.email_verified,
+       display_name = EXCLUDED.display_name,
+       picture_url = EXCLUDED.picture_url,
+       updated_at = NOW(),
+       last_login_at = NOW()
+     RETURNING id, email, display_name, picture_url`,
+    [profile.sub, profile.email, profile.emailVerified, profile.name, profile.picture]
+  );
+  const row = result.rows[0];
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.display_name,
+    picture: row.picture_url
+  };
+}
+async function createGoogleSession(userId, rawToken, expiresAt) {
+  await ensureGoogleAuthSchema();
+  await requirePool().query(
+    `INSERT INTO google_auth_sessions (user_id, token_hash, expires_at)
+     VALUES ($1, $2, $3)`,
+    [userId, hashToken(rawToken), expiresAt]
+  );
+}
+async function getGoogleUserForSession(rawToken) {
+  await ensureGoogleAuthSchema();
+  const result = await requirePool().query(
+    `UPDATE google_auth_sessions AS s
+     SET last_seen_at = NOW()
+     FROM google_auth_users AS u
+     WHERE s.token_hash = $1
+       AND s.user_id = u.id
+       AND s.revoked_at IS NULL
+       AND s.expires_at > NOW()
+     RETURNING u.id, u.email, u.display_name, u.picture_url`,
+    [hashToken(rawToken)]
+  );
+  const row = result.rows[0];
+  return row ? {
+    id: row.id,
+    email: row.email,
+    name: row.display_name,
+    picture: row.picture_url
+  } : null;
+}
+async function revokeGoogleSession(rawToken) {
+  await ensureGoogleAuthSchema();
+  await requirePool().query(
+    `UPDATE google_auth_sessions SET revoked_at = NOW()
+     WHERE token_hash = $1 AND revoked_at IS NULL`,
+    [hashToken(rawToken)]
+  );
+}
+
+// server/googleAuthRoutes.ts
+var SESSION_COOKIE = "zhi_google_session";
+var OAUTH_COOKIE = "zhi_google_oauth";
+var GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+var GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+var GOOGLE_TOKEN_INFO_URL = "https://oauth2.googleapis.com/tokeninfo";
+function randomUrlSafe(bytes = 32) {
+  return crypto2.randomBytes(bytes).toString("base64url");
+}
+function parseCookies(req) {
+  const header = req.headers.cookie;
+  if (!header) return {};
+  return Object.fromEntries(
+    header.split(";").map((part) => {
+      const index = part.indexOf("=");
+      const key = index >= 0 ? part.slice(0, index).trim() : part.trim();
+      const value = index >= 0 ? part.slice(index + 1).trim() : "";
+      return [key, decodeURIComponent(value)];
+    })
+  );
+}
+function isSecureRequest(req) {
+  const forwarded = req.headers["x-forwarded-proto"];
+  return req.secure || forwarded === "https";
+}
+function cookieOptions(req, maxAgeSeconds) {
+  return [
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${maxAgeSeconds}`,
+    isSecureRequest(req) ? "Secure" : ""
+  ].filter(Boolean).join("; ");
+}
+function setCookie(res, req, name, value, maxAgeSeconds) {
+  res.append("Set-Cookie", `${name}=${encodeURIComponent(value)}; ${cookieOptions(req, maxAgeSeconds)}`);
+}
+function clearCookie(res, req, name) {
+  res.append("Set-Cookie", `${name}=; ${cookieOptions(req, 0)}`);
+}
+function requestOrigin(req) {
+  const proto = req.headers["x-forwarded-proto"] || req.protocol;
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  if (!host) throw new Error("Request host is unavailable");
+  return `${proto}://${host}`;
+}
+function safeRedirectPath(value) {
+  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : "/";
+}
+function timingSafeEqual(left, right) {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && crypto2.timingSafeEqual(a, b);
+}
+function authConfigured() {
+  return Boolean(
+    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.NEON_DATABASE_URL
+  );
+}
+async function verifyGoogleIdToken(idToken, nonce) {
+  const response = await fetch(
+    `${GOOGLE_TOKEN_INFO_URL}?id_token=${encodeURIComponent(idToken)}`,
+    { signal: AbortSignal.timeout(1e4) }
+  );
+  if (!response.ok) throw new Error("Google identity verification failed");
+  const payload = await response.json();
+  if (payload.aud !== process.env.GOOGLE_CLIENT_ID || payload.iss !== "https://accounts.google.com" || payload.nonce !== nonce || typeof payload.sub !== "string" || typeof payload.email !== "string" || payload.email_verified !== "true") {
+    throw new Error("Google identity verification failed");
+  }
+  return {
+    sub: payload.sub,
+    email: payload.email,
+    emailVerified: true,
+    name: typeof payload.name === "string" ? payload.name : null,
+    picture: typeof payload.picture === "string" ? payload.picture : null
+  };
+}
+function registerGoogleAuthRoutes(app2) {
+  app2.get("/api/auth/google", async (req, res) => {
+    try {
+      if (!authConfigured()) {
+        return res.redirect(`${safeRedirectPath(req.query.returnTo)}?auth=unavailable`);
+      }
+      const state = randomUrlSafe();
+      const nonce = randomUrlSafe();
+      const codeVerifier = randomUrlSafe(64);
+      const codeChallenge = crypto2.createHash("sha256").update(codeVerifier).digest("base64url");
+      const redirectPath = safeRedirectPath(req.query.returnTo);
+      const redirectUri = `${requestOrigin(req)}/api/auth/google/callback`;
+      await saveOAuthTransaction(state, codeVerifier, nonce, redirectPath);
+      setCookie(res, req, OAUTH_COOKIE, state, 10 * 60);
+      const parameters = new URLSearchParams({
+        client_id: process.env.GOOGLE_CLIENT_ID,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "openid email profile",
+        state,
+        nonce,
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
+        prompt: "select_account"
+      });
+      res.redirect(`${GOOGLE_AUTH_URL}?${parameters.toString()}`);
+    } catch (error) {
+      console.error("Google authorization start failed:", error);
+      res.redirect(`${safeRedirectPath(req.query.returnTo)}?auth=failed`);
+    }
+  });
+  app2.get("/api/auth/google/callback", async (req, res) => {
+    const fallbackPath = "/";
+    try {
+      const state = typeof req.query.state === "string" ? req.query.state : "";
+      const code = typeof req.query.code === "string" ? req.query.code : "";
+      const cookieState = parseCookies(req)[OAUTH_COOKIE] || "";
+      clearCookie(res, req, OAUTH_COOKIE);
+      if (!state || !code || !cookieState || !timingSafeEqual(state, cookieState)) {
+        return res.redirect(`${fallbackPath}?auth=failed`);
+      }
+      const transaction = await consumeOAuthTransaction(state);
+      if (!transaction) return res.redirect(`${fallbackPath}?auth=expired`);
+      const redirectUri = `${requestOrigin(req)}/api/auth/google/callback`;
+      const tokenResponse = await fetch(GOOGLE_TOKEN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code,
+          client_id: process.env.GOOGLE_CLIENT_ID,
+          client_secret: process.env.GOOGLE_CLIENT_SECRET,
+          redirect_uri: redirectUri,
+          grant_type: "authorization_code",
+          code_verifier: transaction.codeVerifier
+        }),
+        signal: AbortSignal.timeout(15e3)
+      });
+      if (!tokenResponse.ok) throw new Error("Google token exchange failed");
+      const tokens = await tokenResponse.json();
+      if (!tokens.id_token) throw new Error("Google did not return an identity token");
+      const profile = await verifyGoogleIdToken(tokens.id_token, transaction.nonce);
+      const user = await upsertGoogleUser(profile);
+      const sessionToken = randomUrlSafe(48);
+      const lifetimeDays = process.env.NODE_ENV === "development" ? 3650 : 30;
+      const expiresAt = new Date(Date.now() + lifetimeDays * 24 * 60 * 60 * 1e3);
+      await createGoogleSession(user.id, sessionToken, expiresAt);
+      setCookie(res, req, SESSION_COOKIE, sessionToken, lifetimeDays * 24 * 60 * 60);
+      res.redirect(`${transaction.redirectPath}?auth=success`);
+    } catch (error) {
+      console.error("Google authorization callback failed:", error);
+      res.redirect(`${fallbackPath}?auth=failed`);
+    }
+  });
+  app2.get("/api/auth/session", async (req, res) => {
+    try {
+      const token = parseCookies(req)[SESSION_COOKIE];
+      const user = token ? await getGoogleUserForSession(token) : null;
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        authenticated: Boolean(user),
+        user,
+        loginAvailable: authConfigured(),
+        accessAllowed: true
+      });
+    } catch (error) {
+      console.error("Google session lookup failed:", error);
+      res.status(503).json({
+        authenticated: false,
+        user: null,
+        loginAvailable: false,
+        accessAllowed: true
+      });
+    }
+  });
+  app2.post("/api/auth/logout", async (req, res) => {
+    try {
+      const token = parseCookies(req)[SESSION_COOKIE];
+      if (token) await revokeGoogleSession(token);
+    } catch (error) {
+      console.error("Google logout failed:", error);
+    } finally {
+      clearCookie(res, req, SESSION_COOKIE);
+      res.json({ success: true, accessAllowed: true });
+    }
+  });
+}
+
+// server/routes.ts
 if (!process.env.STRIPE_SECRET_KEY) {
   console.warn("Warning: STRIPE_SECRET_KEY not set. Payment features will not work.");
 }
 var stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-08-27.basil" }) : null;
 function generateSessionToken() {
-  return crypto.randomBytes(32).toString("hex");
+  return crypto3.randomBytes(32).toString("hex");
 }
 var ZHI_TIERS = {
   "zhi-1": {
@@ -4545,6 +4883,7 @@ var upload = multer({
   }
 });
 async function registerRoutes(app2) {
+  registerGoogleAuthRoutes(app2);
   const downloadsDir = path.join(process.cwd(), "downloads");
   await fs2.mkdir(downloadsDir, { recursive: true }).catch(() => {
   });
@@ -4575,7 +4914,7 @@ async function registerRoutes(app2) {
         }
       }
       const sessionToken = generateSessionToken();
-      const visitorId = crypto.randomBytes(12).toString("hex");
+      const visitorId = crypto3.randomBytes(12).toString("hex");
       const user = await storage.createUser({
         username: `visitor-${visitorId}`,
         password: generateSessionToken()

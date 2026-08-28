@@ -40,6 +40,7 @@ import { generateTractatusTree } from "./services/tractatusTreeService";
 import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramService";
 import crypto from "crypto";
 import Stripe from "stripe";
+import { registerGoogleAuthRoutes } from "./googleAuthRoutes";
 
 // Initialize Stripe
 if (!process.env.STRIPE_SECRET_KEY) {
@@ -223,6 +224,7 @@ const upload = multer({
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  registerGoogleAuthRoutes(app);
   
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');
