@@ -1,0 +1,65 @@
+TIER 0
+0.0: ASSERTS: Determinism and Predictability
+0.1: ASSERTS: Determinism and Predictability
+0.2: ASSERTS: Determinism is defined as the doctrine that the state of the world at any given time determines its state at all future times. Indeterminism is the denial of this doctrine. [Source 713b003f-9224-469e-bd13-3dba717afa48]
+0.3: ASSERTS: The world is deterministic if governed by laws that link the present state to a unique future state. However, determinism does not entail complete predictability due to interference effects and the inherent impossibility of predicting future knowledge. [Source 713b003f-9224-469e-bd13-3dba717afa48; 953f46e2-940c-42c0-8b0c-03abb45c270b]
+0.4: ASSERTS: Laplace's Thesis and Knowledge Limitations
+0.5: ASSERTS: Laplace's thesis proposes that a creature of infinite intelligence could predict the future, but complete knowledge of the universe is unattainable due to the disruptive nature of observational processes. [Source 70fefb0e-deba-4ec9-88b7-9a533d0c6ee4]
+0.6: ASSERTS: Sensory knowledge requires a causal connection, limiting complete microstructural knowledge of the world. [Source 70fefb0e-deba-4ec9-88b7-9a533d0c6ee4]
+0.7: ASSERTS: Supervenience and Physical Laws
+0.8: ASSERTS: Supervenience implies that one class of facts depends on another, e.g., biological properties on microphysical properties. However, aesthetics and biological properties are not strictly identical to physical properties. [Source 953f46e2-940c-42c0-8b0c-03abb45c270b]
+0.9: ASSERTS: While nothing can violate physical laws, they do not fully explain phenomena such as computation or software behavior. A physics-omniscient being lacks computer-specific knowledge. [Source 953f46e2-940c-42c0-8b0c-03abb45c270b]
+0.10: ASSERTS: Determinism in Software and Statistical Trends
+0.11: ASSERTS: A deterministic program in a computer assigns a single output to any given input unless malfunctioning. Program determinism is distinct from implementation determinism, which can be disrupted by machine error. [Source d9202d97-a06f-4a2a-b59f-757ea58d99a8]
+0.12: ASSERTS: Statistical trends may reflect but do not equate to actual probabilities. Coincidences can obscure the true deterministic or probabilistic nature of events. [Source d9202d97-a06f-4a2a-b59f-757ea58d99a8; f1ae6a9c-d19c-4f40-9d6d-1c420253332a]
+0.13: ASSERTS: Probabilities and Statistics
+0.14: ASSERTS: Statistics provide evidence of probabilities but are not equivalent. Inconsistencies between statistical outcomes and underlying causal mechanisms highlight this distinction. [Source f1ae6a9c-d19c-4f40-9d6d-1c420253332a]
+0.15: ASSERTS: The probability of a computer malfunction, for example, is causally interpreted and not merely statistically defined. [Source f1ae6a9c-d19c-4f40-9d6d-1c420253332a]
+0.16: ASSERTS: Determinism and Predictability
+0.17: ASSERTS: Determinism is defined as the doctrine that the state of the world at any given time determines its state at all future times. Indeterminism is the denial of this doctrine. [Source 713b003f-9224-469e-bd13-3dba717afa48]
+0.18: ASSERTS: The world is deterministic if governed by laws that link the present state to a unique future state. However, determinism does not entail complete predictability due to interference effects and the inherent impossibility of predicting future knowledge. [Source 713b003f-9224-469e-bd13-3dba717afa48; 953f46e2-940c-42c0-8b0c-03abb45c270b]
+0.19: ASSERTS: Laplace's Thesis and Knowledge Limitations
+0.20: ASSERTS: Laplace's thesis proposes that a creature of infinite intelligence could predict the future, but complete knowledge of the universe is unattainable due to the disruptive nature of observational processes. [Source 70fefb0e-deba-4ec9-88b7-9a533d0c6ee4]
+0.21: ASSERTS: Sensory knowledge requires a causal connection, limiting complete microstructural knowledge of the world. [Source 70fefb0e-deba-4ec9-88b7-9a533d0c6ee4]
+0.22: ASSERTS: Supervenience and Physical Laws
+0.23: ASSERTS: Supervenience implies that one class of facts depends on another, e.g., biological properties on microphysical properties. However, aesthetics and biological properties are not strictly identical to physical properties. [Source 953f46e2-940c-42c0-8b0c-03abb45c270b]
+0.24: ASSERTS: While nothing can violate physical laws, they do not fully explain phenomena such as computation or software behavior. A physics-omniscient being lacks computer-specific knowledge. [Source 953f46e2-940c-42c0-8b0c-03abb45c270b]
+0.25: ASSERTS: Determinism in Software and Statistical Trends
+0.26: ASSERTS: A deterministic program in a computer assigns a single output to any given input unless malfunctioning. Program determinism is distinct from implementation determinism, which can be disrupted by machine error. [Source d9202d97-a06f-4a2a-b59f-757ea58d99a8]
+0.27: ASSERTS: Statistical trends may reflect but do not equate to actual probabilities. Coincidences can obscure the true deterministic or probabilistic nature of events. [Source d9202d97-a06f-4a2a-b59f-757ea58d99a8; f1ae6a9c-d19c-4f40-9d6d-1c420253332a]
+0.28: ASSERTS: Probabilities and Statistics
+0.29: ASSERTS: Statistics provide evidence of probabilities but are not equivalent. Inconsistencies between statistical outcomes and underlying causal mechanisms highlight this distinction. [Source f1ae6a9c-d19c-4f40-9d6d-1c420253332a]
+0.30: ASSERTS: The probability of a computer malfunction, for example, is causally interpreted and not merely statistically defined. [Source f1ae6a9c-d19c-4f40-9d6d-1c420253332a]
+0.31: REJECTS: Indeterminism: The doctrine that determinism is false.
+0.32: REJECTS: Equivalently, the doctrine that there is some point in time t such that, for some later time t*, how the world is at fails to determine how the world is, in every respect, at t*.
+0.33: REJECTS: there are many ways it can be, and predictions cannot be made.
+0.34: REJECTS: Given that two facts that do fall within the scope of science entail that there are things about the world that cannot be known, it follows that, for science no less than for metaphysics, the world is to some extent unknowable.
+0.35: REJECTS: There has never been a single photon of which any person was aware; but we know that photons exist, since, if they didn't, the photoelectric effect could not be explained.
+0.36: REJECTS: But aesthetic properties cannot be identified with physical (physics-related) properties.
+0.37: REJECTS: (But hardware-identical systems cannot be software distinct.) Software-realities therefore supervene on hardware realities.
+0.38: REJECTS: Spurious reasoning for a false conclusion.
+0.39: REJECTS: Should this happen to x---should x sometimes fail to say  4  when asked  what is twice two?
+0.40: REJECTS: In each, the fact that those laws are indeterministic has the consequence that it is very unlikely that computers (or cars or any other large-scale device) will always do what it is supposed to do: given those laws, it is unlikely, in either W1 or W2, that every computer will always comply with its program and will never, as a result of machine-error, produce an input-inappropriate output.
+0.41: REJECTS: The Frequency Theory of Probability (FT) tells us that, in W2, the probability of a computer s never malfunctioning is 100%; in any case, the FT tells us that the W1-likelihood of computer- error exceeds the W2-likelihood.
+0.42: REJECTS: This is plainly false.
+0.43: REJECTS: What is going on is that, in W1, the statistics are consistent with the deterministic-probabilistic structure of the operative laws, whereas in W2 they are not; so that, in W1, the statistics lead one to the right result, whereas the statistics fail to do so in W2.
+0.44: REJECTS: According to FT, statistics are identical with probabilities; therefore, FT is false.
+0.45: REJECTS: In a world governed by the same biological---and non-biological laws as ours, but in which by sheer coincidence smokers never got cancer/emphysema, doctors would be no less wrong than they would in our world to tell their patients that smoking was harmless.
+0.46: REJECTS: What is being said is that, the laws of physics being what they are and the construction of the computer being what it is, it is a possibility, albeit one that may never be actualized, that brand-new/well-constructed/etc.
+
+TIER 1
+1.0: OPEN: Delta extraction unavailable; review unit artifact.
+2.0: OPEN: Delta extraction unavailable; review unit artifact.
+3.0: ASSERTS: 2.2
+4.0: ASSERTS: 2.3
+5.0: ASSERTS: 2.5
+6.0: ASSERTS: 2.6
+7.0: ASSERTS: 2.8
+8.0: ASSERTS: 2.9
+9.0: ASSERTS: 2.1
+10.0: REJECTS: 2.1
+11.0: REJECTS: 2.4
+12.0: REJECTS: 2.7
+13.0: CONFLICT_FLAG: [object Object]
+14.0: OPEN: Delta extraction unavailable; review unit artifact.
+15.0: OPEN: Delta extraction unavailable; review unit artifact.
