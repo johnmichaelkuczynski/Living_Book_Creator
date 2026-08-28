@@ -4605,7 +4605,7 @@ function cookieOptions(req, maxAgeSeconds) {
     "HttpOnly",
     "SameSite=Lax",
     `Max-Age=${maxAgeSeconds}`,
-    isSecureRequest(req) ? "Secure" : ""
+    process.env.NODE_ENV === "production" || isSecureRequest(req) ? "Secure" : ""
   ].filter(Boolean).join("; ");
 }
 function setCookie(res, req, name, value, maxAgeSeconds) {
@@ -4614,14 +4614,31 @@ function setCookie(res, req, name, value, maxAgeSeconds) {
 function clearCookie(res, req, name) {
   res.append("Set-Cookie", `${name}=; ${cookieOptions(req, 0)}`);
 }
-function requestOrigin(req) {
-  const proto = req.headers["x-forwarded-proto"] || req.protocol;
-  const host = req.headers["x-forwarded-host"] || req.headers.host;
-  if (!host) throw new Error("Request host is unavailable");
-  return `${proto}://${host}`;
+function canonicalOrigin() {
+  if (process.env.NODE_ENV === "development") {
+    const developmentDomain = process.env.REPLIT_DEV_DOMAIN;
+    if (!developmentDomain) throw new Error("Development application URL is unavailable");
+    return `https://${developmentDomain}`;
+  }
+  return "https://livingbookcreator.xyz";
 }
 function safeRedirectPath(value) {
-  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : "/";
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.includes("\\") || /%5c/i.test(value)) {
+    return "/";
+  }
+  try {
+    const origin = canonicalOrigin();
+    const parsed = new URL(value, origin);
+    if (parsed.origin !== origin) return "/";
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return "/";
+  }
+}
+function redirectWithAuthStatus(path4, status) {
+  const parsed = new URL(safeRedirectPath(path4), canonicalOrigin());
+  parsed.searchParams.set("auth", status);
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 function timingSafeEqual(left, right) {
   const a = Buffer.from(left);
@@ -4655,14 +4672,14 @@ function registerGoogleAuthRoutes(app2) {
   app2.get("/api/auth/google", async (req, res) => {
     try {
       if (!authConfigured()) {
-        return res.redirect(`${safeRedirectPath(req.query.returnTo)}?auth=unavailable`);
+        return res.redirect(redirectWithAuthStatus(safeRedirectPath(req.query.returnTo), "unavailable"));
       }
       const state = randomUrlSafe();
       const nonce = randomUrlSafe();
       const codeVerifier = randomUrlSafe(64);
       const codeChallenge = crypto2.createHash("sha256").update(codeVerifier).digest("base64url");
       const redirectPath = safeRedirectPath(req.query.returnTo);
-      const redirectUri = `${requestOrigin(req)}/api/auth/google/callback`;
+      const redirectUri = `${canonicalOrigin()}/api/auth/google/callback`;
       await saveOAuthTransaction(state, codeVerifier, nonce, redirectPath);
       setCookie(res, req, OAUTH_COOKIE, state, 10 * 60);
       const parameters = new URLSearchParams({
@@ -4679,7 +4696,7 @@ function registerGoogleAuthRoutes(app2) {
       res.redirect(`${GOOGLE_AUTH_URL}?${parameters.toString()}`);
     } catch (error) {
       console.error("Google authorization start failed:", error);
-      res.redirect(`${safeRedirectPath(req.query.returnTo)}?auth=failed`);
+      res.redirect(redirectWithAuthStatus(safeRedirectPath(req.query.returnTo), "failed"));
     }
   });
   app2.get("/api/auth/google/callback", async (req, res) => {
@@ -4690,11 +4707,11 @@ function registerGoogleAuthRoutes(app2) {
       const cookieState = parseCookies(req)[OAUTH_COOKIE] || "";
       clearCookie(res, req, OAUTH_COOKIE);
       if (!state || !code || !cookieState || !timingSafeEqual(state, cookieState)) {
-        return res.redirect(`${fallbackPath}?auth=failed`);
+        return res.redirect(redirectWithAuthStatus(fallbackPath, "failed"));
       }
       const transaction = await consumeOAuthTransaction(state);
-      if (!transaction) return res.redirect(`${fallbackPath}?auth=expired`);
-      const redirectUri = `${requestOrigin(req)}/api/auth/google/callback`;
+      if (!transaction) return res.redirect(redirectWithAuthStatus(fallbackPath, "expired"));
+      const redirectUri = `${canonicalOrigin()}/api/auth/google/callback`;
       const tokenResponse = await fetch(GOOGLE_TOKEN_URL, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -4718,10 +4735,10 @@ function registerGoogleAuthRoutes(app2) {
       const expiresAt = new Date(Date.now() + lifetimeDays * 24 * 60 * 60 * 1e3);
       await createGoogleSession(user.id, sessionToken, expiresAt);
       setCookie(res, req, SESSION_COOKIE, sessionToken, lifetimeDays * 24 * 60 * 60);
-      res.redirect(`${transaction.redirectPath}?auth=success`);
+      res.redirect(redirectWithAuthStatus(transaction.redirectPath, "success"));
     } catch (error) {
       console.error("Google authorization callback failed:", error);
-      res.redirect(`${fallbackPath}?auth=failed`);
+      res.redirect(redirectWithAuthStatus(fallbackPath, "failed"));
     }
   });
   app2.get("/api/auth/session", async (req, res) => {
