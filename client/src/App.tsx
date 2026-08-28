@@ -10,6 +10,7 @@ import Home from "@/pages/home";
 import FormatterPage from "@/pages/formatter";
 import ComparePage from "@/pages/compare";
 import DiagnosticPage from "@/pages/diagnostic";
+import BigDocPage from "@/pages/big-doc";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -19,6 +20,7 @@ function Router() {
       <Route path="/formatter" component={FormatterPage} />
       <Route path="/compare" component={ComparePage} />
       <Route path="/diagnostic" component={DiagnosticPage} />
+      <Route path="/big-doc" component={BigDocPage} />
       <Route component={NotFound} />
     </Switch>
   );

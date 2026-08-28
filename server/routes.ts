@@ -41,6 +41,7 @@ import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramS
 import crypto from "crypto";
 import Stripe from "stripe";
 import { registerGoogleAuthRoutes } from "./googleAuthRoutes";
+import { registerBigDocTractatusRoutes, startBigDocTractatusWorker } from "./bigDoc/tractatus";
 
 // Initialize Stripe
 if (!process.env.STRIPE_SECRET_KEY) {
@@ -225,6 +226,8 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   registerGoogleAuthRoutes(app);
+  registerBigDocTractatusRoutes(app);
+  startBigDocTractatusWorker();
   
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');

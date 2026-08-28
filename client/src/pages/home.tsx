@@ -1144,6 +1144,15 @@ Speaker 1: [dialogue]
             <div className="flex items-center space-x-4">
               <Button
                 variant="outline"
+                onClick={() => window.location.href = '/big-doc'}
+                className="text-emerald-700 border-emerald-500 hover:bg-emerald-50"
+                data-testid="button-big-doc"
+              >
+                <GitBranch className="w-4 h-4 mr-2" />
+                Big Doc
+              </Button>
+              <Button
+                variant="outline"
                 onClick={() => window.location.href = '/diagnostic'}
                 className="text-purple-700 border-purple-400 hover:bg-purple-50"
                 data-testid="button-diagnostic"

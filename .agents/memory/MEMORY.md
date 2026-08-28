@@ -1,2 +1,3 @@
 - [Tractatus level projection](tractatus-level-projection.md) — build one canonical hierarchy, then project cumulative levels mechanically; roots ending in .0 are display depth 1.
 - [Optional app-wide Google auth](app-wide-optional-google-auth.md) — Google identity spans the whole app, but development and the production trial must never be login-walled.
+- [Big Doc durability](big-doc-durability.md) — canonicalize durable-node hashes, preserve every semantic category transitively, and keep anonymous ownership independent of memory-backed sessions.
