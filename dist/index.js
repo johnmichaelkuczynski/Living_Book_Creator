@@ -4021,105 +4021,6 @@ async function generateStructuredDiagram(text2) {
   return JSON.stringify(diagram);
 }
 
-// server/services/tractatusTreeService.ts
-init_openai();
-var ANTI_SYCOPHANCY_CLAUSES = `
-- Preserve every explicit rejection, denial, defeat, negative result, and counterexample.
-- Preserve every numerical value, date, proper name, citation, and quoted phrase exactly.
-- Do not smooth over contradictions. State them explicitly.
-- Do not replace the author's claims with stronger, weaker, or more conventional claims.
-- Distinguish what the document asserts from objections it reports and positions it rejects.
-`;
-function parseTree(raw) {
-  const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  const match = cleaned.match(/\{[\s\S]*\}/);
-  if (!match) throw new Error("The model did not return a Tractatus Tree");
-  const parsed = JSON.parse(match[0]);
-  if (!parsed.title || !Array.isArray(parsed.levels) || parsed.levels.length === 0) {
-    throw new Error("Invalid Tractatus Tree structure");
-  }
-  let priorNodes = /* @__PURE__ */ new Map();
-  parsed.levels.forEach((level, index) => {
-    if (level.level !== index + 1 || !Array.isArray(level.nodes)) {
-      throw new Error("Invalid Tractatus Tree level");
-    }
-    const currentNodes = /* @__PURE__ */ new Map();
-    level.nodes.forEach((node) => {
-      if (!node.number || !node.statement) throw new Error("Invalid Tractatus Tree node");
-      if (!/^\d+\.(?:0|[1-9]\d*(?:\.[1-9]\d*)*)$/.test(node.number)) {
-        throw new Error(`Invalid Tractatus numbering: ${node.number}`);
-      }
-      if (index === 0 && !node.number.endsWith(".0")) {
-        throw new Error(`Level 1 node must be a major proposition: ${node.number}`);
-      }
-      currentNodes.set(node.number, node.statement.trim());
-    });
-    priorNodes.forEach((statement, number) => currentNodes.set(number, statement));
-    currentNodes.forEach((_statement, number) => {
-      if (number.endsWith(".0")) return;
-      const parts = number.split(".");
-      const parent = parts.length === 2 ? `${parts[0]}.0` : parts.slice(0, -1).join(".");
-      if (!currentNodes.has(parent)) {
-        throw new Error(`Tractatus node ${number} has no parent ${parent}`);
-      }
-    });
-    level.nodes = [...currentNodes.entries()].sort(([a], [b]) => {
-      const aParts = a.split(".").map(Number);
-      const bParts = b.split(".").map(Number);
-      for (let i = 0; i < Math.max(aParts.length, bParts.length); i++) {
-        const difference = (aParts[i] ?? -1) - (bParts[i] ?? -1);
-        if (difference) return difference;
-      }
-      return 0;
-    }).map(([number, statement]) => ({ number, statement }));
-    priorNodes = currentNodes;
-  });
-  if (parsed.levels.length !== 6) throw new Error("Tractatus Tree must contain six levels");
-  return parsed;
-}
-async function generateTractatusTree(text2) {
-  const source = text2.slice(0, 6e4);
-  const system = `You are an exacting philosophical argument mapper. Create cumulative,
-Wittgenstein-numbered Tractatus Trees from academic documents. Output valid JSON only.`;
-  const prompt = `
-Create a TRACTATUS TREE for the source document below.
-
-The tree must reconstruct the document's actual argumentative structure, not merely summarize topics.
-
-RULES:
-1. Produce exactly six cumulative levels.
-2. Level 1 contains only the document's major independent commitments, normally 3-12 statements.
-3. Each deeper level repeats every node from the preceding level verbatim and adds genuine child elaborations.
-4. Number nodes in Wittgensteinian form: 1.0, 1.1, 1.1.1, 1.1.1.1, and so on.
-5. A child must explain, support, qualify, exemplify, object to, rebut, or derive from its parent.
-6. Preserve the author's distinctions between assertions, reported objections, replies, assumptions, and conclusions.
-7. Do not invent claims or force every branch to equal depth.
-8. Statements must be complete, precise, standalone sentences.
-9. Later levels must be strictly cumulative: no prior node may disappear or be paraphrased.
-10. Use the smallest number of nodes needed for structural fidelity.
-
-${ANTI_SYCOPHANCY_CLAUSES}
-
-Return exactly this JSON shape, with no markdown or commentary:
-{
-  "title": "Concise document title",
-  "levels": [
-    {
-      "level": 1,
-      "nodes": [
-        { "number": "1.0", "statement": "Complete statement." }
-      ]
-    }
-  ]
-}
-
-SOURCE DOCUMENT:
-${source}
-`;
-  const raw = await chat(system, prompt, { temperature: 0.2, max_tokens: 12e3 });
-  return parseTree(raw);
-}
-
 // server/services/twoDocComparativeDiagramService.ts
 init_openai();
 async function extractDocumentAnalysis(text2, outline, title, otherTitle, isDocumentA) {
@@ -5445,20 +5346,6 @@ Please rewrite the text according to the instructions. Return only the rewritten
     } catch (error) {
       console.error("\u274C STRUCTURED DIAGRAM ERROR:", error);
       res.status(500).json({ error: "Failed to generate structured diagram" });
-    }
-  });
-  app2.post("/api/generate-tractatus-tree", async (req, res) => {
-    try {
-      const { selectedText } = req.body;
-      if (!selectedText || typeof selectedText !== "string" || selectedText.trim().length < 20) {
-        return res.status(400).json({ error: "Document text is required" });
-      }
-      console.log(`GENERATING TRACTATUS TREE - Text length: ${selectedText.length} chars`);
-      const tree = await generateTractatusTree(selectedText);
-      res.json({ tree });
-    } catch (error) {
-      console.error("TRACTATUS TREE ERROR:", error);
-      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to generate Tractatus Tree" });
     }
   });
   app2.post("/api/generate-comparative-diagram", async (req, res) => {

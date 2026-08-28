@@ -29,7 +29,6 @@ interface TextSelectionToolbarProps {
   onThesisDeepDive: () => void;
   onSuggestedReadings: () => void;
   onStructuredDiagram: () => void;
-  onTractatusTree?: () => void;
   onClose: () => void;
 }
 
@@ -45,7 +44,6 @@ export default function TextSelectionToolbar({
   onThesisDeepDive,
   onSuggestedReadings,
   onStructuredDiagram,
-  onTractatusTree,
   onClose
 }: TextSelectionToolbarProps) {
   const [position, setPosition] = useState({ top: 0, left: 0 });
@@ -176,13 +174,7 @@ export default function TextSelectionToolbar({
       icon: GitBranch,
       onClick: onStructuredDiagram,
       color: 'bg-indigo-500 hover:bg-indigo-600'
-    },
-    ...(onTractatusTree ? [{
-      label: 'Tractatus Tree',
-      icon: GitBranch,
-      onClick: onTractatusTree,
-      color: 'bg-emerald-600 hover:bg-emerald-700'
-    }] : [])
+    }
   ];
 
   return (

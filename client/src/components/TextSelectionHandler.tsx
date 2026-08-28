@@ -12,7 +12,6 @@ interface TextSelectionHandlerProps {
   onThesisDeepDive: (text: string) => void;
   onSuggestedReadings: (text: string) => void;
   onStructuredDiagram: (text: string) => void;
-  onTractatusTree?: (text: string) => void;
 }
 
 export default function TextSelectionHandler({
@@ -25,8 +24,7 @@ export default function TextSelectionHandler({
   onSummaryThesis,
   onThesisDeepDive,
   onSuggestedReadings,
-  onStructuredDiagram,
-  onTractatusTree
+  onStructuredDiagram
 }: TextSelectionHandlerProps) {
   const [selectedText, setSelectedText] = useState('');
   const [selectionRect, setSelectionRect] = useState<DOMRect | undefined>();
@@ -203,7 +201,6 @@ export default function TextSelectionHandler({
             console.log('📊 STRUCTURED DIAGRAM CLICKED - Using persisted text length:', text.length);
             onStructuredDiagram(text);
           }}
-          onTractatusTree={onTractatusTree ? () => onTractatusTree(persistedTextRef.current) : undefined}
           onClose={handleClose}
         />
       )}
