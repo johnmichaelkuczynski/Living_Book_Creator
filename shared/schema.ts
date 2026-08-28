@@ -194,6 +194,10 @@ export const coherenceJobs = pgTable("coherence_jobs", {
   error: text("error"),
   cancelRequested: boolean("cancel_requested").notNull().default(false),
   runnerToken: uuid("runner_token"),
+  runnerLeaseExpiresAt: timestamp("runner_lease_expires_at", { withTimezone: true }),
+  runnerHeartbeatAt: timestamp("runner_heartbeat_at", { withTimezone: true }),
+  providerCallKey: text("provider_call_key"),
+  providerCallStartedAt: timestamp("provider_call_started_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [

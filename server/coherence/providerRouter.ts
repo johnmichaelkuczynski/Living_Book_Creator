@@ -5,6 +5,7 @@ import { chat as perplexity } from "../services/perplexity";
 import { chat as grok } from "../services/grok";
 
 export type CoherenceProvider = "openai" | "anthropic" | "deepseek" | "perplexity" | "grok";
+export type CoherenceChat = typeof routeChat;
 export async function routeChat(provider: CoherenceProvider, system: string, prompt: string, maxTokens = 4000): Promise<string> {
   switch (provider) {
     case "openai": return openai(system, prompt, { max_tokens: maxTokens });

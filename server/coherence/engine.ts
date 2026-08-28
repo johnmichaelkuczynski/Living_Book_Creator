@@ -1,12 +1,13 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import { coherenceArtifacts, coherenceJobUnits, coherenceJobs, documentSegments, documents } from "@shared/schema";
 import { chunkDocument, planHierarchy, wordCount } from "./chunker";
-import { routeChat, type CoherenceProvider } from "./providerRouter";
 import { ANTI_SYCOPHANCY_CLAUSES, TractatusMemory, type Skeleton } from "./tractatusMemory";
 import { createHash, randomUUID } from "node:crypto";
 import { currentUserId, optionalUserId } from "../authContext";
+import { and, asc, eq, gt, inArray, isNull, lt, or } from "drizzle-orm";
+import { routeChat, type CoherenceChat, type CoherenceProvider } from "./providerRouter";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 export const operationSchema = z.enum(["query", "tractatus", "rewrite", "podcast", "test", "outline", "study-guide", "literature-review", "summary", "thesis-analysis", "diagram", "chat", "synthesize"]);
 export type Operation = z.infer<typeof operationSchema>;
@@ -61,7 +62,11 @@ function parseBoundaryDirectives(value: string) {
 }
 
 export class CoherenceEngine {
-  constructor(private provider: CoherenceProvider = "openai") {}
+  constructor(
+    private provider: CoherenceProvider = "openai",
+    private chat: CoherenceChat = routeChat,
+  ) {}
+
   async plan(documentId: number, text = "", scope?: { fromSegment: number; toSegment: number }) {
     const drafts = await this.ensureDocumentSegments(documentId, text);
     const selected = scope ? drafts.filter(s => s.segmentIndex >= scope.fromSegment - 1 && s.segmentIndex <= scope.toSegment - 1) : drafts;
@@ -69,6 +74,7 @@ export class CoherenceEngine {
     const hierarchy = planHierarchy(selected.length);
     return { order: hierarchy.direct ? ["Direct response"] : ["Map document", "Process segments", "Synthesize recursively"], segments: selected.length, hierarchyOrder: hierarchy.maxOrder, estimatedModelCalls: selected.length + (hierarchy.direct ? 1 : Math.ceil(selected.length / 8) + 2), estimatedSeconds: selected.length * 12 + 10, warning: selected.length > 60 ? "Large range: processing is bounded and may take several minutes." : undefined, totalWords: selected.reduce((n, s) => n + s.wordCount, 0), hierarchy, drafts: selected };
   }
+
   async start(documentId: number, text: string, operation: Operation, instructions = "", provider = this.provider, scope?: { fromSegment: number; toSegment: number }) {
     const planned = await this.plan(documentId, text, scope);
     const persisted = planned.drafts;
@@ -88,6 +94,7 @@ export class CoherenceEngine {
     void this.run(job.id);
     return job;
   }
+
   async planComposite(documentIds: number[]) {
     const segments = await this.ensureCompositeSegments(documentIds);
     const hierarchy = planHierarchy(segments.length);
@@ -103,6 +110,7 @@ export class CoherenceEngine {
       hierarchy,
     };
   }
+
   async startComposite(documentIds: number[], operation: Operation, instructions = "", provider = this.provider) {
     const segments = await this.ensureCompositeSegments(documentIds);
     const hierarchy = planHierarchy(segments.length);
@@ -131,55 +139,88 @@ export class CoherenceEngine {
     void this.run(job.id);
     return job;
   }
+
   async run(jobId: string) {
     const runnerToken = randomUUID();
-    const [job] = await db.update(coherenceJobs).set({ runnerToken, updatedAt: new Date() })
+    const claimedAt = new Date();
+    const [job] = await db.update(coherenceJobs).set({
+      runnerToken,
+      runnerHeartbeatAt: claimedAt,
+      runnerLeaseExpiresAt: new Date(claimedAt.getTime() + RUNNER_LEASE_MS),
+      updatedAt: claimedAt,
+    })
       .where(and(
         eq(coherenceJobs.id, jobId),
-        isNull(coherenceJobs.runnerToken),
+        or(isNull(coherenceJobs.runnerToken), lt(coherenceJobs.runnerLeaseExpiresAt, claimedAt)),
         inArray(coherenceJobs.status, ["planned", "skeleton", "processing", "synthesizing"]),
       ))
       .returning();
     if (!job) return;
+    const heartbeat = setInterval(() => {
+      void this.renewLease(jobId, runnerToken).catch(() => {});
+    }, RUNNER_HEARTBEAT_MS);
+    heartbeat.unref();
     try {
-      await db.update(coherenceJobs).set({ status: "skeleton", updatedAt: new Date(), error: null }).where(eq(coherenceJobs.id, jobId));
-      const unitRows = await db.select().from(coherenceJobUnits).where(eq(coherenceJobUnits.jobId, jobId));
-      const segmentIds = unitRows.flatMap(u => u.segmentIds);
-      const unorderedSegments = await db.select().from(documentSegments).where(inArray(documentSegments.id, segmentIds));
-      const segmentsById = new Map(unorderedSegments.map(segment => [segment.id, segment]));
-      const segments = segmentIds.map(id => segmentsById.get(id)).filter((segment): segment is NonNullable<typeof segment> => Boolean(segment));
-      if (!segments.length) throw new Error("No durable segments found. Re-plan this document before starting.");
-      if ((job.hierarchy as { direct?: boolean }).direct) {
-        await this.processDirect(jobId, segments[0].text);
-        return;
-      }
-      const skeleton = job.skeleton ? skeletonSchema.parse(job.skeleton) : await this.extractSkeletonFromSegments(jobId, segments, job.instructions ?? "", job.provider as CoherenceProvider);
-      await db.update(coherenceJobs).set({ skeleton, status: "processing", updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
-      const memory = new TractatusMemory(job.provider as CoherenceProvider);
-      await memory.skeletonToTier0(skeleton, jobId, job.operation);
-      const units = await db.select().from(coherenceJobUnits).where(and(eq(coherenceJobUnits.jobId, jobId), eq(coherenceJobUnits.order, 0))).orderBy(asc(coherenceJobUnits.unitIndex));
-      for (const unit of units) await this.processUnit(jobId, unit.id, skeleton, memory);
-      await this.auditBoundaries(jobId, memory);
-      await this.synthesize(jobId, skeleton, memory);
+      await runnerContext.run({ jobId, runnerToken }, async () => {
+        await this.fencedJobUpdate(jobId, { status: "skeleton", updatedAt: new Date(), error: null });
+        const unitRows = await db.select().from(coherenceJobUnits).where(eq(coherenceJobUnits.jobId, jobId));
+        const segmentIds = unitRows.flatMap(u => u.segmentIds);
+        const unorderedSegments = await db.select().from(documentSegments).where(inArray(documentSegments.id, segmentIds));
+        const segmentsById = new Map(unorderedSegments.map(segment => [segment.id, segment]));
+        const segments = segmentIds.map(id => segmentsById.get(id)).filter((segment): segment is NonNullable<typeof segment> => Boolean(segment));
+        if (!segments.length) throw new Error("No durable segments found. Re-plan this document before starting.");
+        if ((job.hierarchy as { direct?: boolean }).direct) {
+          await this.processDirect(jobId, segments[0].text);
+          return;
+        }
+        const skeleton = job.skeleton ? skeletonSchema.parse(job.skeleton) : await this.extractSkeletonFromSegments(jobId, segments, job.instructions ?? "", job.provider as CoherenceProvider);
+        await this.fencedJobUpdate(jobId, { skeleton, status: "processing", updatedAt: new Date() });
+        const memory = new TractatusMemory(
+          job.provider as CoherenceProvider,
+          () => {},
+          (memoryJobId, mutation) => this.fencedMutation(memoryJobId, mutation),
+          (provider, system, prompt, maxTokens) => this.callProvider(jobId, provider, system, prompt, maxTokens),
+        );
+        await memory.skeletonToTier0(skeleton, jobId, job.operation);
+        const units = await db.select().from(coherenceJobUnits).where(and(eq(coherenceJobUnits.jobId, jobId), eq(coherenceJobUnits.order, 0))).orderBy(asc(coherenceJobUnits.unitIndex));
+        for (const unit of units) await this.processUnit(jobId, unit.id, skeleton, memory);
+        await this.auditBoundaries(jobId, memory);
+        await this.synthesize(jobId, skeleton, memory);
+      });
     } catch (error) {
+      if (error instanceof RunnerLeaseLostError) return;
       if ((await this.requireJob(jobId)).cancelRequested) {
-        await db.update(coherenceJobs).set({ status: "cancelled", updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
+        await this.fencedJobUpdateForToken(jobId, runnerToken, { status: "cancelled", updatedAt: new Date() });
         return;
       }
-      await db.update(coherenceJobs).set({ status: "failed", error: error instanceof Error ? error.message : "Unknown coherence failure", updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
+      await this.fencedJobUpdateForToken(jobId, runnerToken, { status: "failed", error: error instanceof Error ? error.message : "Unknown coherence failure", updatedAt: new Date() });
     } finally {
-      await db.update(coherenceJobs).set({ runnerToken: null, updatedAt: new Date() })
-        .where(and(eq(coherenceJobs.id, jobId), eq(coherenceJobs.runnerToken, runnerToken)));
+      clearInterval(heartbeat);
+      await db.update(coherenceJobs).set({ runnerToken: null, runnerLeaseExpiresAt: null, runnerHeartbeatAt: null, updatedAt: new Date() })
+        .where(and(
+          eq(coherenceJobs.id, jobId),
+          eq(coherenceJobs.runnerToken, runnerToken),
+          gt(coherenceJobs.runnerLeaseExpiresAt, new Date()),
+        ));
     }
   }
+
   async cancel(jobId: string) {
     await this.requireJob(jobId);
     await db.update(coherenceJobs).set({ cancelRequested: true, status: "cancelling", updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
   }
+
   async resume(jobId: string) {
     await this.requireJob(jobId);
     const [resumed] = await db.update(coherenceJobs)
-      .set({ cancelRequested: false, status: "planned", error: null, updatedAt: new Date() })
+      .set({
+        cancelRequested: false,
+        status: "planned",
+        error: null,
+        providerCallKey: null,
+        providerCallStartedAt: null,
+        updatedAt: new Date(),
+      })
       .where(and(eq(coherenceJobs.id, jobId), isNull(coherenceJobs.runnerToken), inArray(coherenceJobs.status, ["failed", "cancelled"])))
       .returning();
     if (!resumed) {
@@ -188,6 +229,7 @@ export class CoherenceEngine {
     }
     void this.run(jobId);
   }
+
   async status(jobId: string) {
     const job = await this.requireJob(jobId); const units = await db.select().from(coherenceJobUnits).where(eq(coherenceJobUnits.jobId, jobId));
     const artifacts = await db.select().from(coherenceArtifacts).where(eq(coherenceArtifacts.jobId, jobId)).orderBy(asc(coherenceArtifacts.createdAt));
@@ -212,7 +254,9 @@ export class CoherenceEngine {
       error: job.error ?? undefined,
     };
   }
+
   async audit(jobId: string, text: string) { const job = await this.requireJob(jobId); return new TractatusMemory(job.provider as CoherenceProvider).auditChunkAgainstMemory(text, jobId, job.operation); }
+
   private async processDirect(jobId: string, source: string) {
     const job = await this.requireJob(jobId);
     if (job.cancelRequested) throw new Error("Job cancelled by request.");
@@ -231,14 +275,22 @@ ${ANTI_SYCOPHANCY_CLAUSES}
 SOURCE:
 ${source}`;
     if (prompt.length > MAX_REQUEST_CHARS) throw new Error("Direct input exceeded its request budget; use hierarchical processing.");
-    const output = await routeChat(job.provider as CoherenceProvider, "Complete the requested document operation faithfully.", prompt);
+    const output = await this.callProvider(jobId, job.provider as CoherenceProvider, "Complete the requested document operation faithfully.", prompt);
     if (!output.trim()) throw new Error("Provider returned an empty direct result.");
     if ((await this.requireJob(jobId)).cancelRequested) throw new Error("Job cancelled by request.");
-    const [artifact] = await db.insert(coherenceArtifacts).values({
-      jobId, unitId: unit?.id, kind: "final", content: output, checksum: hash(output), data: { order: 0 },
-    }).returning();
+    let [artifact] = await this.fencedMutation(jobId, tx =>
+      tx.insert(coherenceArtifacts).values({
+        jobId, unitId: unit?.id, kind: "final", inputKey: "final", content: output, checksum: hash(output), data: { order: 0 },
+      }).onConflictDoNothing().returning(),
+    );
+    if (!artifact) {
+      [artifact] = await db.select().from(coherenceArtifacts)
+        .where(and(eq(coherenceArtifacts.jobId, jobId), eq(coherenceArtifacts.kind, "final"), eq(coherenceArtifacts.inputKey, "final")));
+    }
+    if (!artifact) throw new Error("The final artifact could not be checkpointed.");
     await this.finishWithArtifact(jobId, artifact.id, unit?.id);
   }
+
   private async processUnit(jobId: string, unitId: string, skeleton: Skeleton, memory: TractatusMemory) {
     const job = await this.requireJob(jobId); if (job.cancelRequested) throw new Error("Job cancelled by request.");
     const [unit] = await db.select().from(coherenceJobUnits).where(eq(coherenceJobUnits.id, unitId));
@@ -254,44 +306,53 @@ ${source}`;
       const source = segments.map(s => `[Document ${s.documentId}; source segment ${s.segmentIndex + 1}; pages ${s.pageStart ?? "unknown"}-${s.pageEnd ?? "unknown"}]\n${s.text}`).join("");
       const prompt = `OPERATION: ${job.operation}\n${operationGuidance(job.operation as Operation)}\nINSTRUCTIONS: ${job.instructions ?? ""}\n${ANTI_SYCOPHANCY_CLAUSES}\n\nMEMORY:\n${context}\n\nSOURCE SEGMENT:\n${source}\n\nReturn result then DELTA_JSON: {"asserts":[],"rejects":[],"assumes":[],"open":[],"key_term":[],"entity":[],"conflict_flag":[]}.`;
       if (prompt.length > MAX_REQUEST_CHARS) throw new Error("A bounded unit exceeded the request limit; re-plan with smaller segments.");
-      await db.update(coherenceJobUnits).set({ status: "processing", attempts: unit.attempts + 1, prompt, updatedAt: new Date() }).where(eq(coherenceJobUnits.id, unitId));
-      output = await routeChat(job.provider as CoherenceProvider, "Produce a coherent bounded document unit in at most 800 words; explicitly flag conflicts.", prompt, 1200);
+      await this.fencedMutation(jobId, tx =>
+        tx.update(coherenceJobUnits).set({ status: "processing", attempts: unit.attempts + 1, prompt, updatedAt: new Date() }).where(eq(coherenceJobUnits.id, unitId)),
+      );
+      output = await this.callProvider(jobId, job.provider as CoherenceProvider, "Produce a coherent bounded document unit in at most 800 words; explicitly flag conflicts.", prompt, 1200);
       if (!output.trim()) throw new Error(`Provider returned an empty result for unit ${unit.unitIndex}.`);
-      [artifact] = await db.insert(coherenceArtifacts).values({
-        jobId,
-        unitId,
-        kind: "unit-output",
-        content: output,
-        checksum: hash(output),
-        data: {
-          words: wordCount(output),
-          segmentIds: unit.segmentIds,
-          source: segments.map(segment => ({
-            documentId: segment.documentId,
-            segmentIndex: segment.segmentIndex,
-            pageStart: segment.pageStart,
-            pageEnd: segment.pageEnd,
-            checksum: segment.checksum,
-          })),
-        },
-      }).returning();
+      [artifact] = await this.fencedMutation(jobId, tx =>
+        tx.insert(coherenceArtifacts).values({
+          jobId,
+          unitId,
+          kind: "unit-output",
+          content: output,
+          checksum: hash(output),
+          data: {
+            words: wordCount(output),
+            segmentIds: unit.segmentIds,
+            source: segments.map(segment => ({
+              documentId: segment.documentId,
+              segmentIndex: segment.segmentIndex,
+              pageStart: segment.pageStart,
+              pageEnd: segment.pageEnd,
+              checksum: segment.checksum,
+            })),
+          },
+        }).returning(),
+      );
     }
     if (!artifact) throw new Error(`Unit ${unit.unitIndex} did not produce a durable artifact.`);
-    await db.update(coherenceJobUnits).set({ status: "processing", outputArtifactId: artifact.id, updatedAt: new Date() }).where(eq(coherenceJobUnits.id, unitId));
+    await this.fencedMutation(jobId, tx =>
+      tx.update(coherenceJobUnits).set({ status: "processing", outputArtifactId: artifact.id, updatedAt: new Date() }).where(eq(coherenceJobUnits.id, unitId)),
+    );
     const deltaMatch = output.match(/DELTA_JSON:\s*(\{[\s\S]*\})\s*$/);
     let delta: unknown = { open: ["Delta extraction unavailable; review unit artifact."] };
     try { if (deltaMatch) delta = JSON.parse(deltaMatch[1]); } catch { /* explicit fallback is retained in memory */ }
     const memoryUpdate = unit.memoryApplied ? { compressed: false } : await memory.updateLiveTier(jobId, job.operation, delta);
-    await db.update(coherenceJobUnits).set({ status: "complete", memoryApplied: true, outputArtifactId: artifact.id, updatedAt: new Date() }).where(eq(coherenceJobUnits.id, unitId));
+    await this.fencedMutation(jobId, tx =>
+      tx.update(coherenceJobUnits).set({ status: "complete", memoryApplied: true, outputArtifactId: artifact.id, updatedAt: new Date() }).where(eq(coherenceJobUnits.id, unitId)),
+    );
     const allUnits = await db.select({ status: coherenceJobUnits.status }).from(coherenceJobUnits).where(eq(coherenceJobUnits.jobId, jobId));
     const complete = allUnits.filter(item => item.status === "complete").length;
     const latest = await this.requireJob(jobId);
     const warnings = memoryUpdate.compressed ? [...((latest.progress.warnings as string[]) ?? []), "Tractatus memory compressed; archive snapshot retained."] : ((latest.progress.warnings as string[]) ?? []);
-    await db.update(coherenceJobs).set({ progress: { completed: complete, total: allUnits.length, phase: "processing", warnings, driftAlerts: (latest.progress.driftAlerts as string[]) ?? [] }, updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
+    await this.fencedJobUpdate(jobId, { progress: { completed: complete, total: allUnits.length, phase: "processing", warnings, driftAlerts: (latest.progress.driftAlerts as string[]) ?? [] }, updatedAt: new Date() });
   }
+
   private async synthesize(jobId: string, skeleton: Skeleton, memory: TractatusMemory) {
     const job = await this.requireJob(jobId); if (job.cancelRequested) throw new Error("Job cancelled by request.");
-    await db.update(coherenceJobs).set({ status: "synthesizing", updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
+    await this.fencedJobUpdate(jobId, { status: "synthesizing", updatedAt: new Date() });
     const [existingFinal] = await db.select().from(coherenceArtifacts)
       .where(and(eq(coherenceArtifacts.jobId, jobId), eq(coherenceArtifacts.kind, "final")));
     if (existingFinal) {
@@ -306,7 +367,10 @@ ${source}`;
       const final = tiers.map(tier =>
         `TIER ${tier.tier}\n${Object.entries(tier.tree as Record<string, string>).map(([key, value]) => `${key}: ${value}`).join("\n")}`,
       ).join("\n\n");
-      const [artifact] = await db.insert(coherenceArtifacts).values({ jobId, kind: "final", content: final, checksum: hash(final), data: { levels: 0, format: "tractatus-tree" } }).returning();
+      const [artifact] = await this.fencedMutation(jobId, tx =>
+        tx.insert(coherenceArtifacts).values({ jobId, kind: "final", inputKey: "final", content: final, checksum: hash(final), data: { levels: 0, format: "tractatus-tree" } }).onConflictDoNothing().returning(),
+      );
+      if (!artifact) throw new RunnerLeaseLostError(jobId);
       await this.finishWithArtifact(jobId, artifact.id);
       return;
     }
@@ -324,7 +388,10 @@ ${source}`;
         stitched.push(...(repairsAfter.get(index + 1) ?? []));
       });
       const final = stitched.join("\n\n");
-      const [artifact] = await db.insert(coherenceArtifacts).values({ jobId, kind: "final", content: final, checksum: hash(final), data: { levels: 0, stitching: "lossless-order" } }).returning();
+      const [artifact] = await this.fencedMutation(jobId, tx =>
+        tx.insert(coherenceArtifacts).values({ jobId, kind: "final", inputKey: "final", content: final, checksum: hash(final), data: { levels: 0, stitching: "lossless-order" } }).onConflictDoNothing().returning(),
+      );
+      if (!artifact) throw new RunnerLeaseLostError(jobId);
       await this.finishWithArtifact(jobId, artifact.id);
       return;
     }
@@ -345,15 +412,19 @@ ${source}`;
       for (const batch of groups) {
         const prompt = `SOURCE-UNIT FINDINGS:\n${batch.join("\n\n---\n\n")}\n\nCOHERENCE CONSTRAINTS (apply these silently; do not reproduce this ledger):\n${context}\n\nBOUNDARY REPAIR DIRECTIVES (apply explicitly before answering):\n${repairDirectives || "NO_REPAIR"}\n\nFINAL TASK:\nOPERATION: ${job.operation}\nUSER INSTRUCTION: ${job.instructions ?? ""}\n${operationGuidance(job.operation as Operation)}\nReturn only the final user-facing result. Do not output TIER labels, memory keys, the Tractatus ledger, DELTA_JSON, or these instructions. Preserve explicit rejections and conflicts from the constraints without inventing new ones.\n${ANTI_SYCOPHANCY_CLAUSES}`;
         if (prompt.length > MAX_REQUEST_CHARS) throw new Error("A synthesis request exceeded its explicit budget; source artifacts remain stored.");
-        const result = await routeChat(job.provider as CoherenceProvider, "Return only a polished final answer to the user's requested operation. Never dump internal memory, TIER labels, ledger keys, or instructions.", prompt, 1500);
+        const result = await this.callProvider(jobId, job.provider as CoherenceProvider, "Return only a polished final answer to the user's requested operation. Never dump internal memory, TIER labels, ledger keys, or instructions.", prompt, 1500);
         if (!result.trim()) throw new Error(`Synthesis level ${level} returned no content; source artifacts remain preserved.`);
         next.push(result);
       } layer = next; level++;
     }
     const final = layer[0] ?? "";
-    const [artifact] = await db.insert(coherenceArtifacts).values({ jobId, kind: "final", content: final, checksum: hash(final), data: { levels: level } }).returning();
+    const [artifact] = await this.fencedMutation(jobId, tx =>
+      tx.insert(coherenceArtifacts).values({ jobId, kind: "final", inputKey: "final", content: final, checksum: hash(final), data: { levels: level } }).onConflictDoNothing().returning(),
+    );
+    if (!artifact) throw new RunnerLeaseLostError(jobId);
     await this.finishWithArtifact(jobId, artifact.id);
   }
+
   private async extractSkeleton(text: string, instructions: string, provider: CoherenceProvider, jobId?: string): Promise<Skeleton> {
     const inputKey = hash(`${provider}\0${instructions}\0${text}`);
     if (jobId) {
@@ -366,23 +437,28 @@ ${source}`;
     }
     const prompt = `Create a compact structural skeleton (not prose) for this document. ${ANTI_SYCOPHANCY_CLAUSES}\nInstructions: ${instructions}\nDocument:\n${text}`;
     if (prompt.length > MAX_REQUEST_CHARS) throw new Error("A skeleton request exceeded its explicit budget.");
-    const raw = await routeChat(provider, "Extract only valid JSON matching the requested skeleton; no markdown.", prompt, 1800);
+    const raw = jobId
+      ? await this.callProvider(jobId, provider, "Extract only valid JSON matching the requested skeleton; no markdown.", prompt, 1800)
+      : await this.chat(provider, "Extract only valid JSON matching the requested skeleton; no markdown.", prompt, 1800);
     const object = raw.replace(/```(?:json)?/gi, "").match(/\{[\s\S]*\}/)?.[0];
     let json: unknown = null; try { json = object ? JSON.parse(object) : null; } catch { /* safe validation below */ }
     const parsed = skeletonSchema.safeParse(json);
     const skeleton = parsed.success ? parsed.data : this.fallbackSkeleton(text, instructions);
     if (jobId) {
-      await db.insert(coherenceArtifacts).values({
-        jobId,
-        kind: "skeleton",
-        inputKey,
-        content: JSON.stringify(skeleton),
-        checksum: hash(JSON.stringify(skeleton)),
-        data: { provider },
-      }).onConflictDoNothing();
+      await this.fencedMutation(jobId, tx =>
+        tx.insert(coherenceArtifacts).values({
+          jobId,
+          kind: "skeleton",
+          inputKey,
+          content: JSON.stringify(skeleton),
+          checksum: hash(JSON.stringify(skeleton)),
+          data: { provider },
+        }).onConflictDoNothing(),
+      );
     }
     return skeleton;
   }
+
   private async extractSkeletonFromSegments(jobId: string, segments: Array<{ id: string; text: string; wordCount: number; checksum: string }>, instructions: string, provider: CoherenceProvider) {
     const protectedExcerpts = segments.flatMap(segment => protectedSourceExcerpts(segment.text));
     if (segments.length === 1) return mergeProtectedCommitments(await this.extractSkeleton(segments[0].text.slice(0, MAX_REQUEST_CHARS), instructions, provider, jobId), protectedExcerpts);
@@ -404,9 +480,11 @@ ${source}`;
       else {
         const mapPrompt = `${ANTI_SYCOPHANCY_CLAUSES}\n\nMap claims, terms, REJECTS, and conflicts with source segment labels. Quote negative commitments verbatim.\n${bucket}`;
         if (mapPrompt.length > MAX_REQUEST_CHARS) throw new Error("A leaf-map request exceeded its explicit budget.");
-        const map = await routeChat(provider, "Return a compact factual map under 700 words. Preserve verbatim REJECTS and source labels.", mapPrompt, 1000);
+        const map = await this.callProvider(jobId, provider, "Return a compact factual map under 700 words. Preserve verbatim REJECTS and source labels.", mapPrompt, 1000);
         maps.push(map);
-        await db.insert(coherenceArtifacts).values({ jobId, kind: "leaf-map", inputKey: inputChecksum, content: map, checksum: hash(map), data: { words, sourceSegmentIds, inputChecksum } }).onConflictDoNothing();
+        await this.fencedMutation(jobId, tx =>
+          tx.insert(coherenceArtifacts).values({ jobId, kind: "leaf-map", inputKey: inputChecksum, content: map, checksum: hash(map), data: { words, sourceSegmentIds, inputChecksum } }).onConflictDoNothing(),
+        );
       }
       bucket = ""; words = 0; sourceSegmentIds = [];
     };
@@ -419,6 +497,7 @@ ${source}`;
     await mapBucket();
     return mergeProtectedCommitments(await this.reduceMaps(jobId, maps, instructions, provider), protectedExcerpts);
   }
+
   private async reduceMaps(jobId: string, maps: string[], instructions: string, provider: CoherenceProvider) {
     // Persisted map artifacts are intentionally independent from the final skeleton.
     const existingReduced = await db.select().from(coherenceArtifacts)
@@ -431,10 +510,12 @@ ${source}`;
       for (const group of groups) {
         const inputKey = hash(group.join("\n---\n"));
         const cached = existingReduced.find(artifact => artifact.inputKey === inputKey);
-        const map = cached?.content ?? await routeChat(provider, "Merge maps faithfully into a compact map under 700 words.", `${ANTI_SYCOPHANCY_CLAUSES}\n${group.join("\n---\n")}`, 1000);
+        const map = cached?.content ?? await this.callProvider(jobId, provider, "Merge maps faithfully into a compact map under 700 words.", `${ANTI_SYCOPHANCY_CLAUSES}\n${group.join("\n---\n")}`, 1000);
         next.push(map);
         if (!cached) {
-          const [created] = await db.insert(coherenceArtifacts).values({ jobId, kind: "reduced-map", inputKey, content: map, checksum: hash(map), data: { inputs: group.length } }).onConflictDoNothing().returning();
+          const [created] = await this.fencedMutation(jobId, tx =>
+            tx.insert(coherenceArtifacts).values({ jobId, kind: "reduced-map", inputKey, content: map, checksum: hash(map), data: { inputs: group.length } }).onConflictDoNothing().returning(),
+          );
           if (created) existingReduced.push(created);
         }
       }
@@ -442,6 +523,7 @@ ${source}`;
     }
     return this.extractSkeleton(layer[0], instructions, provider, jobId);
   }
+
   private fallbackSkeleton(text: string, instructions: string): Skeleton {
     const clean = (value: string) => value.replace(/^[-*#\s]+/, "").replace(/\*\*/g, "").trim();
     const lines = text.split(/\r?\n/).map(clean).filter(Boolean);
@@ -471,6 +553,7 @@ ${source}`;
       rigorLevel: "Explicitly distinguish assertions, rejections, assumptions, and unresolved conflicts.",
     };
   }
+
   private async auditBoundaries(jobId: string, memory: TractatusMemory) {
     const job = await this.requireJob(jobId);
     const artifacts = await db.select().from(coherenceArtifacts)
@@ -491,10 +574,12 @@ ${source}`;
         const boundaries = windowArtifacts.slice(0, -1).map((_, index) => i + index + 1);
         const prompt = `${ANTI_SYCOPHANCY_CLAUSES}\n\n${await memory.buildTieredPromptContext(jobId, job.operation)}\n\nAudit every adjacent boundary listed here for drift, contradiction, duplicate transitions, dropped REJECTS, and unsupported claims. Return ONLY a JSON array with exactly one object per boundary: [{"afterUnit": ${boundaries[0]}, "directive": "NO_REPAIR or a precise repair directive"}]. Boundaries: ${boundaries.join(", ")}.\n${window}`;
         if (prompt.length > MAX_REQUEST_CHARS) throw new Error("A boundary audit exceeded its explicit request budget.");
-        const auditBatch = await routeChat(job.provider as CoherenceProvider, "Be a strict cross-chunk coherence auditor. Return the requested JSON array only.", prompt, 1500);
-        [batchArtifact] = await db.insert(coherenceArtifacts).values({
-          jobId, kind: "boundary-audit-batch", inputKey: batchInputKey, content: auditBatch, checksum: hash(auditBatch), data: { boundaries },
-        }).onConflictDoNothing().returning();
+        const auditBatch = await this.callProvider(jobId, job.provider as CoherenceProvider, "Be a strict cross-chunk coherence auditor. Return the requested JSON array only.", prompt, 1500);
+        [batchArtifact] = await this.fencedMutation(jobId, tx =>
+          tx.insert(coherenceArtifacts).values({
+            jobId, kind: "boundary-audit-batch", inputKey: batchInputKey, content: auditBatch, checksum: hash(auditBatch), data: { boundaries },
+          }).onConflictDoNothing().returning(),
+        );
         if (!batchArtifact) {
           [batchArtifact] = await db.select().from(coherenceArtifacts)
             .where(and(eq(coherenceArtifacts.jobId, jobId), eq(coherenceArtifacts.kind, "boundary-audit-batch"), eq(coherenceArtifacts.inputKey, batchInputKey)));
@@ -510,17 +595,21 @@ ${source}`;
         const directive = parsed.find(item => item.afterUnit === afterUnit)?.directive
           ?? (/\bNO_REPAIR\b/i.test(batchArtifact.content) ? "NO_REPAIR" : `REPAIR REQUIRED: ${batchArtifact.content}`);
         if (!auditArtifact) {
-          [auditArtifact] = await db.insert(coherenceArtifacts).values({
-            jobId, kind: "boundary-audit", inputKey: pairInputKey, content: directive, checksum: hash(directive),
-            data: { afterUnit, leftArtifactId: windowArtifacts[pairOffset].id, rightArtifactId: windowArtifacts[pairOffset + 1].id, memoryApplied: false },
-          }).onConflictDoNothing().returning();
+          [auditArtifact] = await this.fencedMutation(jobId, tx =>
+            tx.insert(coherenceArtifacts).values({
+              jobId, kind: "boundary-audit", inputKey: pairInputKey, content: directive, checksum: hash(directive),
+              data: { afterUnit, leftArtifactId: windowArtifacts[pairOffset].id, rightArtifactId: windowArtifacts[pairOffset + 1].id, memoryApplied: false },
+            }).onConflictDoNothing().returning(),
+          );
         }
         if (!auditArtifact) continue;
         if (/\bNO_REPAIR\b/i.test(auditArtifact.content)) continue;
         alerts.push(`Boundary after unit ${afterUnit} produced repair directives.`);
         if (!(auditArtifact.data as { memoryApplied?: boolean }).memoryApplied) {
           await memory.updateLiveTier(jobId, job.operation, { conflict_flag: [auditArtifact.content] });
-          await db.update(coherenceArtifacts).set({ data: { ...auditArtifact.data, memoryApplied: true } }).where(eq(coherenceArtifacts.id, auditArtifact.id));
+          await this.fencedMutation(jobId, tx =>
+            tx.update(coherenceArtifacts).set({ data: { ...auditArtifact.data, memoryApplied: true } }).where(eq(coherenceArtifacts.id, auditArtifact.id)),
+          );
         }
         if (job.operation === "rewrite") {
           const left = windowArtifacts[pairOffset].content;
@@ -532,25 +621,28 @@ ${source}`;
           if (!existingRepair) {
             const repairPrompt = `${ANTI_SYCOPHANCY_CLAUSES}\n\nAUDIT DIRECTIVE:\n${auditArtifact.content}\n\nEXACT ADJACENT BOUNDARY:\n${exactBoundary}\n\nWrite only a concise connective repair passage (maximum 180 words) that applies this directive and can be inserted exactly after unit ${afterUnit}. Do not invent facts, delete conflict, or repeat these instructions.`;
             if (repairPrompt.length > MAX_REQUEST_CHARS) throw new Error("A rewrite repair request exceeded its explicit budget.");
-            const repair = await routeChat(job.provider as CoherenceProvider, "Repair this rewrite boundary without inventing facts or deleting conflict.", repairPrompt, 320);
+            const repair = await this.callProvider(jobId, job.provider as CoherenceProvider, "Repair this rewrite boundary without inventing facts or deleting conflict.", repairPrompt, 320);
             if (!repair.trim()) throw new Error("A required rewrite boundary repair returned no content; the job was not finalized.");
-            await db.insert(coherenceArtifacts).values({
-              jobId,
-              kind: "boundary-repair",
-              inputKey: repairInputKey,
-              content: repair,
-              checksum: hash(repair),
-              data: { insertAfterUnit: afterUnit, auditArtifactId: auditArtifact.id },
-            }).onConflictDoNothing();
+            await this.fencedMutation(jobId, tx =>
+              tx.insert(coherenceArtifacts).values({
+                jobId,
+                kind: "boundary-repair",
+                inputKey: repairInputKey,
+                content: repair,
+                checksum: hash(repair),
+                data: { insertAfterUnit: afterUnit, auditArtifactId: auditArtifact.id },
+              }).onConflictDoNothing(),
+            );
           }
         }
       }
     }
     if (alerts.length) {
       const latest = await this.requireJob(jobId);
-      await db.update(coherenceJobs).set({ progress: { ...latest.progress, driftAlerts: alerts }, updatedAt: new Date() }).where(eq(coherenceJobs.id, jobId));
+      await this.fencedJobUpdate(jobId, { progress: { ...latest.progress, driftAlerts: alerts }, updatedAt: new Date() });
     }
   }
+
   private async requireJob(id: string) {
     const userId = optionalUserId();
     const predicate = userId ? and(eq(coherenceJobs.id, id), eq(coherenceJobs.userId, userId)) : eq(coherenceJobs.id, id);
@@ -558,20 +650,24 @@ ${source}`;
     if (!job) throw new Error(`Coherence job ${id} was not found.`);
     return job;
   }
+
   private async finishWithArtifact(jobId: string, artifactId: string, unitId?: string) {
     if (unitId) {
-      await db.update(coherenceJobUnits)
-        .set({ status: "complete", outputArtifactId: artifactId, updatedAt: new Date() })
-        .where(eq(coherenceJobUnits.id, unitId));
+      await this.fencedMutation(jobId, tx =>
+        tx.update(coherenceJobUnits)
+          .set({ status: "complete", outputArtifactId: artifactId, updatedAt: new Date() })
+          .where(eq(coherenceJobUnits.id, unitId)),
+      );
     }
     const latest = await this.requireJob(jobId);
-    await db.update(coherenceJobs).set({
+    await this.fencedJobUpdate(jobId, {
       status: "complete",
       finalArtifactId: artifactId,
       progress: { ...latest.progress, completed: latest.progress.total, phase: "complete" },
       updatedAt: new Date(),
-    }).where(eq(coherenceJobs.id, jobId));
+    });
   }
+
   private async ensureDocumentSegments(documentId: number, providedText = "") {
     const userId = optionalUserId();
     const [document] = await db.select({
@@ -611,6 +707,7 @@ ${source}`;
       .where(eq(documentSegments.documentId, documentId))
       .orderBy(asc(documentSegments.segmentIndex));
   }
+
   private async ensureCompositeSegments(documentIds: number[]) {
     const uniqueIds = Array.from(new Set(documentIds));
     if (uniqueIds.length < 2) throw new Error("Select at least two documents.");
@@ -619,11 +716,160 @@ ${source}`;
       .where(inArray(documentSegments.documentId, uniqueIds))
       .orderBy(asc(documentSegments.documentId), asc(documentSegments.segmentIndex));
   }
+
+  private leaseContext(jobId: string) {
+    const context = runnerContext.getStore();
+    if (!context || context.jobId !== jobId) throw new RunnerLeaseLostError(jobId);
+    return context;
+  }
+
+  private async callProvider(
+    jobId: string,
+    provider: CoherenceProvider,
+    system: string,
+    prompt: string,
+    maxTokens?: number,
+  ) {
+    const inputKey = hash(`${provider}\0${maxTokens ?? 4000}\0${system}\0${prompt}`);
+    const dispatch = await this.fencedMutation(jobId, async tx => {
+      const [checkpoint] = await tx.select().from(coherenceArtifacts).where(and(
+        eq(coherenceArtifacts.jobId, jobId),
+        eq(coherenceArtifacts.kind, "provider-response"),
+        eq(coherenceArtifacts.inputKey, inputKey),
+      ));
+      if (checkpoint) return { checkpoint: checkpoint.content, shouldCall: false };
+      const [job] = await tx.select({
+        providerCallKey: coherenceJobs.providerCallKey,
+      }).from(coherenceJobs).where(eq(coherenceJobs.id, jobId));
+      if (job?.providerCallKey) throw new IndeterminateProviderCallError(jobId);
+      await tx.update(coherenceJobs).set({
+        providerCallKey: inputKey,
+        providerCallStartedAt: new Date(),
+      }).where(eq(coherenceJobs.id, jobId));
+      return { checkpoint: "", shouldCall: true };
+    });
+    if (!dispatch.shouldCall) return dispatch.checkpoint;
+
+    const result = await this.chat(provider, system, prompt, maxTokens);
+
+    await this.fencedMutation(jobId, async tx => {
+      await tx.insert(coherenceArtifacts).values({
+        jobId,
+        kind: "provider-response",
+        inputKey,
+        content: result,
+        checksum: hash(result),
+        data: { provider, maxTokens: maxTokens ?? 4000 },
+      }).onConflictDoNothing();
+      await tx.update(coherenceJobs).set({
+        providerCallKey: null,
+        providerCallStartedAt: null,
+      }).where(and(
+        eq(coherenceJobs.id, jobId),
+        eq(coherenceJobs.providerCallKey, inputKey),
+      ));
+    });
+    return result;
+  }
+
+  private async assertActiveLease(jobId: string) {
+    const { runnerToken } = this.leaseContext(jobId);
+    const [active] = await db.select({ id: coherenceJobs.id }).from(coherenceJobs).where(and(
+      eq(coherenceJobs.id, jobId),
+      eq(coherenceJobs.runnerToken, runnerToken),
+      gt(coherenceJobs.runnerLeaseExpiresAt, new Date()),
+    ));
+    if (!active) throw new RunnerLeaseLostError(jobId);
+  }
+
+  private async fencedMutation<T>(jobId: string, mutation: (tx: CoherenceTransaction) => Promise<T>) {
+    const { runnerToken } = this.leaseContext(jobId);
+    return db.transaction(async tx => {
+      const now = new Date();
+      const [active] = await tx.update(coherenceJobs).set({
+        runnerHeartbeatAt: now,
+        runnerLeaseExpiresAt: new Date(now.getTime() + RUNNER_LEASE_MS),
+        updatedAt: now,
+      }).where(and(
+        eq(coherenceJobs.id, jobId),
+        eq(coherenceJobs.runnerToken, runnerToken),
+        gt(coherenceJobs.runnerLeaseExpiresAt, now),
+      )).returning({ id: coherenceJobs.id });
+      if (!active) throw new RunnerLeaseLostError(jobId);
+      return mutation(tx);
+    });
+  }
+
+  private async renewLease(jobId: string, runnerToken: string) {
+    const now = new Date();
+    await db.update(coherenceJobs).set({
+      runnerHeartbeatAt: now,
+      runnerLeaseExpiresAt: new Date(now.getTime() + RUNNER_LEASE_MS),
+      updatedAt: now,
+    }).where(and(
+      eq(coherenceJobs.id, jobId),
+      eq(coherenceJobs.runnerToken, runnerToken),
+      gt(coherenceJobs.runnerLeaseExpiresAt, now),
+    ));
+  }
+
+  private async fencedJobUpdate(jobId: string, values: Partial<typeof coherenceJobs.$inferInsert>) {
+    const { runnerToken } = this.leaseContext(jobId);
+    return this.fencedJobUpdateForToken(jobId, runnerToken, values);
+  }
+
+  private async fencedJobUpdateForToken(jobId: string, runnerToken: string, values: Partial<typeof coherenceJobs.$inferInsert>) {
+    const [updated] = await db.update(coherenceJobs).set(values).where(and(
+      eq(coherenceJobs.id, jobId),
+      eq(coherenceJobs.runnerToken, runnerToken),
+      gt(coherenceJobs.runnerLeaseExpiresAt, new Date()),
+    )).returning({ id: coherenceJobs.id });
+    if (!updated) throw new RunnerLeaseLostError(jobId);
+  }
 }
 /** Invoke once during server startup; only incomplete jobs are resumed. */
 export async function recoverPendingJobs() {
-  const jobs = await db.select().from(coherenceJobs).where(inArray(coherenceJobs.status, ["planned", "skeleton", "processing", "synthesizing"]));
-  if (jobs.length) await db.update(coherenceJobs).set({ runnerToken: null }).where(inArray(coherenceJobs.id, jobs.map(job => job.id)));
+  const jobs = await releaseRecoverableJobs();
   for (const job of jobs) if (!job.cancelRequested) void new CoherenceEngine(job.provider as CoherenceProvider).run(job.id);
   return jobs.length;
 }
+
+export async function releaseRecoverableJobs(now = new Date()) {
+  const jobs = await db.select().from(coherenceJobs).where(and(
+    inArray(coherenceJobs.status, ["planned", "skeleton", "processing", "synthesizing"]),
+    or(isNull(coherenceJobs.runnerToken), lt(coherenceJobs.runnerLeaseExpiresAt, now)),
+  ));
+  if (jobs.length) {
+    await db.update(coherenceJobs).set({
+      runnerToken: null,
+      runnerLeaseExpiresAt: null,
+      runnerHeartbeatAt: null,
+    }).where(and(
+      inArray(coherenceJobs.id, jobs.map(job => job.id)),
+      or(isNull(coherenceJobs.runnerToken), lt(coherenceJobs.runnerLeaseExpiresAt, now)),
+    ));
+  }
+  return jobs;
+}
+
+export const RUNNER_LEASE_MS = 5 * 60_000;
+
+class IndeterminateProviderCallError extends Error {
+  constructor(jobId: string) {
+    super(`A provider request for coherence job ${jobId} may still be in flight. Automatic recovery stopped to avoid duplicate work; retry the failed job explicitly.`);
+    this.name = "IndeterminateProviderCallError";
+  }
+}
+
+type CoherenceTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const runnerContext = new AsyncLocalStorage<{ jobId: string; runnerToken: string }>();
+
+class RunnerLeaseLostError extends Error {
+  constructor(jobId: string) {
+    super(`Runner lease for coherence job ${jobId} is no longer active.`);
+    this.name = "RunnerLeaseLostError";
+  }
+}
+
+export const RUNNER_HEARTBEAT_MS = 10_000;

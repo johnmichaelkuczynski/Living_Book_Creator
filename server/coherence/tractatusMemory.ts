@@ -1,7 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "../db";
 import { tractatusArchives, tractatusTiers } from "@shared/schema";
-import { routeChat, type CoherenceProvider } from "./providerRouter";
+import { routeChat, type CoherenceChat, type CoherenceProvider } from "./providerRouter";
+
+type MemoryMutationFence = (jobId: string, mutation: (tx: any) => Promise<any>) => Promise<any>;
+const unfencedMutation: MemoryMutationFence = async (_jobId, mutation) => mutation(db);
 
 export const ANTI_SYCOPHANCY_CLAUSES = `- Preserve every REJECTS entry verbatim. Do not soften, qualify, or
   convert a REJECTS into an OPEN.
@@ -69,20 +72,36 @@ function parseTree(raw: string): Tree | null {
 }
 
 export class TractatusMemory {
-  constructor(private provider: CoherenceProvider = "openai", private warn: (message: string) => void = () => {}) {}
+  constructor(
+    private provider: CoherenceProvider = "openai",
+    private warn: (message: string) => void = () => {},
+    private mutate: MemoryMutationFence = unfencedMutation,
+    private chat: CoherenceChat = routeChat,
+  ) {}
   async skeletonToTier0(skeleton: Skeleton, jobId: string, jobType: string) {
     const existing = await this.get(jobId, jobType, 0);
     if (existing) return existing; // immutable: never overwrite
     const tree = skeletonToTree(skeleton);
-    const [created] = await db.insert(tractatusTiers).values({ jobId, jobType, tier: 0, tree, nodeCount: Object.keys(tree).length }).returning();
+    const [created] = await this.mutate(jobId, tx =>
+      tx.insert(tractatusTiers).values({ jobId, jobType, tier: 0, tree, nodeCount: Object.keys(tree).length }).onConflictDoNothing().returning(),
+    );
+    if (!created) return this.get(jobId, jobType, 0);
     return created;
   }
   async updateLiveTier(jobId: string, jobType: string, delta: unknown) {
     let live = await this.get(jobId, jobType, 1);
-    if (!live) [live] = await db.insert(tractatusTiers).values({ jobId, jobType, tier: 1, tree: {}, nodeCount: 0 }).returning();
+    if (!live) {
+      [live] = await this.mutate(jobId, tx =>
+        tx.insert(tractatusTiers).values({ jobId, jobType, tier: 1, tree: {}, nodeCount: 0 }).onConflictDoNothing().returning(),
+      );
+      if (!live) live = await this.get(jobId, jobType, 1);
+    }
+    if (!live) throw new Error("Live coherence memory could not be initialized.");
     const tree = { ...(live.tree as Tree) };
     for (const line of entries(delta)) tree[key(tree)] = line;
-    await db.update(tractatusTiers).set({ tree, nodeCount: Object.keys(tree).length, lastUpdate: new Date() }).where(eq(tractatusTiers.id, live.id));
+    await this.mutate(jobId, tx =>
+      tx.update(tractatusTiers).set({ tree, nodeCount: Object.keys(tree).length, lastUpdate: new Date() }).where(eq(tractatusTiers.id, live.id)),
+    );
     const compressed = Object.keys(tree).length >= threshold(1);
     if (compressed) await this.compressTier(jobId, jobType, 1);
     return { nodeCount: Object.keys(tree).length, compressed };
@@ -91,14 +110,16 @@ export class TractatusMemory {
     if (sourceTier === 0) throw new Error("Tier 0 is immutable and cannot be compressed.");
     const source = await this.get(jobId, jobType, sourceTier);
     if (!source || source.nodeCount < threshold(sourceTier)) return false;
-    await db.insert(tractatusArchives).values({ jobId, jobType, tier: sourceTier, treeSnapshot: source.tree as Tree, nodeCountAtSnapshot: source.nodeCount, reason: "pre_compression" });
+    await this.mutate(jobId, tx =>
+      tx.insert(tractatusArchives).values({ jobId, jobType, tier: sourceTier, treeSnapshot: source.tree as Tree, nodeCountAtSnapshot: source.nodeCount, reason: "pre_compression" }),
+    );
     const system = "You compress factual coherence memory. Return a JSON object of at most 80 flat tree nodes, no prose.";
     const prompt = `${ANTI_SYCOPHANCY_CLAUSES}\n\nMEMORY:\n${flat(source.tree as Tree)}`;
     let compressed: Tree | null;
-    try { compressed = parseTree(await routeChat(this.provider, system, prompt, 8192)); }
+    try { compressed = parseTree(await this.chat(this.provider, system, prompt, 8192)); }
     catch { compressed = null; }
     if (!compressed) {
-      try { compressed = parseTree(await routeChat(this.provider, system, "Return JSON only:\n" + prompt, 8192)); }
+      try { compressed = parseTree(await this.chat(this.provider, system, "Return JSON only:\n" + prompt, 8192)); }
       catch { compressed = null; }
     }
     if (!compressed) throw new Error("Memory compression failed twice; archived snapshot retained and live tier left unchanged.");
@@ -107,10 +128,16 @@ export class TractatusMemory {
     let higher = await this.get(jobId, jobType, sourceTier + 1);
     const merged = { ...(higher?.tree as Tree ?? {}) };
     for (const value of Object.values(compressed)) merged[key(merged)] = value;
-    if (higher) await db.update(tractatusTiers).set({ tree: merged, nodeCount: Object.keys(merged).length, lastUpdate: new Date() }).where(eq(tractatusTiers.id, higher.id));
-    else [higher] = await db.insert(tractatusTiers).values({ jobId, jobType, tier: sourceTier + 1, tree: merged, nodeCount: Object.keys(merged).length, parentTierId: source.id }).returning();
+    if (higher) await this.mutate(jobId, tx =>
+      tx.update(tractatusTiers).set({ tree: merged, nodeCount: Object.keys(merged).length, lastUpdate: new Date() }).where(eq(tractatusTiers.id, higher.id)),
+    );
+    else [higher] = await this.mutate(jobId, tx =>
+      tx.insert(tractatusTiers).values({ jobId, jobType, tier: sourceTier + 1, tree: merged, nodeCount: Object.keys(merged).length, parentTierId: source.id }).onConflictDoNothing().returning(),
+    );
     const retained = Object.entries(source.tree as Tree).slice(-30);
-    await db.update(tractatusTiers).set({ tree: Object.fromEntries(retained), nodeCount: retained.length, compressionCount: source.compressionCount + 1, lastUpdate: new Date() }).where(eq(tractatusTiers.id, source.id));
+    await this.mutate(jobId, tx =>
+      tx.update(tractatusTiers).set({ tree: Object.fromEntries(retained), nodeCount: retained.length, compressionCount: source.compressionCount + 1, lastUpdate: new Date() }).where(eq(tractatusTiers.id, source.id)),
+    );
     if (Object.keys(merged).length >= threshold(sourceTier + 1)) await this.compressTier(jobId, jobType, sourceTier + 1);
     return true;
   }
