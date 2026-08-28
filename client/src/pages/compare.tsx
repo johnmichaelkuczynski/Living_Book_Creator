@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FileText, Upload, MessageSquare, Send, X, BookOpen, Download, Plus, Settings, User, LogOut } from "lucide-react";
+import { FileText, Upload, MessageSquare, Send, X, BookOpen, Download, Plus, Settings } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import DocumentViewerIframe from "@/components/DocumentViewerIframe";
 import ComparisonChatInterface from "@/components/ComparisonChatInterface";
@@ -27,15 +27,11 @@ import SynthesizeDocumentsModal from "@/components/SynthesizeDocumentsModal";
 import DualTextSelectionInterface from "@/components/DualTextSelectionInterface";
 import ComparativeDiagramModal from "@/components/ComparativeDiagramModal";
 import ProgressModal from "@/components/ProgressModal";
-import { AuthDialog } from "@/components/AuthDialog";
-import { useAuth } from "@/contexts/AuthContext";
 
 // Using any type to match existing codebase pattern
 type Document = any;
 
 export default function ComparePage() {
-  const { user, logout } = useAuth();
-  const [showAuthDialog, setShowAuthDialog] = useState(false);
   const [documentA, setDocumentA] = useState<Document | null>(null);
   const [documentB, setDocumentB] = useState<Document | null>(null);
   const [isUploadingA, setIsUploadingA] = useState(false);
@@ -1016,25 +1012,6 @@ export default function ComparePage() {
                 <X className="w-4 h-4" />
                 Clear All
               </Button>
-              {user ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-gray-900">{user.username}</span>
-                  <span className="text-xs font-semibold text-blue-600">{user.credits?.toLocaleString() || 0} credits</span>
-                  <Button variant="ghost" size="sm" onClick={logout} data-testid="button-logout">
-                    <LogOut className="w-4 h-4" />
-                  </Button>
-                </div>
-              ) : (
-                <Button 
-                  variant="outline" 
-                  size="sm"
-                  onClick={() => setShowAuthDialog(true)}
-                  data-testid="button-open-auth"
-                >
-                  <User className="w-4 h-4 mr-2" />
-                  Login
-                </Button>
-              )}
             </div>
           </div>
         </div>
@@ -1521,8 +1498,6 @@ export default function ComparePage() {
             </div>
           </div>
         )}
-
-        <AuthDialog open={showAuthDialog} onOpenChange={setShowAuthDialog} />
 
         {/* Comparative Diagram Modal */}
         <ComparativeDiagramModal

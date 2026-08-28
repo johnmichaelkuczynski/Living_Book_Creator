@@ -16,7 +16,7 @@ import * as veniceService from "./services/venice";
 import * as emailService from "./services/email";
 import * as azureSpeechService from "./services/azureSpeech";
 
-import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertUserSchema } from "@shared/schema";
+import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema } from "@shared/schema";
 import { generateStrictOutline, StrictOutline } from "./services/strictOutlineService";
 import { generateFullDocument } from "./services/fullDocumentService";
 import { rewriteText } from "./services/rewriteService";
@@ -37,7 +37,6 @@ import { createTwoDocDialogue } from "./services/twoDocDialogueService";
 import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
 import { generateStructuredDiagram } from "./services/structuredDiagramService";
 import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramService";
-import bcrypt from "bcrypt";
 import crypto from "crypto";
 import Stripe from "stripe";
 
@@ -243,194 +242,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  // Auth Routes
-  
-  // Register new user
-  app.post("/api/auth/register", async (req, res) => {
+  // Create a transparent anonymous workspace so every feature remains available
+  // without asking visitors to create an account or provide credentials.
+  app.post("/api/session", async (req, res) => {
     try {
-      const { username, password } = req.body;
-      
-      if (!username || !password) {
-        return res.status(400).json({ error: "Username and password are required" });
+      const existingToken = req.headers.authorization?.replace("Bearer ", "");
+      if (existingToken) {
+        const existingSession = await storage.getUserSession(existingToken);
+        const existingUser = existingSession ? await storage.getUser(existingSession.userId) : undefined;
+        if (existingSession && existingUser) {
+          return res.json({
+            user: { id: existingUser.id, username: existingUser.username, credits: existingUser.credits },
+            sessionToken: existingToken,
+          });
+        }
       }
-      
-      if (password.length < 6) {
-        return res.status(400).json({ error: "Password must be at least 6 characters" });
-      }
-      
-      // Check if user already exists
-      const existingUser = await storage.getUserByUsername(username);
-      if (existingUser) {
-        return res.status(400).json({ error: "Username already taken" });
-      }
-      
-      // Hash password
-      const hashedPassword = await bcrypt.hash(password, 10);
-      
-      // Special debug user: jmk (case insensitive) - unlimited credits
-      const isDebugUser = username.toLowerCase() === 'jmk';
-      
-      // Create user
-      const userData = insertUserSchema.parse({ username, password: hashedPassword });
-      const user = await storage.createUser(userData);
-      
-      // For debug user jmk, set unlimited credits (999,999,999)
-      if (isDebugUser) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      
-      // Create session
+
       const sessionToken = generateSessionToken();
-      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+      const visitorId = crypto.randomBytes(12).toString("hex");
+      const user = await storage.createUser({
+        username: `visitor-${visitorId}`,
+        password: generateSessionToken(),
+      });
+      await storage.updateUser(user.id, { credits: 999999999 });
+      user.credits = 999999999;
       await storage.createUserSession({
         userId: user.id,
         sessionToken,
-        expiresAt
+        expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
-      
       res.json({
-        user: {
-          id: user.id,
-          username: user.username,
-          credits: user.credits
-        },
-        sessionToken
-      });
-      
-    } catch (error) {
-      console.error("Register error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to register" 
-      });
-    }
-  });
-  
-  // Login
-  app.post("/api/auth/login", async (req, res) => {
-    try {
-      const { username, password } = req.body;
-      
-      if (!username) {
-        return res.status(400).json({ error: "Username is required" });
-      }
-      
-      // Special debug user: jmk (case insensitive) - no password required, unlimited credits
-      const isDebugUser = username.toLowerCase() === 'jmk';
-      
-      if (!isDebugUser && !password) {
-        return res.status(400).json({ error: "Password is required" });
-      }
-      
-      // Find user - for jmk debug user, try lowercase first
-      let user = await storage.getUserByUsername(username);
-      if (!user && isDebugUser) {
-        // Try lowercase lookup for jmk debug user
-        user = await storage.getUserByUsername(username.toLowerCase());
-        if (!user) {
-          // Try uppercase
-          user = await storage.getUserByUsername(username.toUpperCase());
-        }
-      }
-      if (!user) {
-        return res.status(401).json({ error: "Invalid username or password" });
-      }
-      
-      // Check password (skip for debug user)
-      if (!isDebugUser) {
-        const validPassword = await bcrypt.compare(password, user.password);
-        if (!validPassword) {
-          return res.status(401).json({ error: "Invalid username or password" });
-        }
-      }
-      
-      // For debug user jmk, ensure unlimited credits (999,999,999)
-      if (isDebugUser && user.credits < 999999999) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      
-      // Create session
-      const sessionToken = generateSessionToken();
-      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-      await storage.createUserSession({
-        userId: user.id,
+        user: { id: user.id, username: user.username, credits: user.credits },
         sessionToken,
-        expiresAt
       });
-      
-      res.json({
-        user: {
-          id: user.id,
-          username: user.username,
-          credits: user.credits
-        },
-        sessionToken
-      });
-      
     } catch (error) {
-      console.error("Login error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to login" 
-      });
-    }
-  });
-  
-  // Logout
-  app.post("/api/auth/logout", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      
-      if (sessionToken) {
-        await storage.deleteUserSession(sessionToken);
-      }
-      
-      res.json({ success: true });
-      
-    } catch (error) {
-      console.error("Logout error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to logout" 
-      });
-    }
-  });
-  
-  // Get current user
-  app.get("/api/auth/me", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-      
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(401).json({ error: "User not found" });
-      }
-      
-      // For debug user jmk, ensure unlimited credits (999,999,999)
-      if (user.username.toLowerCase() === 'jmk' && user.credits < 999999999) {
-        await storage.updateUser(user.id, { credits: 999999999 });
-        user.credits = 999999999;
-      }
-      
-      res.json({
-        id: user.id,
-        username: user.username,
-        credits: user.credits
-      });
-      
-    } catch (error) {
-      console.error("Get user error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to get user" 
-      });
+      console.error("Anonymous session error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to initialize visitor workspace" });
     }
   });
   
@@ -446,7 +293,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       
       if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return res.status(401).json({ error: "Visitor workspace unavailable" });
       }
       
       const session = await storage.getUserSession(sessionToken);
@@ -508,7 +355,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       
       if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return res.status(401).json({ error: "Visitor workspace unavailable" });
       }
       
       const session = await storage.getUserSession(sessionToken);
@@ -594,7 +441,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       
       if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return res.status(401).json({ error: "Visitor workspace unavailable" });
       }
       
       const session = await storage.getUserSession(sessionToken);
@@ -647,7 +494,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       
       if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return res.status(401).json({ error: "Visitor workspace unavailable" });
       }
       
       const session = await storage.getUserSession(sessionToken);
@@ -674,7 +521,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       
       if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return res.status(401).json({ error: "Visitor workspace unavailable" });
       }
       
       const session = await storage.getUserSession(sessionToken);
@@ -699,7 +546,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       
       if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return res.status(401).json({ error: "Visitor workspace unavailable" });
       }
       
       const session = await storage.getUserSession(sessionToken);
@@ -738,7 +585,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       
       if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return res.status(401).json({ error: "Visitor workspace unavailable" });
       }
       
       const session = await storage.getUserSession(sessionToken);
@@ -783,7 +630,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sessionToken = req.headers.authorization?.replace('Bearer ', '');
       
       if (!sessionToken) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return res.status(401).json({ error: "Visitor workspace unavailable" });
       }
       
       const session = await storage.getUserSession(sessionToken);

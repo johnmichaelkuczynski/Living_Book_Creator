@@ -201,8 +201,8 @@ export function AddCreditsDialog({ open, onOpenChange, onCreditsAdded }: AddCred
       const sessionToken = localStorage.getItem('sessionToken');
       if (!sessionToken) {
         toast({
-          title: "Not authenticated",
-          description: "Please log in to purchase credits.",
+          title: "Visitor workspace unavailable",
+          description: "Please wait a moment and try again.",
           variant: "destructive",
         });
         return;

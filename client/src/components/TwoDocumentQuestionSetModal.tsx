@@ -68,7 +68,6 @@ export function TwoDocumentQuestionSetModal({
   const [isLoadingSets, setIsLoadingSets] = useState(false);
   const [copied, setCopied] = useState(false);
   const [streamProgress, setStreamProgress] = useState<{ current: number; total: number; currentQuestion: string } | null>(null);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   const titleA = documentA?.title || documentA?.originalName || 'Document A';
   const titleB = documentB?.title || documentB?.originalName || 'Document B';
@@ -105,13 +104,7 @@ export function TwoDocumentQuestionSetModal({
     setIsLoadingSets(true);
     try {
       const sessionToken = localStorage.getItem('sessionToken');
-      if (!sessionToken) {
-        setIsLoggedIn(false);
-        setSavedSets([]);
-        return;
-      }
-      
-      setIsLoggedIn(true);
+      if (!sessionToken) return;
       
       const response = await fetch('/api/question-sets', {
         headers: {
@@ -122,9 +115,6 @@ export function TwoDocumentQuestionSetModal({
       if (response.ok) {
         const sets = await response.json();
         setSavedSets(sets);
-      } else if (response.status === 401) {
-        setIsLoggedIn(false);
-        setSavedSets([]);
       }
     } catch (error) {
       console.error('Error loading question sets:', error);
@@ -179,14 +169,7 @@ export function TwoDocumentQuestionSetModal({
     setIsSaving(true);
     try {
       const sessionToken = localStorage.getItem('sessionToken');
-      if (!sessionToken) {
-        toast({
-          title: "Login required",
-          description: "Please log in to save question sets.",
-          variant: "destructive"
-        });
-        return;
-      }
+      if (!sessionToken) throw new Error('Visitor workspace is still initializing');
 
       const response = await fetch('/api/question-sets', {
         method: 'POST',
@@ -244,7 +227,7 @@ export function TwoDocumentQuestionSetModal({
   const handleDeleteSet = async (setId: number) => {
     try {
       const sessionToken = localStorage.getItem('sessionToken');
-      if (!sessionToken) return;
+      if (!sessionToken) throw new Error('Visitor workspace is still initializing');
 
       const response = await fetch(`/api/question-sets/${setId}`, {
         method: 'DELETE',
@@ -597,8 +580,6 @@ export function TwoDocumentQuestionSetModal({
                         </div>
                       ))}
                     </div>
-                  ) : !isLoggedIn ? (
-                    <p className="text-sm text-amber-600 text-center py-2">Log in to save/load sets</p>
                   ) : (
                     <p className="text-sm text-gray-500 text-center py-2">No saved sets</p>
                   )}

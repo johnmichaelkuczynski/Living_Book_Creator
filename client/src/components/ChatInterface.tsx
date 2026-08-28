@@ -10,7 +10,7 @@ import { processMathNotation, containsMath } from '@/lib/mathUtils';
 import MathRenderer from './MathRenderer';
 import KaTeXRenderer from './KaTeXRenderer';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/contexts/AuthContext';
+import { useVisitor } from '@/contexts/VisitorContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { downloadAIResponseAsWord } from '@/utils/wordGenerator';
@@ -59,7 +59,7 @@ export default function ChatInterface({ document, showInputInline = true, onMess
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { updateCredits } = useAuth();
+  const { updateCredits } = useVisitor();
 
   // Debounced message update to prevent excessive re-renders during typing
   const debouncedSetMessage = useDebouncedCallback((value: string) => {

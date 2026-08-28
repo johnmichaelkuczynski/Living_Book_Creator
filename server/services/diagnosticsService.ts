@@ -409,15 +409,14 @@ async function checkFunctional(baseUrl: string): Promise<DiagnosticCheck[]> {
     }),
   );
 
-  // 12. Auth check - registration page reachable (formal property: auth endpoint responds)
+  // 12. Anonymous visitor session endpoint is reachable.
   checks.push(
-    await timed("fn-auth-me", "Functional", "GET /api/auth/me (auth plumbing)", async () => {
-      const r = await fetch(`${baseUrl}/api/auth/me`);
-      // 200 or 401 are both valid: endpoint works, just not authenticated
-      if (r.status !== 200 && r.status !== 401) {
-        throw new Error(`Unexpected HTTP ${r.status}`);
-      }
-      return { status: "pass", message: `Auth endpoint responded (HTTP ${r.status})` };
+    await timed("fn-visitor-session", "Functional", "POST /api/session (anonymous access)", async () => {
+      const r = await fetch(`${baseUrl}/api/session`, { method: "POST" });
+      if (!r.ok) throw new Error(`Unexpected HTTP ${r.status}`);
+      const data: any = await r.json();
+      if (!data.sessionToken || !data.user) throw new Error("Anonymous session response incomplete");
+      return { status: "pass", message: "Anonymous visitor workspace initialized" };
     }),
   );
 

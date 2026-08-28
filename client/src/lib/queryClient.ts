@@ -14,7 +14,7 @@ export async function apiRequest(
 ): Promise<Response> {
   const headers: Record<string, string> = data ? { "Content-Type": "application/json" } : {};
   
-  // Add Authorization header if user is logged in
+  // Attach the transparent visitor workspace token when available.
   const sessionToken = localStorage.getItem('sessionToken');
   if (sessionToken) {
     headers['Authorization'] = `Bearer ${sessionToken}`;

@@ -125,7 +125,7 @@ export default function DiagnosticPage() {
             <ul className="list-disc pl-5 space-y-1">
               <li><strong>System</strong> — environment variables, database connection, table reachability.</li>
               <li><strong>AI Providers</strong> — live "say OK" pings to Grok, OpenAI, Anthropic, DeepSeek, Perplexity.</li>
-              <li><strong>Functional</strong> — actual HTTP calls to the app's own endpoints (upload, fetch, format, chat, study guide, test, outline, two-doc compare, auth, session messages) to confirm submit / next-module-style flows respond correctly.</li>
+              <li><strong>Functional</strong> — actual HTTP calls to the app's own endpoints (upload, fetch, format, chat, study guide, test, outline, two-doc compare, visitor workspaces, session messages) to confirm submit / next-module-style flows respond correctly.</li>
             </ul>
             <p className="text-xs text-gray-500">
               A run takes ~10–60 seconds depending on provider response times. Each AI provider call is

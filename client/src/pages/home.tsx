@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, User, LogOut, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3, GitBranch } from 'lucide-react';
+import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3, GitBranch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,8 +11,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/contexts/AuthContext';
-import { AuthDialog } from '@/components/AuthDialog';
+import { useVisitor } from '@/contexts/VisitorContext';
 import { AddCreditsDialog } from '@/components/AddCreditsDialog';
 import FileUpload from '@/components/FileUpload';
 import SmartDocumentViewer from '@/components/SmartDocumentViewer';
@@ -93,8 +92,7 @@ export default function Home() {
   const chatSectionRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { user, logout, updateCredits } = useAuth();
-  const [showAuthDialog, setShowAuthDialog] = useState(false);
+  const { user, updateCredits } = useVisitor();
   const [showAddCreditsDialog, setShowAddCreditsDialog] = useState(false);
 
   // Simple client-side chunking function
@@ -1185,8 +1183,8 @@ Speaker 1: [dialogue]
               <Button variant="ghost" size="sm">
                 <Settings className="w-5 h-5" />
               </Button>
-              {user ? (
-                <div className="flex items-center gap-4">
+              {user && (
+                <div className="flex items-center">
                   <Button
                     variant="outline"
                     size="sm"
@@ -1196,38 +1194,13 @@ Speaker 1: [dialogue]
                   >
                     + Add Credits
                   </Button>
-                  <div className="flex flex-col items-end">
-                    <span className="text-sm font-medium text-gray-900">{user.username}</span>
-                    <span className="text-xs font-semibold text-blue-600" data-testid="text-credits">
-                      {user.credits.toLocaleString()} credits
-                    </span>
-                  </div>
-                  <Button 
-                    variant="ghost" 
-                    size="sm" 
-                    onClick={logout}
-                    data-testid="button-logout"
-                  >
-                    <LogOut className="w-5 h-5" />
-                  </Button>
                 </div>
-              ) : (
-                <Button 
-                  variant="outline" 
-                  size="sm"
-                  onClick={() => setShowAuthDialog(true)}
-                  data-testid="button-open-auth"
-                >
-                  <User className="w-4 h-4 mr-2" />
-                  Login
-                </Button>
               )}
             </div>
           </div>
         </div>
       </header>
       
-      <AuthDialog open={showAuthDialog} onOpenChange={setShowAuthDialog} />
       <AddCreditsDialog 
         open={showAddCreditsDialog} 
         onOpenChange={setShowAddCreditsDialog}

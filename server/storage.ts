@@ -100,7 +100,7 @@ export class MemStorage implements IStorage {
     const debugUser: User = {
       id: 1,
       username: 'jmk',
-      password: '', // Empty password - login code will skip password check for jmk
+      password: '', // Retained for compatibility with the existing database schema
       credits: 999999999,
       createdAt: new Date()
     };
@@ -164,14 +164,8 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = this.currentUserId++;
-    const user: User = { 
-      ...insertUser, 
-      id,
-      credits: 0,
-      createdAt: new Date()
-    };
-    this.users.set(id, user);
+    const [user] = await db.insert(users).values(insertUser).returning();
+    this.users.set(user.id, user);
     return user;
   }
 
