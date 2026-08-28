@@ -1,0 +1,1 @@
+- [Tractatus level projection](tractatus-level-projection.md) — build one canonical hierarchy, then project cumulative levels mechanically; roots ending in .0 are display depth 1.

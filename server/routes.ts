@@ -36,6 +36,7 @@ import { generateTwoDocQuestionSet } from "./services/twoDocQuestionSetService";
 import { createTwoDocDialogue } from "./services/twoDocDialogueService";
 import { generateTwoDocMindMap } from "./services/twoDocMindMapService";
 import { generateStructuredDiagram } from "./services/structuredDiagramService";
+import { generateTractatusTree } from "./services/tractatusTreeService";
 import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramService";
 import crypto from "crypto";
 import Stripe from "stripe";
@@ -1337,6 +1338,20 @@ Please rewrite the text according to the instructions. Return only the rewritten
     } catch (error) {
       console.error('❌ STRUCTURED DIAGRAM ERROR:', error);
       res.status(500).json({ error: "Failed to generate structured diagram" });
+    }
+  });
+
+  app.post("/api/generate-tractatus-tree", async (req, res) => {
+    try {
+      const { selectedText } = req.body;
+      if (typeof selectedText !== "string" || selectedText.trim().length < 20) {
+        return res.status(400).json({ error: "Document text is required" });
+      }
+      const tree = await generateTractatusTree(selectedText);
+      res.json({ tree });
+    } catch (error) {
+      console.error("Tractatus Tree generation failed", error);
+      res.status(500).json({ error: "Unable to generate the Tractatus Tree. Please try again." });
     }
   });
 

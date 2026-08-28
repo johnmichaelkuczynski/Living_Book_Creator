@@ -32,6 +32,7 @@ import DialecticalAnalysisModal from '@/components/DialecticalAnalysisModal';
 import ResizableChatPanel from '@/components/ResizableChatPanel';
 import QuestionSetModal from '@/components/QuestionSetModal';
 import StructuredDiagramModal from '@/components/StructuredDiagramModal';
+import TractatusTreeModal from '@/components/TractatusTreeModal';
 
 import LoadingIndicator from '@/components/LoadingIndicator';
 // Import chunkDocument function - we'll implement a client-side version
@@ -68,6 +69,7 @@ export default function Home() {
   const [isGeneratingSuggestedReadings, setIsGeneratingSuggestedReadings] = useState(false);
   const [showTestModal, setShowTestModal] = useState(false);
   const [showStructuredDiagram, setShowStructuredDiagram] = useState(false);
+  const [showTractatusTree, setShowTractatusTree] = useState(false);
   const [isGeneratingTest, setIsGeneratingTest] = useState(false);
   const [positionStatementContent, setPositionStatementContent] = useState('');
   const [showPositionStatement, setShowPositionStatement] = useState(false);
@@ -1106,6 +1108,16 @@ Speaker 1: [dialogue]
     setShowStructuredDiagram(true);
   };
 
+  const handleTractatusTree = (text?: string) => {
+    const source = text || selectedText || currentDocument?.content || "";
+    if (!source.trim()) {
+      toast({ title: "No document content", description: "Please upload a document first.", variant: "destructive" });
+      return;
+    }
+    setSelectedText(source);
+    setShowTractatusTree(true);
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
@@ -1357,6 +1369,16 @@ Speaker 1: [dialogue]
                         <GitBranch className="w-4 h-4" />
                         Diagram
                       </Button>
+                      <Button
+                        onClick={() => handleTractatusTree(currentDocument?.content)}
+                        variant="outline"
+                        size="sm"
+                        className="flex items-center gap-2 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                        data-testid="button-tractatus-tree-whole-doc"
+                      >
+                        <GitBranch className="w-4 h-4" />
+                        Tractatus Tree
+                      </Button>
                     </div>
                     <div className="mt-3 space-y-2">
                       <Textarea
@@ -1444,6 +1466,7 @@ Speaker 1: [dialogue]
                     onThesisDeepDive={handleThesisDeepDive}
                     onSuggestedReadings={handleSuggestedReadings}
                     onStructuredDiagram={handleStructuredDiagram}
+                    onTractatusTree={handleTractatusTree}
                   >
                   <SmartDocumentViewer 
                     content={currentDocument.content}
@@ -1679,6 +1702,12 @@ Speaker 1: [dialogue]
       <StructuredDiagramModal
         isOpen={showStructuredDiagram}
         onClose={() => setShowStructuredDiagram(false)}
+        selectedText={selectedText}
+      />
+
+      <TractatusTreeModal
+        isOpen={showTractatusTree}
+        onClose={() => setShowTractatusTree(false)}
         selectedText={selectedText}
       />
 
