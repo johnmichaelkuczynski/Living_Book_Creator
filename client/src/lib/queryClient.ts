@@ -1,5 +1,18 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
+const nativeFetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const response = await nativeFetch(...args);
+  if (response.status === 401) {
+    const body = await response.clone().json().catch(() => null);
+    if (body?.error === "LOGIN_REQUIRED") {
+      const returnTo = window.location.pathname + window.location.search;
+      window.location.assign(`/api/auth/google?returnTo=${encodeURIComponent(returnTo)}`);
+    }
+  }
+  return response;
+};
+
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;

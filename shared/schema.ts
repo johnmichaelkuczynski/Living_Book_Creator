@@ -4,10 +4,12 @@ import { z } from "zod";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
-  googleSubject: text("google_subject").notNull(),
-  email: text("email").notNull(),
+  googleSubject: text("google_subject"),
+  email: text("email"),
   name: text("name").notNull(),
   pictureUrl: text("picture_url"),
+  isGuest: boolean("is_guest").default(false).notNull(),
+  generatedTokens: integer("generated_tokens").default(0).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
