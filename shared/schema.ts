@@ -9,7 +9,7 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   pictureUrl: text("picture_url"),
   isGuest: boolean("is_guest").default(false).notNull(),
-  generatedTokens: integer("generated_tokens").default(0).notNull(),
+  generatedWords: integer("generated_words").default(0).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [

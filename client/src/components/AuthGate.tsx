@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import zhiLogo from "@/assets/zhi-logo.png";
 
 export type AuthUser = {
   id: number;
@@ -9,7 +8,7 @@ export type AuthUser = {
   name: string;
   pictureUrl: string | null;
   isGuest: boolean;
-  generatedTokens: number;
+  generatedWords: number;
 };
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
@@ -35,28 +34,12 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (!user || isError) {
     return (
-      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <section className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 shadow-sm text-center">
-          <a href="https://zhisystems.ai/" target="_blank" rel="noreferrer" className="inline-flex">
-            <img src={zhiLogo} alt="ZHI Systems" className="h-14 w-14 rounded-lg object-cover" />
-          </a>
-          <h1 className="mt-5 text-2xl font-semibold text-slate-900">Living Book Creator</h1>
-          <p className="mt-2 text-sm text-slate-600">We could not open the application. Try signing in to continue.</p>
-          <Button asChild className="mt-7 w-full bg-blue-700 hover:bg-blue-800">
-            <a href={`/api/auth/google?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`}>
-              Continue with Google
-            </a>
-          </Button>
-          {isError && (
-            <button type="button" onClick={() => refetch()} className="mt-4 text-sm text-blue-700 hover:underline">
-              Check login again
-            </button>
-          )}
-          <a href="mailto:johnmichaelkuczynski@gmail.com" className="mt-6 block text-sm text-slate-500 hover:text-blue-700">
-            Contact Us
-          </a>
-        </section>
-      </main>
+      <>
+        {children}
+        <button type="button" onClick={() => refetch()} className="fixed bottom-4 right-4 z-50 rounded-full bg-red-700 px-4 py-2 text-sm font-medium text-white shadow-md">
+          Reconnect
+        </button>
+      </>
     );
   }
 
