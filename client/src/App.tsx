@@ -4,8 +4,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { VisitorProvider } from "@/contexts/VisitorContext";
-import { GoogleAuthProvider } from "@/contexts/GoogleAuthContext";
-import { GoogleAccountControl } from "@/components/GoogleAccountControl";
 import Home from "@/pages/home";
 import FormatterPage from "@/pages/formatter";
 import ComparePage from "@/pages/compare";
@@ -29,15 +27,12 @@ function Router() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <GoogleAuthProvider>
-        <VisitorProvider>
-          <TooltipProvider>
-            <Toaster />
-            <GoogleAccountControl />
-            <Router />
-          </TooltipProvider>
-        </VisitorProvider>
-      </GoogleAuthProvider>
+      <VisitorProvider>
+        <TooltipProvider>
+          <Toaster />
+          <Router />
+        </TooltipProvider>
+      </VisitorProvider>
     </QueryClientProvider>
   );
 }

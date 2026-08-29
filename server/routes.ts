@@ -39,9 +39,7 @@ import { generateStructuredDiagram } from "./services/structuredDiagramService";
 import { generateTractatusTree } from "./services/tractatusTreeService";
 import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramService";
 import crypto from "crypto";
-import { registerGoogleAuthRoutes } from "./googleAuthRoutes";
 import { registerBigDocTractatusRoutes, startBigDocTractatusWorker } from "./bigDoc/tractatus";
-import { enforceAnonymousAiTrial } from "./aiTrialGate";
 
 // Helper function to generate secure session token
 function generateSessionToken(): string {
@@ -103,8 +101,6 @@ const upload = multer({
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  registerGoogleAuthRoutes(app);
-  app.use(enforceAnonymousAiTrial);
   registerBigDocTractatusRoutes(app);
   startBigDocTractatusWorker();
   

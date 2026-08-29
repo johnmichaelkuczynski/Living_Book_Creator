@@ -52,7 +52,7 @@ Preferred communication style: Simple, everyday language.
 - **Study Tools**: Features include Study Guide generation, Test Me (customizable difficulty, varied question types for single and two-document modes), Suggested Readings, Thesis Deep-Dive, Dialectical Analysis, Position Statement Generators, and Structured Diagram (argumentative structure analysis).
 - **Two-Document Comparison**: Supports side-by-side comparison with comprehensive dual-document functions including Test Me, Podcast generation, Compare & Contrast, Mentalities, Question Set, Create Dialogue, Rewrite, Synthesize, and Mind Map generation. All functions support auto-complete for short documents and manual text selection.
 - **User Experience**: Employs a clean UI with a popup toolbar for text selection, toast notifications, and flexible input options. Chat input and content generation buttons are persistently accessible.
-- **Access Policy**: Do not add payment, checkout, billing, purchasable credits, or payment-based usage enforcement. Preserve the free anonymous allowance and optional Google identity separately.
+- **Access Policy**: Keep the application directly usable without login or authentication. Do not add Google sign-in, login controls, payment, checkout, billing, purchasable credits, or usage enforcement.
 
 ## External Dependencies
 
