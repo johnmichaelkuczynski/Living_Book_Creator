@@ -1,0 +1,9 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "u2Yxs6sjRu4gu_ZGbfCCA"
+uri = "file://outputs/verified-assertion-only-super-tractatus.txt"
+type = "text"
+title = "Verified assertion-only Super Tractatus Tree"
+description = "Exact 190-line tree inspected after processing the attached rejected output through the corrected assertion-only pipeline."

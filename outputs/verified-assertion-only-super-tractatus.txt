@@ -1,0 +1,190 @@
+SUPER TRACTATUS TREE
+====================
+Pasted-SUPER-TRACTATUS-TREE-THEORETICAL-KNOWLEDGE-TREE-txt-LEV_1788032822893.txt
+
+LEVEL 1
+--------------------
+1.0 All knowledge is justified true belief but not vice versa.
+2.0 All theoretical knowledge is inferential but not vice versa.
+3.0 Analytic knowledge is always knowledge of dependence-relations.
+4.0 Causal relations are known through observation.
+5.0 Causation is a relation between events, not objects.
+6.0 Causation is the essence of temporal precedence.
+7.0 Confirmation and inductive inference are distinct from deduction.
+8.0 Continuity is the essence of causation and information-transmission.
+9.0 Entailment and deductive inference are fundamental to scientific knowledge.
+10.0 Explanation, prediction, and control are enabled by scientific knowledge.
+11.0 Indirect knowledge is acquired through inference.
+12.0 Information-transmission is the basis of knowledge.
+13.0 Knowledge is conceptually articulated awareness.
+14.0 Laws of nature are often given by universal generalizations.
+15.0 Legitimate inferences are made in accordance with legitimate rules of inference.
+16.0 Propositions are the objects of belief.
+17.0 The concept of evidence involves causal relations.
+18.0 There are two kinds of knowledge: direct and indirect.
+19.0 CAC is demonstrably false, and not merely prima facie so.
+20.0 David Lewis's analysis of counterfactuals is unacceptable.
+21.0 The Counterfactual Analysis of Causality (CAC) is evaluated and found to be false.
+22.0 Knowledge of the imperceptible is identical with knowledge of conditional truth.
+23.0 The epistemic function of natural law is to enable scientists to make true statements about future, past, or possible behavior.
+24.0 Truths, not objects, are the objects of explanation.
+25.0 David Lewis's analysis of counterfactuals is rejected, conflicting with his own views.
+26.0 The Counterfactual Analysis of Causality (CAC) is found to be false, conflicting with any view that supports it.
+27.0 The Counterfactual Analysis of Causality is evaluated and found to be false.
+28.0 The deductive-nomological model of explanation is criticized for its shortcomings.
+
+LEVEL 2
+--------------------
+1.0 All knowledge is justified true belief but not vice versa.
+2.0 All theoretical knowledge is inferential but not vice versa.
+3.0 Analytic knowledge is always knowledge of dependence-relations.
+4.0 Causal relations are known through observation.
+5.0 Causation is a relation between events, not objects.
+6.0 Causation is the essence of temporal precedence.
+7.0 Confirmation and inductive inference are distinct from deduction.
+8.0 Continuity is the essence of causation and information-transmission.
+9.0 Entailment and deductive inference are fundamental to scientific knowledge.
+10.0 Explanation, prediction, and control are enabled by scientific knowledge.
+11.0 Indirect knowledge is acquired through inference.
+12.0 Information-transmission is the basis of knowledge.
+13.0 Knowledge is conceptually articulated awareness.
+14.0 Laws of nature are often given by universal generalizations.
+15.0 Legitimate inferences are made in accordance with legitimate rules of inference.
+16.0 Propositions are the objects of belief.
+17.0 The concept of evidence involves causal relations.
+18.0 There are two kinds of knowledge: direct and indirect.
+19.0 CAC is demonstrably false, and not merely prima facie so.
+20.0 David Lewis's analysis of counterfactuals is unacceptable.
+21.0 The Counterfactual Analysis of Causality (CAC) is evaluated and found to be false.
+22.0 Knowledge of the imperceptible is identical with knowledge of conditional truth.
+23.0 The epistemic function of natural law is to enable scientists to make true statements about future, past, or possible behavior.
+24.0 Truths, not objects, are the objects of explanation.
+25.0 David Lewis's analysis of counterfactuals is rejected, conflicting with his own views.
+26.0 The Counterfactual Analysis of Causality (CAC) is found to be false, conflicting with any view that supports it.
+27.0 The Counterfactual Analysis of Causality is evaluated and found to be false.
+28.0 The deductive-nomological model of explanation is criticized for its shortcomings.
+
+LEVEL 3
+--------------------
+1.0 All knowledge is justified true belief but not vice versa.
+2.0 All theoretical knowledge is inferential but not vice versa.
+3.0 Analytic knowledge is always knowledge of dependence-relations.
+4.0 Causal relations are known through observation.
+5.0 Causation is a relation between events, not objects.
+6.0 Causation is the essence of temporal precedence.
+7.0 Confirmation and inductive inference are distinct from deduction.
+8.0 Continuity is the essence of causation and information-transmission.
+9.0 Entailment and deductive inference are fundamental to scientific knowledge.
+10.0 Explanation, prediction, and control are enabled by scientific knowledge.
+11.0 Indirect knowledge is acquired through inference.
+12.0 Information-transmission is the basis of knowledge.
+13.0 Knowledge is conceptually articulated awareness.
+14.0 Laws of nature are often given by universal generalizations.
+15.0 Legitimate inferences are made in accordance with legitimate rules of inference.
+16.0 Propositions are the objects of belief.
+17.0 The concept of evidence involves causal relations.
+18.0 There are two kinds of knowledge: direct and indirect.
+19.0 CAC is demonstrably false, and not merely prima facie so.
+20.0 David Lewis's analysis of counterfactuals is unacceptable.
+21.0 The Counterfactual Analysis of Causality (CAC) is evaluated and found to be false.
+22.0 Knowledge of the imperceptible is identical with knowledge of conditional truth.
+23.0 The epistemic function of natural law is to enable scientists to make true statements about future, past, or possible behavior.
+24.0 Truths, not objects, are the objects of explanation.
+25.0 David Lewis's analysis of counterfactuals is rejected, conflicting with his own views.
+26.0 The Counterfactual Analysis of Causality (CAC) is found to be false, conflicting with any view that supports it.
+27.0 The Counterfactual Analysis of Causality is evaluated and found to be false.
+28.0 The deductive-nomological model of explanation is criticized for its shortcomings.
+
+LEVEL 4
+--------------------
+1.0 All knowledge is justified true belief but not vice versa.
+2.0 All theoretical knowledge is inferential but not vice versa.
+3.0 Analytic knowledge is always knowledge of dependence-relations.
+4.0 Causal relations are known through observation.
+5.0 Causation is a relation between events, not objects.
+6.0 Causation is the essence of temporal precedence.
+7.0 Confirmation and inductive inference are distinct from deduction.
+8.0 Continuity is the essence of causation and information-transmission.
+9.0 Entailment and deductive inference are fundamental to scientific knowledge.
+10.0 Explanation, prediction, and control are enabled by scientific knowledge.
+11.0 Indirect knowledge is acquired through inference.
+12.0 Information-transmission is the basis of knowledge.
+13.0 Knowledge is conceptually articulated awareness.
+14.0 Laws of nature are often given by universal generalizations.
+15.0 Legitimate inferences are made in accordance with legitimate rules of inference.
+16.0 Propositions are the objects of belief.
+17.0 The concept of evidence involves causal relations.
+18.0 There are two kinds of knowledge: direct and indirect.
+19.0 CAC is demonstrably false, and not merely prima facie so.
+20.0 David Lewis's analysis of counterfactuals is unacceptable.
+21.0 The Counterfactual Analysis of Causality (CAC) is evaluated and found to be false.
+22.0 Knowledge of the imperceptible is identical with knowledge of conditional truth.
+23.0 The epistemic function of natural law is to enable scientists to make true statements about future, past, or possible behavior.
+24.0 Truths, not objects, are the objects of explanation.
+25.0 David Lewis's analysis of counterfactuals is rejected, conflicting with his own views.
+26.0 The Counterfactual Analysis of Causality (CAC) is found to be false, conflicting with any view that supports it.
+27.0 The Counterfactual Analysis of Causality is evaluated and found to be false.
+28.0 The deductive-nomological model of explanation is criticized for its shortcomings.
+
+LEVEL 5
+--------------------
+1.0 All knowledge is justified true belief but not vice versa.
+2.0 All theoretical knowledge is inferential but not vice versa.
+3.0 Analytic knowledge is always knowledge of dependence-relations.
+4.0 Causal relations are known through observation.
+5.0 Causation is a relation between events, not objects.
+6.0 Causation is the essence of temporal precedence.
+7.0 Confirmation and inductive inference are distinct from deduction.
+8.0 Continuity is the essence of causation and information-transmission.
+9.0 Entailment and deductive inference are fundamental to scientific knowledge.
+10.0 Explanation, prediction, and control are enabled by scientific knowledge.
+11.0 Indirect knowledge is acquired through inference.
+12.0 Information-transmission is the basis of knowledge.
+13.0 Knowledge is conceptually articulated awareness.
+14.0 Laws of nature are often given by universal generalizations.
+15.0 Legitimate inferences are made in accordance with legitimate rules of inference.
+16.0 Propositions are the objects of belief.
+17.0 The concept of evidence involves causal relations.
+18.0 There are two kinds of knowledge: direct and indirect.
+19.0 CAC is demonstrably false, and not merely prima facie so.
+20.0 David Lewis's analysis of counterfactuals is unacceptable.
+21.0 The Counterfactual Analysis of Causality (CAC) is evaluated and found to be false.
+22.0 Knowledge of the imperceptible is identical with knowledge of conditional truth.
+23.0 The epistemic function of natural law is to enable scientists to make true statements about future, past, or possible behavior.
+24.0 Truths, not objects, are the objects of explanation.
+25.0 David Lewis's analysis of counterfactuals is rejected, conflicting with his own views.
+26.0 The Counterfactual Analysis of Causality (CAC) is found to be false, conflicting with any view that supports it.
+27.0 The Counterfactual Analysis of Causality is evaluated and found to be false.
+28.0 The deductive-nomological model of explanation is criticized for its shortcomings.
+
+LEVEL 6
+--------------------
+1.0 All knowledge is justified true belief but not vice versa.
+2.0 All theoretical knowledge is inferential but not vice versa.
+3.0 Analytic knowledge is always knowledge of dependence-relations.
+4.0 Causal relations are known through observation.
+5.0 Causation is a relation between events, not objects.
+6.0 Causation is the essence of temporal precedence.
+7.0 Confirmation and inductive inference are distinct from deduction.
+8.0 Continuity is the essence of causation and information-transmission.
+9.0 Entailment and deductive inference are fundamental to scientific knowledge.
+10.0 Explanation, prediction, and control are enabled by scientific knowledge.
+11.0 Indirect knowledge is acquired through inference.
+12.0 Information-transmission is the basis of knowledge.
+13.0 Knowledge is conceptually articulated awareness.
+14.0 Laws of nature are often given by universal generalizations.
+15.0 Legitimate inferences are made in accordance with legitimate rules of inference.
+16.0 Propositions are the objects of belief.
+17.0 The concept of evidence involves causal relations.
+18.0 There are two kinds of knowledge: direct and indirect.
+19.0 CAC is demonstrably false, and not merely prima facie so.
+20.0 David Lewis's analysis of counterfactuals is unacceptable.
+21.0 The Counterfactual Analysis of Causality (CAC) is evaluated and found to be false.
+22.0 Knowledge of the imperceptible is identical with knowledge of conditional truth.
+23.0 The epistemic function of natural law is to enable scientists to make true statements about future, past, or possible behavior.
+24.0 Truths, not objects, are the objects of explanation.
+25.0 David Lewis's analysis of counterfactuals is rejected, conflicting with his own views.
+26.0 The Counterfactual Analysis of Causality (CAC) is found to be false, conflicting with any view that supports it.
+27.0 The Counterfactual Analysis of Causality is evaluated and found to be false.
+28.0 The deductive-nomological model of explanation is criticized for its shortcomings.
+

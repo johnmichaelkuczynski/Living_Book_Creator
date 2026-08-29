@@ -41,6 +41,14 @@ export type Preservation = {
   entities: string[];
   conflicts: string[];
   sourceChunkIds: string[];
+  claims: PreservedSuperClaim[];
+};
+
+export type SuperClaimKind = "assertions" | "rejects" | "assumptions" | "conflicts";
+export type PreservedSuperClaim = {
+  text: string;
+  kind: SuperClaimKind;
+  sourceChunkIds: string[];
 };
 
 export function superSha256(value: string): string {
@@ -104,9 +112,68 @@ export function validateChunkCoverage(text: string, chunks: readonly SuperChunk[
   return true;
 }
 
-const fields: (keyof Preservation)[] = [
+const fields: (keyof Omit<Preservation, "claims">)[] = [
   "assertions", "rejects", "assumptions", "terms", "entities", "conflicts", "sourceChunkIds",
 ];
+const claimKinds: SuperClaimKind[] = ["assertions", "rejects", "assumptions", "conflicts"];
+
+export function isCompleteSuperAssertion(text: string): boolean {
+  const normalized = text.trim();
+  if (normalized.length < 16 || normalized.split(/\s+/).length < 4 || !/[.!]$/.test(normalized) || /[?]$/.test(normalized)) return false;
+  if (/^(?:it|this|that|these|those|they|he|she|we|i)\b/i.test(normalized)) return false;
+  if (/\b(?:summary|overview|introduction|following topics?|following concepts?)\b/i.test(normalized)) return false;
+  if (/^(assertions|rejections|assumptions|terms|entities|conflicts|overview|summary|introduction|section|chapter)\s*(?:\(|:|$)/i.test(normalized)) return false;
+  if (/^(?:this|the|a|an)?\s*(?:document|source|text|passage|excerpt|material|work|book|article|paper|manuscript|essay|report|argument|discussion|chapter|section|volume|page|overview|summary|introduction|analysis|author|writer)\b/i.test(normalized)) return false;
+  if (/^\d+\s+(?:additional|preserved)\b/i.test(normalized) || /\b(?:additional|preserved)\s*\)?\.?$/i.test(normalized)) return false;
+  const finiteVerb = /\b(?:is|are|was|were|has|have|had|does|do|did|can|could|may|might|must|shall|should|will|would|requires?|depends?|entails?|implies?|enables?|involves?|consists?|contains?|constitutes?|supports?|conflicts?|rejects?|explains?|predicts?|precedes?|follows?|transmits?|acquires?|articulates?|evaluates?|demonstrates?|remains?|becomes?|exists?|occurs?|arises?|appears?|means?|refers?|belongs?|differs?|allows?|prevents?|provides?|assumes?|asserts?|holds?|shows?|establishes?|proves?|fails?|succeeds?)\b/i;
+  return finiteVerb.test(normalized);
+}
+
+export function preservedSuperClaimClosure(values: unknown[]): PreservedSuperClaim[] {
+  const claims = new Map<string, PreservedSuperClaim>();
+  for (const value of values) {
+    const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const sources = Array.isArray(record.sourceChunkIds)
+      ? Array.from(new Set(record.sourceChunkIds.filter((item): item is string => typeof item === "string" && !!item.trim()))).sort()
+      : [];
+    if (!sources.length) continue;
+    const hasClaimLedger = Array.isArray(record.claims);
+    if (hasClaimLedger) {
+      for (const entry of record.claims as unknown[]) {
+        const claim = entry && typeof entry === "object" ? entry as Partial<PreservedSuperClaim> : {};
+        if (typeof claim.text !== "string" || !claimKinds.includes(claim.kind as SuperClaimKind) ||
+          !Array.isArray(claim.sourceChunkIds) || !isCompleteSuperAssertion(claim.text)) continue;
+        const validSources = Array.from(new Set(claim.sourceChunkIds.filter(source => typeof source === "string" && !!source.trim()))).sort();
+        if (!validSources.length) continue;
+        const key = `${claim.kind}:${claim.text.trim().toLocaleLowerCase()}`;
+        const existing = claims.get(key);
+        claims.set(key, {
+          text: claim.text.trim().slice(0, 500),
+          kind: claim.kind as SuperClaimKind,
+          sourceChunkIds: Array.from(new Set([...(existing?.sourceChunkIds || []), ...validSources])).sort(),
+        });
+      }
+      continue;
+    }
+    for (const kind of claimKinds) {
+      const entries = Array.isArray(record[kind]) ? record[kind] : [];
+      for (const entry of entries) {
+        if (typeof entry !== "string") continue;
+        const text = entry.trim().slice(0, 500);
+        if (!isCompleteSuperAssertion(text)) continue;
+        const key = `${kind}:${text.toLocaleLowerCase()}`;
+        const existing = claims.get(key);
+        claims.set(key, {
+          text,
+          kind,
+          sourceChunkIds: Array.from(new Set([...(existing?.sourceChunkIds || []), ...sources])).sort(),
+        });
+      }
+    }
+  }
+  return Array.from(claims.values()).sort((left, right) =>
+    claimKinds.indexOf(left.kind) - claimKinds.indexOf(right.kind) || left.text.localeCompare(right.text));
+}
 
 export function preservationClosure(values: unknown[]): Preservation {
   const result = Object.fromEntries(fields.map(field => [field, []])) as unknown as Preservation;
@@ -120,6 +187,7 @@ export function preservationClosure(values: unknown[]): Preservation {
     }
   }
   for (const field of fields) result[field] = Array.from(new Set(result[field])).sort();
+  result.claims = preservedSuperClaimClosure(values);
   return result;
 }
 
@@ -148,7 +216,7 @@ export function mechanicalSixLevels(statements: unknown[]): { level: number; sta
   }));
 }
 
-export type CanonicalSuperStatement = { number: string; text: string; sources: string[]; category: string };
+export type CanonicalSuperStatement = { number: string; text: string; sources: string[]; category: SuperClaimKind };
 export type CanonicalSuperHierarchy = { title: string; statements: CanonicalSuperStatement[] };
 
 function statementDepth(number: string): number {
@@ -166,7 +234,11 @@ function compareNumber(left: string, right: string): number {
 }
 
 /** Validates the sole stored hierarchy, independently of any model output. */
-export function validateCanonicalSuperHierarchy(input: unknown, validSourceChunkIds: ReadonlySet<string>): CanonicalSuperHierarchy {
+export function validateCanonicalSuperHierarchy(
+  input: unknown,
+  validSourceChunkIds: ReadonlySet<string>,
+  claimLedger?: readonly PreservedSuperClaim[],
+): CanonicalSuperHierarchy {
   const hierarchy = input as Partial<CanonicalSuperHierarchy>;
   if (!hierarchy || typeof hierarchy.title !== "string" || !hierarchy.title.trim() || !Array.isArray(hierarchy.statements)) {
     throw new Error("invalid canonical hierarchy shape");
@@ -176,13 +248,17 @@ export function validateCanonicalSuperHierarchy(input: unknown, validSourceChunk
     const statement = entry as Partial<CanonicalSuperStatement>;
     const number = typeof statement.number === "string" ? statement.number.trim() : "";
     const text = typeof statement.text === "string" ? statement.text.trim() : "";
-    if (!/^[1-9]\d*\.(?:0|[1-9]\d*(?:\.[1-9]\d*)*)$/.test(number) || statementDepth(number) > 6 || !text ||
-      seen.has(number) || typeof statement.category !== "string" || !statement.category.trim() || !Array.isArray(statement.sources) ||
-      statement.sources.some(source => typeof source !== "string" || !validSourceChunkIds.has(source))) {
+    const category = statement.category as SuperClaimKind;
+    const ledgerClaim = claimLedger?.find(claim => claim.kind === category && claim.text === text);
+    if (!/^[1-9]\d*\.(?:0|[1-9]\d*(?:\.[1-9]\d*)*)$/.test(number) || statementDepth(number) > 6 || !isCompleteSuperAssertion(text) ||
+      seen.has(number) || typeof statement.category !== "string" || !claimKinds.includes(category) ||
+      !Array.isArray(statement.sources) || !statement.sources.length ||
+      statement.sources.some(source => typeof source !== "string" || !validSourceChunkIds.has(source)) ||
+      (claimLedger && (!ledgerClaim || statement.sources.some(source => !ledgerClaim.sourceChunkIds.includes(source))))) {
       throw new Error(`invalid canonical statement ${number || "(missing number)"}`);
     }
     seen.add(number);
-    return { number, text, category: statement.category.trim(), sources: Array.from(new Set(statement.sources)).sort() };
+    return { number, text, category, sources: Array.from(new Set(statement.sources)).sort() };
   });
   if (!statements.length) throw new Error("canonical hierarchy is empty");
   for (const statement of statements) {
@@ -209,38 +285,35 @@ export function validateMechanicalSuperLevels(hierarchy: CanonicalSuperHierarchy
 }
 
 /**
- * Deterministic bounded display tree. Full, untruncated preservation remains in
- * durable memory/results; coverage makes any concise display explicit to clients.
+ * Deterministic assertion-only display. Every numbered node is an exact
+ * source-backed declarative claim; non-assertive metadata remains audit-only.
  */
 export function buildCanonicalSuperHierarchy(
-  title: string, preservation: Preservation, validSourceChunkIds: ReadonlySet<string>, perCategoryCap = 80, overview = "",
+  title: string, preservation: Preservation, validSourceChunkIds: ReadonlySet<string>, perCategoryCap = 80,
 ): { hierarchy: CanonicalSuperHierarchy; displayCoverage: Record<string, { total: number; displayed: number }> } {
   if (!Number.isSafeInteger(perCategoryCap) || perCategoryCap < 1) throw new Error("invalid display cap");
-  const sourceCitations = preservation.sourceChunkIds.filter(id => validSourceChunkIds.has(id)).slice(0, 20);
-  const categories: { name: keyof Omit<Preservation, "sourceChunkIds">; label: string }[] = [
-    { name: "assertions", label: "Assertions" }, { name: "rejects", label: "Rejections" },
-    { name: "assumptions", label: "Assumptions" }, { name: "terms", label: "Terms" },
-    { name: "entities", label: "Entities" }, { name: "conflicts", label: "Conflicts" },
-  ];
-  const statements: CanonicalSuperStatement[] = [{
-    number: "1.0", text: overview.trim().slice(0, 1200) || "Source synthesis and provenance index.", category: "overview", sources: sourceCitations,
-  }];
+  const statements: CanonicalSuperStatement[] = [];
   const displayCoverage: Record<string, { total: number; displayed: number }> = {};
-  categories.forEach((category, index) => {
-    const values = preservation[category.name];
-    const root = index + 2;
-    const displayed = Math.min(values.length, perCategoryCap);
-    displayCoverage[category.name] = { total: values.length, displayed };
-    statements.push({ number: `${root}.0`, text: `${category.label} (${values.length} preserved).`, category: category.name, sources: sourceCitations });
-    values.slice(0, displayed).forEach((text, child) => statements.push({
-      number: `${root}.${child + 1}`, text, category: category.name, sources: sourceCitations,
+  const seenText = new Set<string>();
+  claimKinds.forEach(category => {
+    const eligible = preservation.claims.filter(claim => claim.kind === category &&
+      claim.sourceChunkIds.some(source => validSourceChunkIds.has(source)));
+    const displayedClaims = eligible.filter(claim => {
+      const key = claim.text.toLocaleLowerCase();
+      if (seenText.has(key)) return false;
+      seenText.add(key);
+      return true;
+    }).slice(0, perCategoryCap);
+    displayCoverage[category] = { total: eligible.length, displayed: displayedClaims.length };
+    displayedClaims.forEach(claim => statements.push({
+      number: `${statements.length + 1}.0`, text: claim.text, category,
+      sources: claim.sourceChunkIds.filter(source => validSourceChunkIds.has(source)),
     }));
-    if (values.length > displayed) statements.push({
-      number: `${root}.${displayed + 1}`, text: `${values.length - displayed} additional ${category.label.toLowerCase()} are retained in the durable preservation closure and audit evidence.`,
-      category: category.name, sources: sourceCitations,
-    });
   });
-  displayCoverage.sourceChunkIds = { total: preservation.sourceChunkIds.length, displayed: sourceCitations.length };
-  const hierarchy = validateCanonicalSuperHierarchy({ title, statements }, validSourceChunkIds);
+  displayCoverage.terms = { total: preservation.terms.length, displayed: 0 };
+  displayCoverage.entities = { total: preservation.entities.length, displayed: 0 };
+  const displayedSources = new Set(statements.flatMap(statement => statement.sources));
+  displayCoverage.sourceChunkIds = { total: preservation.sourceChunkIds.length, displayed: displayedSources.size };
+  const hierarchy = validateCanonicalSuperHierarchy({ title, statements }, validSourceChunkIds, preservation.claims);
   return { hierarchy, displayCoverage };
 }
