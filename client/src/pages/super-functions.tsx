@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import {
   AlertCircle, ArrowLeft, CheckCircle2, ChevronRight, Clipboard,
   CloudUpload, Copy, Download, FileText, GitBranch, History, Loader2,
-  Pause, Play, RefreshCw, RotateCcw, ShieldAlert, Square, X,
+  Pause, Play, RefreshCw, RotateCcw, ShieldAlert, Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -246,15 +246,15 @@ export default function SuperFunctionsPage() {
   }, [detail, selectJob]);
 
   const acceptFile = (next?: File) => {
-    if (!next) return;
+    if (!next || uploading) return;
     if (!/\.(pdf|docx|txt)$/i.test(next.name)) return setError("Choose a PDF, DOCX, or TXT file.");
     if (next.size > FILE_LIMIT) return setError("This file exceeds the 150 MB upload limit.");
     setFile(next);
     setError("");
+    void uploadFile(next);
   };
 
-  const uploadFile = async () => {
-    if (!file) return;
+  const uploadFile = async (selectedFile: File) => {
     setUploading(true);
     setUploadProgress(0);
     setError("");
@@ -273,7 +273,7 @@ export default function SuperFunctionsPage() {
           else reject(new Error(payload.error || payload.message || `Upload failed (${xhr.status})`));
         };
         const body = new FormData();
-        body.append("file", file);
+        body.append("file", selectedFile);
         xhr.send(body);
       });
       const rawSource = result.document || result.source;
@@ -282,8 +282,9 @@ export default function SuperFunctionsPage() {
       setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
       setFile(null);
       setUploadProgress(100);
-      toast({ title: "Source saved", description: "It will remain available in the source library." });
+      toast({ title: "Upload complete", description: "The source is ready in your library." });
     } catch (cause) {
+      setFile(null);
       setError(cause instanceof Error ? cause.message : "Upload failed.");
     } finally {
       setUploading(false);
@@ -410,13 +411,11 @@ export default function SuperFunctionsPage() {
                 {(["file", "text"] as const).map((mode) => <button key={mode} onClick={() => setSourceMode(mode)} className={`rounded-md px-3 py-2 text-sm font-semibold ${sourceMode === mode ? "bg-cyan-300 text-slate-950" : "text-slate-400 hover:text-white"}`}>{mode === "file" ? "Upload a file" : "Paste text (optional)"}</button>)}
               </div>
               {sourceMode === "file" ? <>
-                <div role="button" tabIndex={0} onClick={() => fileRef.current?.click()} onKeyDown={(event) => event.key === "Enter" && fileRef.current?.click()} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files[0]); }} className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors ${dragging ? "border-cyan-300 bg-cyan-300/10" : "border-slate-600 bg-slate-950/60 hover:border-cyan-400"}`}>
-                  <CloudUpload className="mx-auto mb-3 h-9 w-9 text-cyan-300" /><p className="font-semibold">{file?.name || "Drop your source here"}</p><p className="mt-2 text-sm text-slate-400">{file ? `${formatBytes(file.size)} · ready` : "PDF, DOCX, or TXT · maximum 150 MB"}</p>
-                  <input ref={fileRef} type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={(event) => acceptFile(event.target.files?.[0])} />
+                <div role="button" tabIndex={uploading ? -1 : 0} aria-disabled={uploading} onClick={() => !uploading && fileRef.current?.click()} onKeyDown={(event) => event.key === "Enter" && !uploading && fileRef.current?.click()} onDragOver={(event) => { event.preventDefault(); if (!uploading) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files[0]); }} className={`rounded-xl border-2 border-dashed p-8 text-center transition-colors ${uploading ? "cursor-wait border-cyan-400/50 bg-cyan-400/5" : "cursor-pointer"} ${dragging ? "border-cyan-300 bg-cyan-300/10" : "border-slate-600 bg-slate-950/60 hover:border-cyan-400"}`}>
+                  {uploading ? <Loader2 className="mx-auto mb-3 h-9 w-9 animate-spin text-cyan-300" /> : <CloudUpload className="mx-auto mb-3 h-9 w-9 text-cyan-300" />}<p className="font-semibold">{file?.name || "Drop your source here"}</p><p className="mt-2 text-sm text-slate-400">{file ? `${formatBytes(file.size)} · uploading automatically` : "PDF, DOCX, or TXT · maximum 150 MB"}</p>
+                  <input ref={fileRef} type="file" accept=".pdf,.docx,.txt" className="hidden" disabled={uploading} onChange={(event) => { acceptFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
                 </div>
-                {file && <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-800 px-3 py-2 text-sm"><span className="flex items-center gap-2"><FileText className="h-4 w-4 text-cyan-300" />{formatBytes(file.size)}</span><button aria-label="Remove file" onClick={() => setFile(null)}><X className="h-4 w-4" /></button></div>}
                 {uploading && <div className="mt-4"><div className="mb-2 flex justify-between text-xs text-slate-400"><span>Uploading</span><span>{uploadProgress}%</span></div><Progress value={uploadProgress} className="h-2 bg-slate-800" /></div>}
-                <Button onClick={uploadFile} disabled={!file || uploading} className="mt-4 w-full bg-cyan-300 text-slate-950 hover:bg-cyan-200">{uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CloudUpload className="mr-2 h-4 w-4" />}Save source</Button>
               </> : <>
                 <Input value={textTitle} onChange={(event) => setTextTitle(event.target.value)} placeholder="Source title (optional)" className="mb-3 border-slate-700 bg-slate-950 text-white" />
                 <Textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Paste source text…" className="min-h-56 border-slate-700 bg-slate-950 text-base leading-7 text-white" />
