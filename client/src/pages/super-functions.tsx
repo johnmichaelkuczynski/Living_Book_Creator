@@ -71,7 +71,7 @@ let inMemoryWorkspaceToken: string | undefined;
 let workspaceTokenPromise: Promise<string> | undefined;
 const phases = ["extracting", "mapping", "synthesizing", "auditing", "finalizing", "completed"];
 const phaseLabels: Record<string, string> = {
-  queued: "Queued", extracting: "Extracting source", mapping: "Mapping propositions",
+  queued: "Queued", extracting: "Reading document", mapping: "Mapping propositions",
   synthesizing: "Building hierarchy", auditing: "Auditing fidelity",
   finalizing: "Finalizing result", paused: "Paused", cancelled: "Cancelled",
   failed: "Failed", completed: "Complete",
@@ -282,7 +282,7 @@ export default function SuperFunctionsPage() {
       setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
       setFile(null);
       setUploadProgress(100);
-      toast({ title: "Upload complete", description: "The source is ready in your library." });
+      toast({ title: "Document uploaded", description: "It is ready to process." });
     } catch (cause) {
       setFile(null);
       setError(cause instanceof Error ? cause.message : "Upload failed.");
@@ -306,7 +306,7 @@ export default function SuperFunctionsPage() {
       setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
       setText("");
       setTextTitle("");
-      toast({ title: "Text saved", description: "The pasted source is ready to run." });
+      toast({ title: "Text uploaded", description: "It is ready to process." });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save pasted text.");
     } finally {
@@ -394,7 +394,7 @@ export default function SuperFunctionsPage() {
           <div className="max-w-3xl">
             <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.25em] text-cyan-300"><GitBranch className="h-4 w-4" /> Super Functions</p>
             <h1 className="text-4xl font-black tracking-[-.04em] text-white md:text-6xl">Super Tractatus <span className="text-cyan-300">Tree</span></h1>
-            <p className="mt-4 max-w-2xl leading-7 text-slate-400">A dedicated high-capacity workbench for turning long sources into six cumulative levels—with checkpoints, operational events, drift warnings, and a visible audit trail.</p>
+            <p className="mt-4 max-w-2xl leading-7 text-slate-400">Upload and process long documents into six cumulative levels, with progress tracking, quality checks, and a visible audit trail.</p>
           </div>
           <div className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 px-5 py-4 text-right">
             <p className="text-2xl font-black text-cyan-300">150 MB</p><p className="text-xs uppercase tracking-wider text-slate-400">per PDF, DOCX, or TXT</p>
@@ -405,30 +405,30 @@ export default function SuperFunctionsPage() {
 
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,.65fr)]">
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
-            <CardHeader><CardTitle className="flex items-center gap-2"><CloudUpload className="h-5 w-5 text-cyan-300" /> Add a durable source</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="flex items-center gap-2"><CloudUpload className="h-5 w-5 text-cyan-300" /> Upload a document</CardTitle></CardHeader>
             <CardContent>
               <div className="mb-5 grid grid-cols-2 rounded-lg bg-slate-950 p-1">
-                {(["file", "text"] as const).map((mode) => <button key={mode} onClick={() => setSourceMode(mode)} className={`rounded-md px-3 py-2 text-sm font-semibold ${sourceMode === mode ? "bg-cyan-300 text-slate-950" : "text-slate-400 hover:text-white"}`}>{mode === "file" ? "Upload a file" : "Paste text (optional)"}</button>)}
+                {(["file", "text"] as const).map((mode) => <button key={mode} onClick={() => setSourceMode(mode)} className={`rounded-md px-3 py-2 text-sm font-semibold ${sourceMode === mode ? "bg-cyan-300 text-slate-950" : "text-slate-400 hover:text-white"}`}>{mode === "file" ? "Upload a file" : "Paste text"}</button>)}
               </div>
               {sourceMode === "file" ? <>
                 <div role="button" tabIndex={uploading ? -1 : 0} aria-disabled={uploading} onClick={() => !uploading && fileRef.current?.click()} onKeyDown={(event) => event.key === "Enter" && !uploading && fileRef.current?.click()} onDragOver={(event) => { event.preventDefault(); if (!uploading) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files[0]); }} className={`rounded-xl border-2 border-dashed p-8 text-center transition-colors ${uploading ? "cursor-wait border-cyan-400/50 bg-cyan-400/5" : "cursor-pointer"} ${dragging ? "border-cyan-300 bg-cyan-300/10" : "border-slate-600 bg-slate-950/60 hover:border-cyan-400"}`}>
-                  {uploading ? <Loader2 className="mx-auto mb-3 h-9 w-9 animate-spin text-cyan-300" /> : <CloudUpload className="mx-auto mb-3 h-9 w-9 text-cyan-300" />}<p className="font-semibold">{file?.name || "Drop your source here"}</p><p className="mt-2 text-sm text-slate-400">{file ? `${formatBytes(file.size)} · uploading automatically` : "PDF, DOCX, or TXT · maximum 150 MB"}</p>
+                  {uploading ? <Loader2 className="mx-auto mb-3 h-9 w-9 animate-spin text-cyan-300" /> : <CloudUpload className="mx-auto mb-3 h-9 w-9 text-cyan-300" />}<p className="font-semibold">{file?.name || "Drop your document here"}</p><p className="mt-2 text-sm text-slate-400">{file ? `${formatBytes(file.size)} · uploading` : "PDF, DOCX, or TXT · maximum 150 MB"}</p>
                   <input ref={fileRef} type="file" accept=".pdf,.docx,.txt" className="hidden" disabled={uploading} onChange={(event) => { acceptFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
                 </div>
                 {uploading && <div className="mt-4"><div className="mb-2 flex justify-between text-xs text-slate-400"><span>Uploading</span><span>{uploadProgress}%</span></div><Progress value={uploadProgress} className="h-2 bg-slate-800" /></div>}
               </> : <>
-                <Input value={textTitle} onChange={(event) => setTextTitle(event.target.value)} placeholder="Source title (optional)" className="mb-3 border-slate-700 bg-slate-950 text-white" />
+                <Input value={textTitle} onChange={(event) => setTextTitle(event.target.value)} placeholder="Document title (optional)" className="mb-3 border-slate-700 bg-slate-950 text-white" />
                 <Textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Paste source text…" className="min-h-56 border-slate-700 bg-slate-950 text-base leading-7 text-white" />
                 <div className="mt-2 text-right text-xs text-slate-500">{text.length.toLocaleString()} characters</div>
-                <Button onClick={saveText} disabled={!text.trim() || uploading} className="mt-4 w-full bg-cyan-300 text-slate-950 hover:bg-cyan-200">{uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clipboard className="mr-2 h-4 w-4" />}Save pasted text</Button>
+                <Button onClick={saveText} disabled={!text.trim() || uploading} className="mt-4 w-full bg-cyan-300 text-slate-950 hover:bg-cyan-200">{uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clipboard className="mr-2 h-4 w-4" />}Upload text</Button>
               </>}
             </CardContent>
           </Card>
 
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
-            <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-lg">Source library</CardTitle><span className="rounded-full bg-slate-800 px-2 py-1 text-xs text-cyan-300">{sources.length}</span></CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-lg">Saved documents</CardTitle><span className="rounded-full bg-slate-800 px-2 py-1 text-xs text-cyan-300">{sources.length}</span></CardHeader>
             <CardContent className="max-h-[430px] space-y-2 overflow-y-auto">
-              {!sources.length ? <p className="rounded-lg border border-dashed border-slate-700 p-5 text-center text-sm text-slate-500">Saved sources will appear here.</p> : sources.map((source) => <div key={source.id} className="rounded-lg border border-slate-700 bg-slate-950/60 p-3"><div className="flex items-start gap-3"><FileText className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{source.title}</p><p className="mt-1 text-xs text-slate-500">{(source.fileType || "text").toUpperCase()} · {formatBytes(source.fileSize)}{source.wordCount ? ` · ${source.wordCount.toLocaleString()} words` : ""}</p></div><Button size="sm" onClick={() => start(source.id)} disabled={working} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-1 h-3 w-3" />Start</Button></div></div>)}
+              {!sources.length ? <p className="rounded-lg border border-dashed border-slate-700 p-5 text-center text-sm text-slate-500">Uploaded documents will appear here.</p> : sources.map((source) => <div key={source.id} className="rounded-lg border border-slate-700 bg-slate-950/60 p-3"><div className="flex items-start gap-3"><FileText className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{source.title}</p><p className="mt-1 text-xs text-slate-500">{(source.fileType || "text").toUpperCase()} · {formatBytes(source.fileSize)}{source.wordCount ? ` · ${source.wordCount.toLocaleString()} words` : ""}</p></div><Button size="sm" onClick={() => start(source.id)} disabled={working} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-1 h-3 w-3" />Process</Button></div></div>)}
             </CardContent>
           </Card>
         </section>
@@ -452,7 +452,7 @@ export default function SuperFunctionsPage() {
               </div>}
             </CardHeader>
             <CardContent className="p-5">
-              {!detail ? <div className="flex min-h-[500px] flex-col items-center justify-center text-center text-slate-500"><GitBranch className="mb-4 h-9 w-9 text-slate-700" /><p>Select a run or start a source.</p></div> : <>
+              {!detail ? <div className="flex min-h-[500px] flex-col items-center justify-center text-center text-slate-500"><GitBranch className="mb-4 h-9 w-9 text-slate-700" /><p>Select a run or process a document.</p></div> : <>
                 <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold text-white">{detail.document?.title || detail.source?.title || sourceName(detail)}</h2><p className="mt-1 text-xs uppercase tracking-[.18em] text-slate-500">{detail.status}</p></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">{phaseLabels[detail.phase || detail.status] || detail.phase || detail.status}</span></div>
                 <div className="mb-5 rounded-lg border border-slate-700 bg-slate-950/70 p-4"><div className="mb-2 flex justify-between gap-4 text-sm"><span className="truncate text-slate-300">{detail.currentItem || (detail.status === "paused" ? "Checkpoint saved" : "Waiting for the next item…")}</span><span className="font-mono text-cyan-300">{Math.round(progress)}%</span></div><Progress value={progress} className="h-2 bg-slate-800" /><div className="mt-3 grid grid-cols-6 gap-1 text-center text-[9px] uppercase tracking-wide text-slate-600">{phases.map((phase) => <span key={phase} className={detail.phase === phase ? "font-bold text-cyan-300" : ""}>{phase.slice(0, 5)}</span>)}</div>{detail.progressTotal !== undefined && <p className="mt-2 text-xs text-slate-500">{detail.progressCompleted || 0} of {detail.progressTotal} items</p>}</div>
 
