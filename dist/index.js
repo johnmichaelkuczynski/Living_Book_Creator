@@ -5558,6 +5558,8 @@ var claimKinds = ["assertions", "rejects", "assumptions", "conflicts"];
 function isCompleteSuperAssertion(text2) {
   const normalized = text2.trim();
   if (normalized.length < 16 || normalized.split(/\s+/).length < 4 || !/[.!]$/.test(normalized) || /[?]$/.test(normalized)) return false;
+  if (/^(?:it|this|that|these|those|they|he|she|we|i)\b/i.test(normalized)) return false;
+  if (/\b(?:summary|overview|introduction|following topics?|following concepts?)\b/i.test(normalized)) return false;
   if (/^(assertions|rejections|assumptions|terms|entities|conflicts|overview|summary|introduction|section|chapter)\s*(?:\(|:|$)/i.test(normalized)) return false;
   if (/^(?:this|the|a|an)?\s*(?:document|source|text|passage|excerpt|material|work|book|article|paper|manuscript|essay|report|argument|discussion|chapter|section|volume|page|overview|summary|introduction|analysis|author|writer)\b/i.test(normalized)) return false;
   if (/^\d+\s+(?:additional|preserved)\b/i.test(normalized) || /\b(?:additional|preserved)\s*\)?\.?$/i.test(normalized)) return false;

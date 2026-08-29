@@ -206,6 +206,7 @@ export default function SuperFunctionsPage() {
   const [selectedChunkIds, setSelectedChunkIds] = useState<Set<string>>(new Set());
   const [chunksLoading, setChunksLoading] = useState(false);
   const [sectionPage, setSectionPage] = useState(0);
+  const [sectionRange, setSectionRange] = useState("");
 
   const selectJob = useCallback(async (id: string) => {
     try {
@@ -449,6 +450,26 @@ export default function SuperFunctionsPage() {
   const sectionPageCount = Math.max(1, Math.ceil(chunks.length / SECTION_PAGE_SIZE));
   const visibleChunks = chunks.slice(sectionPage * SECTION_PAGE_SIZE, (sectionPage + 1) * SECTION_PAGE_SIZE);
   const openDocument = sources.find((source) => source.id === openSourceId);
+  const selectSectionRange = () => {
+    const match = sectionRange.trim().replace(/[–—]/g, "-").match(/^(\d+)\s*-\s*(\d+)$/);
+    if (!match) {
+      toast({ title: "Enter a section range", description: "Use two section numbers, for example 22-135.", variant: "destructive" });
+      return;
+    }
+    const start = Number(match[1]);
+    const end = Number(match[2]);
+    if (start < 1 || end < start || end > chunks.length) {
+      toast({
+        title: "Section range is outside this document",
+        description: `Enter a range from 1-${chunks.length.toLocaleString()}, with the smaller number first.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    setSelectedChunkIds(new Set(chunks.slice(start - 1, end).map(chunk => chunk.id)));
+    setSectionPage(Math.floor((start - 1) / SECTION_PAGE_SIZE));
+    toast({ title: `Sections ${start.toLocaleString()}-${end.toLocaleString()} selected` });
+  };
   const copy = async () => {
     if (!tree) return;
     await navigator.clipboard.writeText(formatTree(tree));
@@ -535,6 +556,22 @@ export default function SuperFunctionsPage() {
            <CardContent className="p-5">
              {chunksLoading ? <div className="space-y-3">{[1, 2, 3, 4].map((item) => <div key={item} className="h-20 animate-pulse rounded-lg bg-slate-800" />)}</div> :
                <>{chunks.length === 0 ? <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No sections were found in this document.</p> : <div className="space-y-2">
+                  <form onSubmit={(event) => { event.preventDefault(); selectSectionRange(); }} className="mb-4 rounded-lg border border-slate-700 bg-slate-950/60 p-4">
+                    <label htmlFor="section-number-range" className="block text-sm font-semibold text-slate-200">Select sections by number</label>
+                    <p className="mt-1 text-xs text-slate-400">Enter an inclusive range, such as 22-135.</p>
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                      <Input
+                        id="section-number-range"
+                        value={sectionRange}
+                        onChange={(event) => setSectionRange(event.target.value)}
+                        placeholder={`1-${chunks.length}`}
+                        inputMode="numeric"
+                        aria-label="Section number range"
+                        className="border-slate-600 bg-slate-900 text-white placeholder:text-slate-500"
+                      />
+                      <Button type="submit" variant="outline" className="shrink-0 border-cyan-300/60 bg-transparent text-cyan-200 hover:bg-cyan-300/10 hover:text-cyan-100">Select range</Button>
+                    </div>
+                  </form>
                   {visibleChunks.map((chunk) => <label key={chunk.id} className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${selectedChunkIds.has(chunk.id) ? "border-cyan-300/60 bg-cyan-300/10" : "border-slate-700 bg-slate-950/50 hover:border-slate-500"}`}>
                    <input type="checkbox" checked={selectedChunkIds.has(chunk.id)} onChange={() => setSelectedChunkIds((current) => { const next = new Set(current); if (next.has(chunk.id)) next.delete(chunk.id); else next.add(chunk.id); return next; })} className="mt-1 h-4 w-4 accent-cyan-300" />
                     <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline justify-between gap-2"><span className="font-mono text-xs font-bold uppercase tracking-wider text-cyan-300">Section {chunk.ordinal + 1}</span><span className="text-xs text-slate-500">{chunk.wordCount.toLocaleString()} words</span></span><span className="mt-1 block text-sm leading-6 text-slate-300">{chunk.preview || "No preview available."}</span></span>
