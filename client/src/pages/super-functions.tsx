@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import {
-  AlertCircle, ArrowLeft, CheckCircle2, ChevronRight, Clipboard,
+  AlertCircle, CheckCircle2, ChevronRight, Clipboard,
   CloudUpload, Copy, Download, FileText, GitBranch, History, Loader2,
-  Pause, Play, RefreshCw, RotateCcw, ShieldAlert, Square, Trash2,
+  Info, Pause, Play, RefreshCw, RotateCcw, Settings, ShieldAlert, Square, Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -465,38 +465,41 @@ export default function SuperFunctionsPage() {
   };
 
   return (
-    <main className="min-h-[100dvh] bg-slate-950 text-slate-100">
-      <header className="border-b border-cyan-400/20 bg-slate-950/95">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 lg:px-8">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-cyan-300"><ArrowLeft className="h-4 w-4" /> Living Book Creator</Link>
-          <span className="rounded-full border border-cyan-400/30 bg-cyan-400/5 px-3 py-1 text-[11px] font-semibold uppercase tracking-[.18em] text-cyan-300">Public · no login</span>
+    <main className="big-docs min-h-[100dvh] bg-gray-50 text-gray-800">
+      <header className="border-b border-gray-200 bg-white shadow-sm">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <a href="mailto:zhi@zhisystems.org" className="shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800">Contact Us</a>
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white"><FileText className="h-5 w-5" /></div>
+            <h1 className="whitespace-nowrap text-lg font-semibold tracking-tight text-gray-900">BIG DOCS</h1>
+          </div>
+          <nav className="flex min-w-0 items-center justify-end gap-2 overflow-x-auto py-1">
+            <Link href="/" className="rounded-md border border-emerald-500 px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50">Small Docs</Link>
+            <Link href="/super-functions" className="rounded-md border border-cyan-500 bg-cyan-50 px-2.5 py-1.5 text-xs font-medium text-cyan-700">Big Docs</Link>
+            <Link href="/diagnostic" className="rounded-md border border-purple-400 px-2.5 py-1.5 text-xs font-medium text-purple-700 hover:bg-purple-50">Diagnostic</Link>
+            <Link href="/compare" className="rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Compare Docs</Link>
+            <Link href="/formatter" className="rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Formatter</Link>
+            <Button size="sm" onClick={() => fileRef.current?.click()} disabled={uploading} className="h-8 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700"><FileText className="mr-1.5 h-3.5 w-3.5" />Upload Document</Button>
+            <Button variant="ghost" size="sm" aria-label="Information" className="h-8 w-8 shrink-0 p-0"><Info className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="sm" aria-label="Settings" className="h-8 w-8 shrink-0 p-0"><Settings className="h-4 w-4" /></Button>
+          </nav>
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-5 py-9 lg:px-8">
-        <section className="mb-8 grid gap-6 lg:grid-cols-[1fr_auto] lg:items-end">
-          <div className="max-w-3xl">
-            <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.25em] text-cyan-300"><GitBranch className="h-4 w-4" /> Super Functions</p>
-            <h1 className="text-4xl font-black tracking-[-.04em] text-white md:text-6xl">Super Tractatus <span className="text-cyan-300">Tree</span></h1>
-            <p className="mt-4 max-w-2xl leading-7 text-slate-400">Upload and process long documents into six cumulative levels, with progress tracking, quality checks, and a visible audit trail.</p>
-          </div>
-          <div className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 px-5 py-4 text-right">
-            <p className="text-2xl font-black text-cyan-300">150 MB</p><p className="text-xs uppercase tracking-wider text-slate-400">per PDF, DOCX, or TXT</p>
-          </div>
-        </section>
+      <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
 
         {error && <div role="alert" className="mb-6 flex items-center gap-3 rounded-lg border border-rose-400/40 bg-rose-400/10 px-4 py-3 text-sm text-rose-200"><AlertCircle className="h-4 w-4 shrink-0" /><span>{error}</span><button className="ml-auto underline" onClick={() => setError("")}>Dismiss</button></div>}
 
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,.65fr)]">
-          <Card className="border-slate-700 bg-slate-900 text-slate-100">
-            <CardHeader><CardTitle className="flex items-center gap-2"><CloudUpload className="h-5 w-5 text-cyan-300" /> Upload a document</CardTitle></CardHeader>
+          <Card className="border-gray-200 bg-white text-gray-900 shadow-sm">
+            <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-xl"><FileText className="h-5 w-5 text-gray-700" /> Document Content</CardTitle></CardHeader>
             <CardContent>
-              <div className="mb-5 grid grid-cols-2 rounded-lg bg-slate-950 p-1">
-                {(["file", "text"] as const).map((mode) => <button key={mode} onClick={() => setSourceMode(mode)} className={`rounded-md px-3 py-2 text-sm font-semibold ${sourceMode === mode ? "bg-cyan-300 text-slate-950" : "text-slate-400 hover:text-white"}`}>{mode === "file" ? "Upload a file" : "Paste text"}</button>)}
+              <div className="mb-5 grid grid-cols-2 rounded-md bg-gray-100 p-1">
+                {(["file", "text"] as const).map((mode) => <button key={mode} onClick={() => setSourceMode(mode)} className={`rounded px-3 py-2 text-sm font-medium ${sourceMode === mode ? "bg-white text-gray-800 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>{mode === "file" ? "Upload File" : "Enter Text"}</button>)}
               </div>
               {sourceMode === "file" ? <>
-                <div role="button" tabIndex={uploading ? -1 : 0} aria-disabled={uploading} onClick={() => !uploading && fileRef.current?.click()} onKeyDown={(event) => event.key === "Enter" && !uploading && fileRef.current?.click()} onDragOver={(event) => { event.preventDefault(); if (!uploading) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files[0]); }} className={`rounded-xl border-2 border-dashed p-8 text-center transition-colors ${uploading ? "cursor-wait border-cyan-400/50 bg-cyan-400/5" : "cursor-pointer"} ${dragging ? "border-cyan-300 bg-cyan-300/10" : "border-slate-600 bg-slate-950/60 hover:border-cyan-400"}`}>
-                  {uploading ? <Loader2 className="mx-auto mb-3 h-9 w-9 animate-spin text-cyan-300" /> : <CloudUpload className="mx-auto mb-3 h-9 w-9 text-cyan-300" />}<p className="font-semibold">{file?.name || "Drop your document here"}</p><p className="mt-2 text-sm text-slate-400">{file ? `${formatBytes(file.size)} · uploading` : "PDF, DOCX, or TXT · maximum 150 MB"}</p>
+                <div role="button" tabIndex={uploading ? -1 : 0} aria-disabled={uploading} onClick={() => !uploading && fileRef.current?.click()} onKeyDown={(event) => event.key === "Enter" && !uploading && fileRef.current?.click()} onDragOver={(event) => { event.preventDefault(); if (!uploading) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files[0]); }} className={`rounded-lg border-2 border-dashed px-6 py-14 text-center transition-colors ${uploading ? "cursor-wait border-blue-300 bg-blue-50" : "cursor-pointer"} ${dragging ? "border-blue-500 bg-blue-50" : "border-gray-300 bg-white hover:border-blue-400"}`}>
+                  {uploading ? <Loader2 className="mx-auto mb-4 h-9 w-9 animate-spin text-blue-600" /> : <CloudUpload className="mx-auto mb-4 h-9 w-9 text-gray-400" />}<p className="font-medium text-gray-700">{file?.name || "Click or drag to upload a document"}</p><p className="mx-auto mt-5 max-w-lg text-sm leading-6 text-gray-500">{file ? `${formatBytes(file.size)} · uploading` : "Upload a PDF, Word document, or text file to process its sections."}</p><Button type="button" tabIndex={-1} className="pointer-events-none mt-7 bg-blue-600 hover:bg-blue-600">Select File</Button><p className="mt-5 text-sm text-gray-500">Supports PDF, Word, and TXT files</p>
                   <input ref={fileRef} type="file" accept=".pdf,.docx,.txt" className="hidden" disabled={uploading} onChange={(event) => { acceptFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
                 </div>
                 {uploading && <div className="mt-4"><div className="mb-2 flex justify-between text-xs text-slate-400"><span>Uploading</span><span>{uploadProgress}%</span></div><Progress value={uploadProgress} className="h-2 bg-slate-800" /></div>}

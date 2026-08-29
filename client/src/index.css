@@ -362,3 +362,77 @@ h1, h2, h3, h4, h5, h6 {
   text-orientation: mixed;
   transform: rotate(180deg);
 }
+
+/* BIG DOCS intentionally shares the compact, paper-like SMALL DOCS workspace. */
+.big-docs .bg-slate-900,
+.big-docs .bg-slate-950,
+.big-docs .bg-slate-950\/60,
+.big-docs .bg-slate-950\/50,
+.big-docs .bg-slate-950\/70 {
+  background-color: #fff !important;
+}
+
+.big-docs .border-slate-700,
+.big-docs .border-slate-800,
+.big-docs .border-slate-600 {
+  border-color: #e5e7eb !important;
+}
+
+.big-docs .text-slate-100,
+.big-docs .text-slate-200,
+.big-docs .text-slate-300 {
+  color: #1f2937 !important;
+}
+
+.big-docs .text-slate-400,
+.big-docs .text-slate-500,
+.big-docs .text-slate-600 {
+  color: #6b7280 !important;
+}
+
+.big-docs .text-white {
+  color: #111827 !important;
+}
+
+.big-docs .text-cyan-300,
+.big-docs .text-cyan-200,
+.big-docs .text-cyan-100 {
+  color: #2563eb !important;
+}
+
+.big-docs .border-cyan-400\/30,
+.big-docs .border-cyan-400\/20,
+.big-docs .border-cyan-300\/30,
+.big-docs .border-cyan-300\/60,
+.big-docs .border-cyan-300\/70 {
+  border-color: #bfdbfe !important;
+}
+
+.big-docs .bg-cyan-300,
+.big-docs .bg-cyan-300\/10,
+.big-docs .bg-cyan-400\/5,
+.big-docs .bg-cyan-300\/5 {
+  background-color: #eff6ff !important;
+}
+
+.big-docs .bg-cyan-300.text-slate-950,
+.big-docs button.bg-cyan-300 {
+  background-color: #2563eb !important;
+  color: #fff !important;
+}
+
+.big-docs .hover\:bg-cyan-200:hover {
+  background-color: #1d4ed8 !important;
+}
+
+.big-docs .accent-cyan-300 {
+  accent-color: #2563eb;
+}
+
+.big-docs [role="alert"] {
+  color: #991b1b;
+}
+
+.big-docs .shadow-sm {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+}

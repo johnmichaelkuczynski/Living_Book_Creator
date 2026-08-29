@@ -1118,33 +1118,31 @@ Speaker 1: [dialogue]
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
+          <div className="flex h-16 items-center justify-between gap-4">
             <a 
               href="mailto:zhi@zhisystems.org"
-              className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium transition-colors"
+              className="shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
             >
               Contact Us
             </a>
-            <div className="flex items-center space-x-3">
+            <div className="flex shrink-0 items-center space-x-2">
               <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
                 <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
                 </svg>
               </div>
-              <div>
-                <h1 className="text-xl font-semibold text-gray-900">Living Book Creator</h1>
-              </div>
+              <h1 className="whitespace-nowrap text-lg font-semibold tracking-tight text-gray-900">SMALL DOCS</h1>
 
             </div>
-            <div className="flex items-center space-x-4">
+            <div className="flex min-w-0 items-center gap-2 overflow-x-auto py-1 [&_button]:h-8 [&_button]:shrink-0 [&_button]:px-2.5 [&_button]:text-xs">
               <Button
                 variant="outline"
-                onClick={() => window.location.href = '/big-doc'}
+                onClick={() => window.location.href = '/'}
                 className="text-emerald-700 border-emerald-500 hover:bg-emerald-50"
                 data-testid="button-big-doc"
               >
                 <GitBranch className="w-4 h-4 mr-2" />
-                Big Doc
+                Small Docs
               </Button>
               <Button
                 variant="outline"
@@ -1153,7 +1151,7 @@ Speaker 1: [dialogue]
                 data-testid="button-super-functions"
               >
                 <GitBranch className="w-4 h-4 mr-2" />
-                Super Functions
+                Big Docs
               </Button>
               <Button
                 variant="outline"
