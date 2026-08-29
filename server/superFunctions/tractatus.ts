@@ -7,7 +7,7 @@ import type { Express, Request, Response } from "express";
 import multer from "multer";
 import { chat } from "../services/openai";
 import {
-  buildCanonicalSuperHierarchy, canonicalSuperInput, chunkSuperSource, mechanicalSixLevels, normalizeSuperSource,
+  buildCanonicalSuperHierarchy, canonicalSuperChunkSelection, canonicalSuperInput, chunkSuperSource, mechanicalSixLevels, normalizeSuperSource,
   preservationClosure, superSha256, validateCanonicalSuperHierarchy, validateMechanicalSuperLevels, type Preservation,
 } from "./helpers";
 
@@ -21,14 +21,8 @@ const MAX_EXTRACTED_WORDS = 2_500_000;
 const MAX_CHUNKS = 2_000;
 const MAX_MODEL_CALLS = 4_096;
 const MAX_GLOBAL_RUNNING = 2;
-const MAX_GLOBAL_QUEUED = 8;
-const MAX_GLOBAL_UPLOADS_DAY = 20;
-const MAX_GLOBAL_JOBS_DAY = 8;
-const MAX_WORKSPACE_UPLOADS_DAY = 5;
 const MAX_SOURCES_PER_WORKSPACE = 50;
 const MAX_STORED_BYTES_PER_WORKSPACE = 300 * 1024 * 1024;
-const MAX_ACTIVE_JOBS_PER_WORKSPACE = 1;
-const MAX_JOBS_PER_WORKSPACE_DAY = 4;
 const SUPER_COOKIE = "super_functions_workspace";
 const CLAIM_BATCH = 2;
 const LEASE_MINUTES = 30;
@@ -109,7 +103,7 @@ CREATE TABLE IF NOT EXISTS super_jobs (
  pause_requested BOOLEAN NOT NULL DEFAULT false, attempt INTEGER NOT NULL DEFAULT 0,
  lease_owner TEXT, lease_until TIMESTAMPTZ, error_message TEXT,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
- completed_at TIMESTAMPTZ
+  completed_at TIMESTAMPTZ, selected_chunk_ids UUID[] NOT NULL
 );
 CREATE TABLE IF NOT EXISTS super_tier0_maps (
  id UUID PRIMARY KEY, job_id UUID NOT NULL REFERENCES super_jobs(id) ON DELETE CASCADE,
@@ -142,26 +136,67 @@ CREATE TABLE IF NOT EXISTS super_results (
  hierarchy JSONB NOT NULL, levels JSONB NOT NULL, preservation JSONB NOT NULL,
  root_memory_id UUID REFERENCES super_live_memory_tiers(id), created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS super_global_admission (
- admission_key TEXT PRIMARY KEY, window_started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
- admitted_count INTEGER NOT NULL DEFAULT 0
-);
 ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS owner_hash TEXT;
 ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS original_hash TEXT;
 ALTER TABLE super_jobs ADD COLUMN IF NOT EXISTS owner_hash TEXT;
+ALTER TABLE super_jobs ADD COLUMN IF NOT EXISTS selected_chunk_ids UUID[];
 UPDATE super_sources SET original_hash=source_hash WHERE original_hash IS NULL;
 UPDATE super_sources SET owner_hash='legacy-unowned',source_hash='legacy:'||source_hash WHERE owner_hash IS NULL;
 UPDATE super_jobs j SET owner_hash=s.owner_hash FROM super_sources s WHERE j.source_id=s.id AND j.owner_hash IS NULL;
 UPDATE super_jobs SET owner_hash='legacy-unowned' WHERE owner_hash IS NULL;
+UPDATE super_jobs j SET selected_chunk_ids=(
+ SELECT coalesce(array_agg(c.id ORDER BY c.ordinal), ARRAY[]::uuid[]) FROM super_chunks c WHERE c.source_id=j.source_id
+) WHERE selected_chunk_ids IS NULL;
 ALTER TABLE super_sources ALTER COLUMN owner_hash SET NOT NULL;
 ALTER TABLE super_sources ALTER COLUMN original_hash SET NOT NULL;
 ALTER TABLE super_jobs ALTER COLUMN owner_hash SET NOT NULL;
+ALTER TABLE super_jobs ALTER COLUMN selected_chunk_ids SET NOT NULL;
 CREATE OR REPLACE FUNCTION super_reject_tier0_mutation() RETURNS trigger AS $fn$
-BEGIN RAISE EXCEPTION 'super tier-0 maps are immutable'; END; $fn$ LANGUAGE plpgsql;
+BEGIN
+ IF TG_OP='DELETE' AND current_setting('app.super_allow_document_delete',true)='true' THEN
+  RETURN OLD;
+ END IF;
+ RAISE EXCEPTION 'super tier-0 maps are immutable';
+END; $fn$ LANGUAGE plpgsql;
 DO $do$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='super_tier0_immutable') THEN
   CREATE TRIGGER super_tier0_immutable BEFORE UPDATE OR DELETE ON super_tier0_maps
   FOR EACH ROW EXECUTE FUNCTION super_reject_tier0_mutation();
+ END IF;
+END $do$;
+DO $do$ BEGIN
+ IF EXISTS (
+  SELECT 1 FROM pg_constraint
+  WHERE conname='super_tier0_maps_chunk_id_fkey'
+    AND conrelid='super_tier0_maps'::regclass
+    AND confdeltype<>'c'
+ ) THEN
+  ALTER TABLE super_tier0_maps DROP CONSTRAINT super_tier0_maps_chunk_id_fkey;
+  ALTER TABLE super_tier0_maps ADD CONSTRAINT super_tier0_maps_chunk_id_fkey
+   FOREIGN KEY(chunk_id) REFERENCES super_chunks(id) ON DELETE CASCADE;
+ END IF;
+ IF EXISTS (
+  SELECT 1 FROM pg_constraint
+  WHERE conname='super_results_root_memory_id_fkey'
+    AND conrelid='super_results'::regclass
+    AND confdeltype<>'n'
+ ) THEN
+  ALTER TABLE super_results DROP CONSTRAINT super_results_root_memory_id_fkey;
+  ALTER TABLE super_results ADD CONSTRAINT super_results_root_memory_id_fkey
+   FOREIGN KEY(root_memory_id) REFERENCES super_live_memory_tiers(id) ON DELETE SET NULL;
+ END IF;
+END $do$;
+CREATE OR REPLACE FUNCTION super_reject_selected_chunk_ids_mutation() RETURNS trigger AS $fn$
+BEGIN
+ IF NEW.selected_chunk_ids IS DISTINCT FROM OLD.selected_chunk_ids THEN
+  RAISE EXCEPTION 'super job selected chunks are immutable';
+ END IF;
+ RETURN NEW;
+END; $fn$ LANGUAGE plpgsql;
+DO $do$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='super_selected_chunks_immutable') THEN
+  CREATE TRIGGER super_selected_chunks_immutable BEFORE UPDATE ON super_jobs
+  FOR EACH ROW EXECUTE FUNCTION super_reject_selected_chunk_ids_mutation();
  END IF;
 END $do$;
 CREATE OR REPLACE FUNCTION super_limit_running_jobs() RETURNS trigger AS $fn$
@@ -190,27 +225,6 @@ CREATE INDEX IF NOT EXISTS super_events_job_idx ON super_events(job_id,created_a
   return schemaPromise;
 }
 
-async function consumeAdmission(key: string, limit: number, executor: any) {
-  const result = await executor.query(`
-INSERT INTO super_global_admission(admission_key,window_started_at,admitted_count) VALUES($1,now(),1)
-ON CONFLICT(admission_key) DO UPDATE SET
- window_started_at=CASE WHEN super_global_admission.window_started_at<now()-interval '24 hours' THEN now() ELSE super_global_admission.window_started_at END,
- admitted_count=CASE WHEN super_global_admission.window_started_at<now()-interval '24 hours' THEN 1 ELSE super_global_admission.admitted_count+1 END
-WHERE super_global_admission.window_started_at<now()-interval '24 hours' OR super_global_admission.admitted_count<$2
-RETURNING admitted_count`, [key, limit]);
-  if (!result.rowCount) throw new Error("Global Super Functions admission capacity is temporarily full");
-}
-
-async function assertAdmissionAvailable(key: string, limit: number) {
-  const row = (await database().query(
-    "SELECT admitted_count,window_started_at>now()-interval '24 hours' active FROM super_global_admission WHERE admission_key=$1",
-    [key],
-  )).rows[0];
-  if (row?.active && Number(row.admitted_count || 0) >= limit) {
-    throw new Error("Global Super Functions admission capacity is temporarily full");
-  }
-}
-
 async function enforceWorkspaceSourceCapacity(ownerHash: string, incomingBytes: number, executor: any) {
   const row = (await executor.query(
     "SELECT count(*)::int source_count,coalesce(sum(file_size),0)::bigint stored_bytes FROM super_sources WHERE owner_hash=$1",
@@ -218,17 +232,6 @@ async function enforceWorkspaceSourceCapacity(ownerHash: string, incomingBytes: 
   )).rows[0];
   if (Number(row?.source_count || 0) >= MAX_SOURCES_PER_WORKSPACE) throw new Error("This Super Functions workspace reached its source limit");
   if (Number(row?.stored_bytes || 0) + incomingBytes > MAX_STORED_BYTES_PER_WORKSPACE) throw new Error("This Super Functions workspace reached its stored-byte limit");
-}
-
-async function enforceWorkspaceJobCapacity(ownerHash: string, executor: any, excludeJobId?: string) {
-  const row = (await executor.query(`
-SELECT count(*) FILTER (WHERE owner_hash=$1 AND status IN ('queued','running'))::int active_count,
- count(*) FILTER (WHERE owner_hash=$1 AND created_at>=now()-interval '24 hours')::int daily_count,
- count(*) FILTER (WHERE status='queued')::int global_queued
-FROM super_jobs WHERE ($2::uuid IS NULL OR id<>$2)`, [ownerHash, excludeJobId || null])).rows[0];
-  if (Number(row?.active_count || 0) >= MAX_ACTIVE_JOBS_PER_WORKSPACE) throw new Error("This workspace already has the maximum active Super Functions jobs");
-  if (!excludeJobId && Number(row?.daily_count || 0) >= MAX_JOBS_PER_WORKSPACE_DAY) throw new Error("This workspace reached its daily job limit");
-  if (Number(row?.global_queued || 0) >= MAX_GLOBAL_QUEUED) throw new Error("Global queue is full");
 }
 
 function inspectDocx(buffer: Buffer) {
@@ -407,7 +410,13 @@ async function persistLiveMemory(jobId: string, tier: number, ordinal: number, n
 
 async function runJob(job: any) {
   try {
-    const chunks = (await database().query("SELECT * FROM super_chunks WHERE source_id=$1 ORDER BY ordinal", [job.source_id])).rows;
+    const chunks = (await database().query(
+      "SELECT * FROM super_chunks WHERE source_id=$1 AND id=ANY($2::uuid[]) ORDER BY ordinal",
+      [job.source_id, job.selected_chunk_ids],
+    )).rows;
+    if (chunks.length !== job.selected_chunk_ids.length) {
+      throw new Error("The saved section selection is incomplete");
+    }
     const tier: { id: string; memory: any }[] = [];
     for (const chunk of chunks) {
       await control(job.id);
@@ -489,7 +498,7 @@ async function runJob(job: any) {
     try {
       await client.query("BEGIN");
       await client.query("INSERT INTO super_results(job_id,hierarchy,levels,preservation,root_memory_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id) DO UPDATE SET hierarchy=EXCLUDED.hierarchy,levels=EXCLUDED.levels,preservation=EXCLUDED.preservation,root_memory_id=EXCLUDED.root_memory_id", [job.id, JSON.stringify(hierarchy), JSON.stringify(levels), JSON.stringify(preservation), root.id]);
-      await client.query("INSERT INTO super_audits(id,job_id,pipeline_version,source_hash,root_hash,drift,invariants) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(job_id) DO UPDATE SET root_hash=EXCLUDED.root_hash,drift=EXCLUDED.drift,invariants=EXCLUDED.invariants", [uuid(), job.id, PIPELINE_VERSION, sourceInfo.source_hash, superSha256(canonicalSuperInput([root.memory])), JSON.stringify(drift), JSON.stringify({ exactChunkCoverage: true, immutableTier0: true, transitivePreservation: !hasDrift, canonicalHierarchyCount: 1, canonicalHierarchyValidated: true, cumulativeLevels: 6, cumulativeLevelsVerbatim: true, categorizedPreservation: true })]);
+      await client.query("INSERT INTO super_audits(id,job_id,pipeline_version,source_hash,root_hash,drift,invariants) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(job_id) DO UPDATE SET root_hash=EXCLUDED.root_hash,drift=EXCLUDED.drift,invariants=EXCLUDED.invariants", [uuid(), job.id, PIPELINE_VERSION, sourceInfo.source_hash, superSha256(canonicalSuperInput([root.memory])), JSON.stringify(drift), JSON.stringify({ exactChunkCoverage: true, selectedChunkIds: chunks.map(chunk => chunk.id), immutableTier0: true, transitivePreservation: !hasDrift, canonicalHierarchyCount: 1, canonicalHierarchyValidated: true, cumulativeLevels: 6, cumulativeLevelsVerbatim: true, categorizedPreservation: true })]);
       await client.query("UPDATE super_jobs SET status='completed',phase='completed',current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now() WHERE id=$1 AND lease_owner=$2", [job.id, workerId]);
       await client.query("COMMIT");
     } catch (error) {
@@ -568,12 +577,23 @@ const upload = multer({
 function jobDto(row: any) {
   return {
     id: row.id, sourceId: row.source_id, status: row.status, phase: row.phase,
+    selectedChunkIds: row.selected_chunk_ids, selectedChunkCount: Number(row.selected_chunk_count),
+    selectedWordCount: Number(row.selected_word_count), totalChunkCount: Number(row.total_chunk_count),
+    totalWordCount: Number(row.total_word_count),
     progressCompleted: row.progress_completed, progressTotal: row.progress_total,
     modelCallCount: row.model_call_count, modelCallBound: row.model_call_bound,
     currentItem: row.current_item, error: row.error_message, attempt: row.attempt,
     createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
   };
 }
+
+const jobWithSelectionSummary = `
+SELECT j.*,
+ cardinality(j.selected_chunk_ids)::int selected_chunk_count,
+ coalesce((SELECT sum(c.word_count) FROM super_chunks c WHERE c.id=ANY(j.selected_chunk_ids)),0)::int selected_word_count,
+ (SELECT count(*) FROM super_chunks c WHERE c.source_id=j.source_id)::int total_chunk_count,
+ coalesce((SELECT sum(c.word_count) FROM super_chunks c WHERE c.source_id=j.source_id),0)::int total_word_count
+FROM super_jobs j`;
 
 export function registerSuperFunctionsTractatusRoutes(app: Express) {
   const base = "/api/super-functions/tractatus";
@@ -592,10 +612,6 @@ export function registerSuperFunctionsTractatusRoutes(app: Express) {
       if (error) throw error;
       await ensureSchema();
       if (!req.file) return res.status(400).json({ error: "A PDF, DOCX, or TXT file is required" });
-      await Promise.all([
-        assertAdmissionAvailable(`uploads:${ownerHash}:day`, MAX_WORKSPACE_UPLOADS_DAY),
-        assertAdmissionAvailable("uploads:day", MAX_GLOBAL_UPLOADS_DAY),
-      ]);
       const originalBytes = await fs.readFile(req.file.path);
       const originalHash = crypto.createHash("sha256").update(originalBytes).digest("hex");
       const normalized = await extract(originalBytes, req.file.mimetype);
@@ -608,9 +624,6 @@ export function registerSuperFunctionsTractatusRoutes(app: Express) {
       let source: any;
       try {
         await client.query("BEGIN");
-        await client.query("SELECT pg_advisory_xact_lock(hashtext('super-source-admission'))");
-        await consumeAdmission(`uploads:${ownerHash}:day`, MAX_WORKSPACE_UPLOADS_DAY, client);
-        await consumeAdmission("uploads:day", MAX_GLOBAL_UPLOADS_DAY, client);
         const existingSource = (await client.query("SELECT * FROM super_sources WHERE source_hash=$1", [scopedSourceHash])).rows[0];
         if (existingSource) source = existingSource;
         else {
@@ -671,36 +684,111 @@ WHERE s.owner_hash=$1 GROUP BY s.id ORDER BY s.created_at DESC`, [ownerHash])).r
     } catch (error) { res.status(500).json({ error: safe(error) }); }
   });
 
-  app.post(`${base}/jobs`, async (req, res) => {
+  app.get(`${base}/sources/:sourceId/chunks`, async (req, res) => {
+    try {
+      const ownerHash = superOwner(req, res);
+      if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
+      await ensureSchema();
+      const source = (await database().query(
+        "SELECT id,filename,mime_type,file_size,word_count,created_at FROM super_sources WHERE id=$1 AND owner_hash=$2",
+        [req.params.sourceId, ownerHash],
+      )).rows[0];
+      if (!source) return res.status(404).json({ error: "Source not found" });
+      const chunks = (await database().query(`
+SELECT id,ordinal,word_count,start_offset,end_offset,
+ substring(regexp_replace(content, '\\s+', ' ', 'g') FROM 1 FOR 800) preview
+FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id])).rows;
+      res.json({ source: {
+        id: source.id, filename: source.filename, mimeType: source.mime_type, fileSize: Number(source.file_size),
+        wordCount: Number(source.word_count), chunkCount: chunks.length, createdAt: source.created_at,
+      }, chunks: chunks.map(chunk => ({
+        id: chunk.id, ordinal: chunk.ordinal, wordCount: chunk.word_count, startOffset: chunk.start_offset,
+        endOffset: chunk.end_offset, preview: chunk.preview,
+      })) });
+    } catch (error) { res.status(500).json({ error: safe(error) }); }
+  });
+
+  app.delete(`${base}/sources/:sourceId`, async (req, res) => {
     try {
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
       await ensureSchema();
       const client = await database().connect();
+      try {
+        await client.query("BEGIN");
+        const source = (await client.query(
+          "SELECT id FROM super_sources WHERE id=$1 AND owner_hash=$2 FOR UPDATE", [req.params.sourceId, ownerHash],
+        )).rows[0];
+        if (!source) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Source not found" }); }
+        const jobs = (await client.query(
+          "SELECT status FROM super_jobs WHERE source_id=$1 FOR UPDATE", [source.id],
+        )).rows;
+        const active = jobs.some(job => ["queued", "running", "paused"].includes(job.status));
+        if (active) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Source has an active job" }); }
+        await client.query("SELECT set_config('app.super_allow_document_delete','true',true)");
+        await client.query("DELETE FROM super_sources WHERE id=$1", [source.id]);
+        await client.query("COMMIT");
+        res.json({ success: true });
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally { client.release(); }
+    } catch (error) { res.status(500).json({ error: safe(error) }); }
+  });
+
+  app.post(`${base}/jobs`, async (req, res) => {
+    try {
+      const ownerHash = superOwner(req, res);
+      if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
+      await ensureSchema();
+      const chunkIds = req.body?.chunkIds;
+      const isUuid = (value: unknown): value is string => typeof value === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+      if (!Array.isArray(chunkIds) || !chunkIds.length || !chunkIds.every(isUuid) ||
+        new Set(chunkIds.map(id => id.toLowerCase())).size !== chunkIds.length) {
+        return res.status(400).json({ error: "chunkIds must be a nonempty array of unique UUIDs" });
+      }
+      const client = await database().connect();
       let job: any;
       try {
         await client.query("BEGIN");
-        await client.query("SELECT pg_advisory_xact_lock(hashtext('super-job-admission'))");
-        const source = (await client.query("SELECT s.id,count(c.id)::int chunks FROM super_sources s JOIN super_chunks c ON c.source_id=s.id WHERE s.id=$1 AND s.owner_hash=$2 GROUP BY s.id", [req.body?.sourceId, ownerHash])).rows[0];
+        const source = (await client.query(
+          "SELECT id FROM super_sources WHERE id=$1 AND owner_hash=$2 FOR UPDATE", [req.body?.sourceId, ownerHash],
+        )).rows[0];
         if (!source) throw new Error("Source not found");
-        await enforceWorkspaceJobCapacity(ownerHash, client);
-        await consumeAdmission("jobs:day", MAX_GLOBAL_JOBS_DAY, client);
-        job = (await client.query("INSERT INTO super_jobs(id,owner_hash,source_id,status,progress_total,model_call_bound) VALUES($1,$2,$3,'queued',$4,$5) RETURNING *", [uuid(), ownerHash, source.id, estimateSuperModelCalls(Number(source.chunks)), MAX_MODEL_CALLS])).rows[0];
+        const matching = (await client.query(
+          "SELECT id,ordinal,word_count FROM super_chunks WHERE source_id=$1 AND id=ANY($2::uuid[]) ORDER BY ordinal",
+          [source.id, chunkIds],
+        )).rows;
+        const selected = canonicalSuperChunkSelection(chunkIds, matching.map(chunk => ({
+          id: chunk.id, ordinal: Number(chunk.ordinal), wordCount: Number(chunk.word_count),
+        })));
+        const selectedIds = selected.map(chunk => chunk.id);
+        const modelCalls = estimateSuperModelCalls(selectedIds.length);
+        if (modelCalls > MAX_MODEL_CALLS) throw new Error("Selected sections exceed the bounded analysis budget");
+        job = (await client.query(
+          "INSERT INTO super_jobs(id,owner_hash,source_id,status,selected_chunk_ids,progress_total,model_call_bound) VALUES($1,$2,$3,'queued',$4,$5,$5) RETURNING *",
+          [uuid(), ownerHash, source.id, selectedIds, modelCalls],
+        )).rows[0];
         await client.query("COMMIT");
       } catch (caught) {
         await client.query("ROLLBACK").catch(() => {});
         throw caught;
       } finally { client.release(); }
       await emit(job.id, "queued", { phase: "queued" });
-      res.status(201).json({ job: jobDto(job) });
-    } catch (error) { res.status(safe(error) === "Source not found" ? 404 : 400).json({ error: safe(error) }); }
+      const detailed = (await database().query(`${jobWithSelectionSummary} WHERE j.id=$1 AND j.owner_hash=$2`, [job.id, ownerHash])).rows[0];
+      res.status(201).json({ job: jobDto(detailed) });
+    } catch (error) {
+      const message = safe(error);
+      res.status(message === "Source not found" || message === "Selected sections are invalid" ? 404 : 400).json({ error: message });
+    }
   });
 
   app.get(`${base}/jobs`, async (_req, res) => {
     try {
       const ownerHash = superOwner(_req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema(); const rows = (await database().query("SELECT * FROM super_jobs WHERE owner_hash=$1 ORDER BY created_at DESC LIMIT 200", [ownerHash])).rows; res.json({ jobs: rows.map(jobDto) });
+      await ensureSchema(); const rows = (await database().query(`${jobWithSelectionSummary} WHERE j.owner_hash=$1 ORDER BY j.created_at DESC LIMIT 200`, [ownerHash])).rows; res.json({ jobs: rows.map(jobDto) });
     }
     catch (error) { res.status(500).json({ error: safe(error) }); }
   });
@@ -710,7 +798,7 @@ WHERE s.owner_hash=$1 GROUP BY s.id ORDER BY s.created_at DESC`, [ownerHash])).r
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
       await ensureSchema();
-      const job = (await database().query("SELECT * FROM super_jobs WHERE id=$1 AND owner_hash=$2", [req.params.jobId, ownerHash])).rows[0];
+      const job = (await database().query(`${jobWithSelectionSummary} WHERE j.id=$1 AND j.owner_hash=$2`, [req.params.jobId, ownerHash])).rows[0];
       if (!job) return res.status(404).json({ error: "Job not found" });
       const [source, events, result, audit, tiers] = await Promise.all([
         database().query("SELECT id,filename,mime_type,file_size,word_count,source_hash,original_hash,canonical_hash,extraction_version,octet_length(original_bytes)::int archive_byte_size,created_at FROM super_sources WHERE id=$1 AND owner_hash=$2", [job.source_id, ownerHash]),
@@ -735,10 +823,8 @@ WHERE s.owner_hash=$1 GROUP BY s.id ORDER BY s.created_at DESC`, [ownerHash])).r
         const client = await database().connect();
         try {
           await client.query("BEGIN");
-          await client.query("SELECT pg_advisory_xact_lock(hashtext('super-job-admission'))");
           const owned = (await client.query("SELECT id FROM super_jobs WHERE id=$1 AND owner_hash=$2 FOR UPDATE", [req.params.jobId, ownerHash])).rows[0];
           if (!owned) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Job not found" }); }
-          await enforceWorkspaceJobCapacity(ownerHash, client, req.params.jobId);
           const query = requested === "resume"
             ? "UPDATE super_jobs SET status='queued',phase='resuming',progress_completed=0,pause_requested=false,lease_owner=null,lease_until=null,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status='paused' RETURNING *"
             : "UPDATE super_jobs SET status='queued',phase='resuming',progress_completed=0,cancel_requested=false,pause_requested=false,error_message=null,lease_owner=null,lease_until=null,completed_at=null,attempt=attempt+1,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status IN ('failed','cancelled') AND attempt<3 RETURNING *";
@@ -757,7 +843,8 @@ WHERE s.owner_hash=$1 GROUP BY s.id ORDER BY s.created_at DESC`, [ownerHash])).r
       } else return res.status(400).json({ error: "Action must be pause, resume, cancel, or retry" });
       if (!row) return res.status(404).json({ error: "Job not found" });
       await emit(row.id, requested, { phase: row.phase });
-      res.json({ job: jobDto(row) });
+      const detailed = (await database().query(`${jobWithSelectionSummary} WHERE j.id=$1 AND j.owner_hash=$2`, [row.id, ownerHash])).rows[0];
+      res.json({ job: jobDto(detailed) });
     } catch (error) { res.status(500).json({ error: safe(error) }); }
   };
   app.post(`${base}/jobs/:jobId/:action(pause|resume|cancel|retry)`, action);

@@ -9,6 +9,30 @@ export type SuperChunk = {
   wordCount: number;
 };
 
+export type SelectedSuperChunk = {
+  id: string;
+  ordinal: number;
+  wordCount: number;
+};
+
+export function canonicalSuperChunkSelection(
+  requestedIds: readonly string[],
+  matchingChunks: readonly SelectedSuperChunk[],
+): SelectedSuperChunk[] {
+  const requested = new Set(requestedIds.map(id => id.toLowerCase()));
+  if (!requested.size || requested.size !== requestedIds.length || matchingChunks.length !== requested.size) {
+    throw new Error("Selected sections are invalid");
+  }
+  const selected = matchingChunks
+    .filter(chunk => requested.has(chunk.id.toLowerCase()))
+    .slice()
+    .sort((left, right) => left.ordinal - right.ordinal);
+  if (selected.length !== requested.size || new Set(selected.map(chunk => chunk.id.toLowerCase())).size !== selected.length) {
+    throw new Error("Selected sections are invalid");
+  }
+  return selected;
+}
+
 export type Preservation = {
   assertions: string[];
   rejects: string[];

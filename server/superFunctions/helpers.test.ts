@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   buildCanonicalSuperHierarchy,
+  canonicalSuperChunkSelection,
   chunkSuperSource,
   mechanicalSixLevels,
   preservationClosure,
@@ -12,6 +13,26 @@ import { estimateSuperModelCalls, isValidSuperWorkspaceToken } from "./tractatus
 assert.equal(isValidSuperWorkspaceToken("a".repeat(64)), true);
 assert.equal(isValidSuperWorkspaceToken("a".repeat(63)), false);
 assert.equal(isValidSuperWorkspaceToken("z".repeat(64)), false);
+
+const selected = canonicalSuperChunkSelection(
+  ["chunk-5", "chunk-1", "chunk-3"],
+  [
+    { id: "chunk-5", ordinal: 5, wordCount: 500 },
+    { id: "chunk-1", ordinal: 1, wordCount: 100 },
+    { id: "chunk-3", ordinal: 3, wordCount: 300 },
+  ],
+);
+assert.deepEqual(selected.map(chunk => chunk.id), ["chunk-1", "chunk-3", "chunk-5"]);
+assert.equal(selected.reduce((total, chunk) => total + chunk.wordCount, 0), 900);
+assert.ok(estimateSuperModelCalls(selected.length) < estimateSuperModelCalls(100));
+assert.throws(
+  () => canonicalSuperChunkSelection(["chunk-1", "chunk-1"], [{ id: "chunk-1", ordinal: 1, wordCount: 100 }]),
+  /Selected sections are invalid/,
+);
+assert.throws(
+  () => canonicalSuperChunkSelection(["chunk-1", "chunk-2"], [{ id: "chunk-1", ordinal: 1, wordCount: 100 }]),
+  /Selected sections are invalid/,
+);
 
 function verifyScale(token: string, repeats: number) {
   const text = `${token} `.repeat(repeats).trim();

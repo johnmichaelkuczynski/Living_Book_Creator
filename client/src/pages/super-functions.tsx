@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import {
   AlertCircle, ArrowLeft, CheckCircle2, ChevronRight, Clipboard,
   CloudUpload, Copy, Download, FileText, GitBranch, History, Loader2,
-  Pause, Play, RefreshCw, RotateCcw, ShieldAlert, Square,
+  Pause, Play, RefreshCw, RotateCcw, ShieldAlert, Square, Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,6 +22,14 @@ type Source = {
   wordCount?: number;
   createdAt?: string;
 };
+type Chunk = {
+  id: string;
+  ordinal: number;
+  wordCount: number;
+  startOffset: number;
+  endOffset: number;
+  preview: string;
+};
 type Job = {
   id: string;
   documentId?: string;
@@ -36,6 +44,11 @@ type Job = {
   failureDetails?: string;
   createdAt?: string;
   updatedAt?: string;
+  selectedChunkIds?: string[];
+  selectedChunkCount?: number;
+  selectedWordCount?: number;
+  totalChunkCount?: number;
+  totalWordCount?: number;
 };
 type Statement = { number: string; text: string; sources?: string[] };
 type Tree = { title: string; levels: { level: number; statements: Statement[] }[] };
@@ -66,6 +79,7 @@ type Detail = Job & {
 
 const API_ROOT = "/api/super-functions/tractatus";
 const FILE_LIMIT = 150 * 1024 * 1024;
+const SECTION_PAGE_SIZE = 120;
 const WORKSPACE_TOKEN_KEY = "superFunctionsWorkspaceToken";
 let inMemoryWorkspaceToken: string | undefined;
 let workspaceTokenPromise: Promise<string> | undefined;
@@ -150,7 +164,7 @@ function readable(value: unknown): string {
 function sourceDto(value: Record<string, unknown>): Source {
   return {
     id: String(value.id || ""),
-    title: String(value.title || value.filename || "Untitled source"),
+    title: String(value.title || value.filename || "Untitled document"),
     filename: typeof value.filename === "string" ? value.filename : undefined,
     fileType: String(value.fileType || value.mimeType || value.mime_type || "text"),
     mimeType: String(value.mimeType || value.mime_type || ""),
@@ -173,6 +187,7 @@ function formatTree(tree: Tree) {
 export default function SuperFunctionsPage() {
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
+  const openSourceRequestRef = useRef(0);
   const [sources, setSources] = useState<Source[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -186,6 +201,11 @@ export default function SuperFunctionsPage() {
   const [working, setWorking] = useState(false);
   const [level, setLevel] = useState(1);
   const [error, setError] = useState("");
+  const [openSourceId, setOpenSourceId] = useState<string | null>(null);
+  const [chunks, setChunks] = useState<Chunk[]>([]);
+  const [selectedChunkIds, setSelectedChunkIds] = useState<Set<string>>(new Set());
+  const [chunksLoading, setChunksLoading] = useState(false);
+  const [sectionPage, setSectionPage] = useState(0);
 
   const selectJob = useCallback(async (id: string) => {
     try {
@@ -200,6 +220,11 @@ export default function SuperFunctionsPage() {
       const hierarchy = rawResult?.hierarchy;
       const next: Detail = {
         ...raw.job,
+        selectedChunkIds: raw.job.selectedChunkIds,
+        selectedChunkCount: raw.job.selectedChunkCount,
+        selectedWordCount: raw.job.selectedWordCount,
+        totalChunkCount: raw.job.totalChunkCount,
+        totalWordCount: raw.job.totalWordCount,
         source: raw.source ? sourceDto(raw.source) : undefined,
         events: (raw.events || []).map((event) => ({
           type: event.type || event.event_type,
@@ -218,6 +243,36 @@ export default function SuperFunctionsPage() {
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open this run.");
+    }
+  }, []);
+
+  const openSource = useCallback(async (sourceId: string) => {
+    const requestId = ++openSourceRequestRef.current;
+    setOpenSourceId(sourceId);
+    setChunksLoading(true);
+    setChunks([]);
+    setSelectedChunkIds(new Set());
+    setSectionPage(0);
+    try {
+      const result = await api<{ source?: Record<string, unknown>; chunks: Chunk[] }>(`/sources/${encodeURIComponent(sourceId)}/chunks`);
+      if (requestId !== openSourceRequestRef.current) return;
+      const nextChunks = (result.chunks || []).map((chunk, index) => ({
+        ...chunk,
+        id: String(chunk.id),
+        ordinal: Number(chunk.ordinal ?? index + 1),
+        wordCount: Number(chunk.wordCount || 0),
+        startOffset: Number(chunk.startOffset || 0),
+        endOffset: Number(chunk.endOffset || 0),
+        preview: String(chunk.preview || ""),
+      }));
+      setChunks(nextChunks);
+      setSelectedChunkIds(new Set(nextChunks.map((chunk) => chunk.id)));
+    } catch (cause) {
+      if (requestId !== openSourceRequestRef.current) return;
+      setOpenSourceId(null);
+      setError(cause instanceof Error ? cause.message : "Could not load this document's sections.");
+    } finally {
+      if (requestId === openSourceRequestRef.current) setChunksLoading(false);
     }
   }, []);
 
@@ -277,12 +332,13 @@ export default function SuperFunctionsPage() {
         xhr.send(body);
       });
       const rawSource = result.document || result.source;
-      if (!rawSource) throw new Error("The server did not return the saved source.");
+      if (!rawSource) throw new Error("The server did not return the saved document.");
       const source = sourceDto(rawSource as unknown as Record<string, unknown>);
       setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
       setFile(null);
       setUploadProgress(100);
-      toast({ title: "Document uploaded", description: "It is ready to process." });
+       await openSource(source.id);
+       toast({ title: "Document uploaded", description: "Choose the sections you want to process." });
     } catch (cause) {
       setFile(null);
       setError(cause instanceof Error ? cause.message : "Upload failed.");
@@ -301,12 +357,13 @@ export default function SuperFunctionsPage() {
       body.append("file", new File([text], title, { type: "text/plain" }));
       const result = await api<{ document?: Source; source?: Source }>("/sources", { method: "POST", body });
       const rawSource = result.document || result.source;
-      if (!rawSource) throw new Error("The server did not return the saved source.");
+      if (!rawSource) throw new Error("The server did not return the saved document.");
       const source = sourceDto(rawSource as unknown as Record<string, unknown>);
       setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
       setText("");
       setTextTitle("");
-      toast({ title: "Text uploaded", description: "It is ready to process." });
+       await openSource(source.id);
+       toast({ title: "Text uploaded", description: "Choose the sections you want to process." });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save pasted text.");
     } finally {
@@ -315,10 +372,11 @@ export default function SuperFunctionsPage() {
   };
 
   const start = async (sourceId: string) => {
+    if (selectedChunkIds.size === 0 || sourceId !== openSourceId) return;
     setWorking(true);
     setError("");
     try {
-      const result = await api<{ job: Job }>("/jobs", { method: "POST", body: JSON.stringify({ documentId: sourceId, sourceId }) });
+      const result = await api<{ job: Job }>("/jobs", { method: "POST", body: JSON.stringify({ sourceId, chunkIds: chunks.filter((chunk) => selectedChunkIds.has(chunk.id)).map((chunk) => chunk.id) }) });
       setJobs((current) => [result.job, ...current.filter((job) => job.id !== result.job.id)]);
       setLevel(1);
       await selectJob(result.job.id);
@@ -326,6 +384,28 @@ export default function SuperFunctionsPage() {
       setError(cause instanceof Error ? cause.message : "Could not start the run.");
     } finally {
       setWorking(false);
+    }
+  };
+
+  const deleteSource = async (source: Source) => {
+    const active = jobs.some((job) => (job.sourceId || job.documentId) === source.id && ["queued", "running", "paused"].includes(job.status));
+    if (active) {
+      setError("This document has an active run. Cancel the run before deleting it.");
+      return;
+    }
+    if (!window.confirm(`Delete “${source.title}”? This cannot be undone.`)) return;
+    try {
+      await api<{ success: true }>(`/sources/${encodeURIComponent(source.id)}`, { method: "DELETE" });
+      setSources((current) => current.filter((item) => item.id !== source.id));
+      if (openSourceId === source.id) {
+        openSourceRequestRef.current++;
+        setOpenSourceId(null);
+        setChunks([]);
+        setSelectedChunkIds(new Set());
+      }
+      toast({ title: "Document deleted" });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete this document.");
     }
   };
 
@@ -363,8 +443,12 @@ export default function SuperFunctionsPage() {
   ], [detail]);
   const sourceName = (job: Job) => {
     const id = job.documentId || job.sourceId;
-    return sources.find((source) => source.id === id)?.title || `Source ${id || "unknown"}`;
+    return sources.find((source) => source.id === id)?.title || `Document ${id || "unknown"}`;
   };
+  const selectedWords = useMemo(() => chunks.reduce((total, chunk) => total + (selectedChunkIds.has(chunk.id) ? chunk.wordCount : 0), 0), [chunks, selectedChunkIds]);
+  const sectionPageCount = Math.max(1, Math.ceil(chunks.length / SECTION_PAGE_SIZE));
+  const visibleChunks = chunks.slice(sectionPage * SECTION_PAGE_SIZE, (sectionPage + 1) * SECTION_PAGE_SIZE);
+  const openDocument = sources.find((source) => source.id === openSourceId);
   const copy = async () => {
     if (!tree) return;
     await navigator.clipboard.writeText(formatTree(tree));
@@ -418,7 +502,7 @@ export default function SuperFunctionsPage() {
                 {uploading && <div className="mt-4"><div className="mb-2 flex justify-between text-xs text-slate-400"><span>Uploading</span><span>{uploadProgress}%</span></div><Progress value={uploadProgress} className="h-2 bg-slate-800" /></div>}
               </> : <>
                 <Input value={textTitle} onChange={(event) => setTextTitle(event.target.value)} placeholder="Document title (optional)" className="mb-3 border-slate-700 bg-slate-950 text-white" />
-                <Textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Paste source text…" className="min-h-56 border-slate-700 bg-slate-950 text-base leading-7 text-white" />
+                <Textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Paste document text…" className="min-h-56 border-slate-700 bg-slate-950 text-base leading-7 text-white" />
                 <div className="mt-2 text-right text-xs text-slate-500">{text.length.toLocaleString()} characters</div>
                 <Button onClick={saveText} disabled={!text.trim() || uploading} className="mt-4 w-full bg-cyan-300 text-slate-950 hover:bg-cyan-200">{uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clipboard className="mr-2 h-4 w-4" />}Upload text</Button>
               </>}
@@ -427,11 +511,40 @@ export default function SuperFunctionsPage() {
 
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-lg">Saved documents</CardTitle><span className="rounded-full bg-slate-800 px-2 py-1 text-xs text-cyan-300">{sources.length}</span></CardHeader>
-            <CardContent className="max-h-[430px] space-y-2 overflow-y-auto">
-              {!sources.length ? <p className="rounded-lg border border-dashed border-slate-700 p-5 text-center text-sm text-slate-500">Uploaded documents will appear here.</p> : sources.map((source) => <div key={source.id} className="rounded-lg border border-slate-700 bg-slate-950/60 p-3"><div className="flex items-start gap-3"><FileText className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{source.title}</p><p className="mt-1 text-xs text-slate-500">{(source.fileType || "text").toUpperCase()} · {formatBytes(source.fileSize)}{source.wordCount ? ` · ${source.wordCount.toLocaleString()} words` : ""}</p></div><Button size="sm" onClick={() => start(source.id)} disabled={working} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-1 h-3 w-3" />Process</Button></div></div>)}
+             <CardContent className="max-h-[430px] space-y-2 overflow-y-auto">
+               {!sources.length ? <p className="rounded-lg border border-dashed border-slate-700 p-5 text-center text-sm text-slate-500">Uploaded documents will appear here.</p> : sources.map((source) => {
+                 const active = jobs.some((job) => (job.sourceId || job.documentId) === source.id && ["queued", "running", "paused"].includes(job.status));
+                 return <div key={source.id} className={`rounded-lg border p-3 ${openSourceId === source.id ? "border-cyan-300/70 bg-cyan-300/10" : "border-slate-700 bg-slate-950/60"}`}>
+                   <div className="flex items-start gap-3"><button onClick={() => openSource(source.id)} className="flex min-w-0 flex-1 items-start gap-3 text-left"><FileText className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" /><span className="min-w-0"><span className="block truncate text-sm font-semibold">{source.title}</span><span className="mt-1 block text-xs text-slate-500">{(source.fileType || "text").toUpperCase()} · {formatBytes(source.fileSize)}{source.wordCount ? ` · ${source.wordCount.toLocaleString()} words` : ""}</span></span></button><Button aria-label={`Delete ${source.title}`} size="sm" variant="outline" onClick={() => deleteSource(source)} disabled={active} title={active ? "Cancel the active run before deleting" : "Delete document"} className="border-rose-400/40 bg-transparent text-rose-300 hover:bg-rose-400/10"><Trash2 className="mr-1 h-3.5 w-3.5" />Delete</Button></div>
+                 </div>;
+               })}
             </CardContent>
           </Card>
         </section>
+
+         {openSourceId && <Card className="mt-6 border-cyan-400/30 bg-slate-900 text-slate-100">
+           <CardHeader className="border-b border-slate-700">
+             <div className="flex flex-wrap items-start justify-between gap-4">
+               <div><CardTitle className="text-xl">Sections in {openDocument?.title || "document"}</CardTitle><p className="mt-1 text-sm text-slate-400">Select any sections, in any combination, then process only those sections.</p></div>
+               {!chunksLoading && <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setSelectedChunkIds(new Set(chunks.map((chunk) => chunk.id)))} className="border-slate-600 bg-transparent">Select all</Button><Button size="sm" variant="outline" onClick={() => setSelectedChunkIds(new Set())} className="border-slate-600 bg-transparent">Clear all</Button></div>}
+             </div>
+           </CardHeader>
+           <CardContent className="p-5">
+             {chunksLoading ? <div className="space-y-3">{[1, 2, 3, 4].map((item) => <div key={item} className="h-20 animate-pulse rounded-lg bg-slate-800" />)}</div> :
+               <>{chunks.length === 0 ? <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No sections were found in this document.</p> : <div className="space-y-2">
+                  {visibleChunks.map((chunk) => <label key={chunk.id} className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${selectedChunkIds.has(chunk.id) ? "border-cyan-300/60 bg-cyan-300/10" : "border-slate-700 bg-slate-950/50 hover:border-slate-500"}`}>
+                   <input type="checkbox" checked={selectedChunkIds.has(chunk.id)} onChange={() => setSelectedChunkIds((current) => { const next = new Set(current); if (next.has(chunk.id)) next.delete(chunk.id); else next.add(chunk.id); return next; })} className="mt-1 h-4 w-4 accent-cyan-300" />
+                    <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline justify-between gap-2"><span className="font-mono text-xs font-bold uppercase tracking-wider text-cyan-300">Section {chunk.ordinal + 1}</span><span className="text-xs text-slate-500">{chunk.wordCount.toLocaleString()} words</span></span><span className="mt-1 block text-sm leading-6 text-slate-300">{chunk.preview || "No preview available."}</span></span>
+                 </label>)}
+                  {sectionPageCount > 1 && <div className="flex items-center justify-between gap-3 pt-2">
+                    <Button variant="outline" disabled={sectionPage === 0} onClick={() => setSectionPage(page => Math.max(0, page - 1))} className="border-slate-600 bg-transparent text-slate-300">Previous sections</Button>
+                    <span className="text-center text-xs text-slate-500">Sections {(sectionPage * SECTION_PAGE_SIZE + 1).toLocaleString()}–{Math.min((sectionPage + 1) * SECTION_PAGE_SIZE, chunks.length).toLocaleString()} of {chunks.length.toLocaleString()}</span>
+                    <Button variant="outline" disabled={sectionPage >= sectionPageCount - 1} onClick={() => setSectionPage(page => Math.min(sectionPageCount - 1, page + 1))} className="border-slate-600 bg-transparent text-slate-300">Next sections</Button>
+                  </div>}
+               </div>}
+               <div className="mt-5 flex flex-col gap-4 rounded-xl border border-cyan-300/30 bg-cyan-300/10 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-semibold text-cyan-100">{selectedChunkIds.size.toLocaleString()} selected sections <span className="text-cyan-300/70">·</span> {selectedWords.toLocaleString()} selected words</p><p className="mt-1 text-xs text-slate-400">{chunks.length.toLocaleString()} total sections</p></div><Button onClick={() => openSourceId && start(openSourceId)} disabled={working || chunksLoading || selectedChunkIds.size === 0} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-2 h-4 w-4" />Process {selectedChunkIds.size.toLocaleString()} selected sections</Button></div></>}
+           </CardContent>
+         </Card>}
 
         <section className="mt-6 grid gap-6 lg:grid-cols-[minmax(240px,.55fr)_minmax(0,1.45fr)]">
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
@@ -454,6 +567,7 @@ export default function SuperFunctionsPage() {
             <CardContent className="p-5">
               {!detail ? <div className="flex min-h-[500px] flex-col items-center justify-center text-center text-slate-500"><GitBranch className="mb-4 h-9 w-9 text-slate-700" /><p>Select a run or process a document.</p></div> : <>
                 <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold text-white">{detail.document?.title || detail.source?.title || sourceName(detail)}</h2><p className="mt-1 text-xs uppercase tracking-[.18em] text-slate-500">{detail.status}</p></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">{phaseLabels[detail.phase || detail.status] || detail.phase || detail.status}</span></div>
+                 {(detail.selectedChunkCount !== undefined || detail.selectedWordCount !== undefined) && <div className="mb-5 flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-4 py-3 text-sm"><span><strong className="text-cyan-200">{(detail.selectedChunkCount || 0).toLocaleString()}</strong> selected sections</span><span><strong className="text-cyan-200">{(detail.selectedWordCount || 0).toLocaleString()}</strong> selected words</span>{detail.totalChunkCount !== undefined && <span className="text-slate-500">{detail.totalChunkCount.toLocaleString()} sections in document</span>}</div>}
                 <div className="mb-5 rounded-lg border border-slate-700 bg-slate-950/70 p-4"><div className="mb-2 flex justify-between gap-4 text-sm"><span className="truncate text-slate-300">{detail.currentItem || (detail.status === "paused" ? "Checkpoint saved" : "Waiting for the next item…")}</span><span className="font-mono text-cyan-300">{Math.round(progress)}%</span></div><Progress value={progress} className="h-2 bg-slate-800" /><div className="mt-3 grid grid-cols-6 gap-1 text-center text-[9px] uppercase tracking-wide text-slate-600">{phases.map((phase) => <span key={phase} className={detail.phase === phase ? "font-bold text-cyan-300" : ""}>{phase.slice(0, 5)}</span>)}</div>{detail.progressTotal !== undefined && <p className="mt-2 text-xs text-slate-500">{detail.progressCompleted || 0} of {detail.progressTotal} items</p>}</div>
 
                 {(detail.status === "failed" || detail.error || detail.failureDetails) && <div role="alert" className="mb-5 rounded-lg border border-rose-400/40 bg-rose-400/10 p-4"><p className="mb-1 flex items-center gap-2 font-semibold text-rose-200"><AlertCircle className="h-4 w-4" />Failure details</p><p className="whitespace-pre-wrap text-sm text-rose-200/80">{detail.failureDetails || detail.error || "The run did not finish."}</p></div>}
@@ -462,10 +576,10 @@ export default function SuperFunctionsPage() {
                 {tree ? <>
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy all</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download TXT</Button></div><span className="text-xs text-slate-500">{tree.levels.reduce((sum, item) => sum + item.statements.length, 0)} propositions</span></div>
                   <div className="mb-4 grid grid-cols-6 gap-1">{[1, 2, 3, 4, 5, 6].map((number) => { const item = tree.levels.find((entry) => entry.level === number); return <button key={number} onClick={() => setLevel(number)} className={`rounded-md px-2 py-2 text-xs font-bold ${level === number ? "bg-cyan-300 text-slate-950" : "bg-slate-800 text-slate-400 hover:text-white"}`}>L{number}<span className="ml-1 opacity-60">({item?.statements.length || 0})</span></button>; })}</div>
-                  <div className="max-h-[450px] overflow-y-auto pr-2">{activeLevel?.statements.length ? activeLevel.statements.map((statement) => <article key={statement.number} className="grid grid-cols-[auto_1fr] gap-4 border-b border-slate-800 py-4"><span className="font-mono text-sm font-bold text-cyan-300">{statement.number}</span><div><p className="text-[16px] leading-7 text-slate-200">{statement.text}</p>{statement.sources?.length ? <p className="mt-2 text-[11px] uppercase tracking-wider text-slate-600">{statement.sources.length} source passage{statement.sources.length === 1 ? "" : "s"}</p> : null}</div></article>) : <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No propositions reported at cumulative level {level}.</p>}</div>
+                   <div className="max-h-[450px] overflow-y-auto pr-2">{activeLevel?.statements.length ? activeLevel.statements.map((statement) => <article key={statement.number} className="grid grid-cols-[auto_1fr] gap-4 border-b border-slate-800 py-4"><span className="font-mono text-sm font-bold text-cyan-300">{statement.number}</span><div><p className="text-[16px] leading-7 text-slate-200">{statement.text}</p>{statement.sources?.length ? <p className="mt-2 text-[11px] uppercase tracking-wider text-slate-600">{statement.sources.length} document passage{statement.sources.length === 1 ? "" : "s"}</p> : null}</div></article>) : <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No propositions reported at cumulative level {level}.</p>}</div>
                 </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}The six-level tree will appear here when available.</div>}
 
-                {(detail.result?.audit || detail.auditRecord) && <div className="mt-5 rounded-lg border border-emerald-400/20 bg-emerald-400/5 p-4"><p className="mb-3 flex items-center gap-2 font-semibold text-emerald-300"><CheckCircle2 className="h-4 w-4" />Audit</p>{detail.auditRecord ? <><div className="grid gap-3 sm:grid-cols-3"><div><p className="truncate font-mono text-sm" title={detail.auditRecord.source_hash}>{detail.auditRecord.source_hash || "—"}</p><p className="text-xs text-slate-500">source hash</p></div><div><p className="truncate font-mono text-sm" title={detail.auditRecord.root_hash}>{detail.auditRecord.root_hash || "—"}</p><p className="text-xs text-slate-500">root hash</p></div><div><p className="font-mono text-sm">{detail.auditRecord.pipeline_version || "—"}</p><p className="text-xs text-slate-500">pipeline</p></div></div><div className="mt-3 flex flex-wrap gap-2">{Object.entries(detail.auditRecord.invariants || {}).map(([name, passed]) => <span key={name} className={`rounded-full px-2 py-1 text-[11px] ${passed ? "bg-emerald-400/10 text-emerald-300" : "bg-rose-400/10 text-rose-300"}`}>{name}: {String(passed)}</span>)}</div></> : <div className="grid gap-3 sm:grid-cols-4"><div><p className="font-mono text-xl">{detail.result?.audit?.coverage ?? "—"}{detail.result?.audit?.coverage !== undefined ? "%" : ""}</p><p className="text-xs text-slate-500">coverage</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.conflicts?.length ?? "—"}</p><p className="text-xs text-slate-500">conflicts</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.gaps?.length ?? "—"}</p><p className="text-xs text-slate-500">gaps</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.repairedBranches ?? "—"}</p><p className="text-xs text-slate-500">repairs</p></div></div>}</div>}
+                 {(detail.result?.audit || detail.auditRecord) && <div className="mt-5 rounded-lg border border-emerald-400/20 bg-emerald-400/5 p-4"><p className="mb-3 flex items-center gap-2 font-semibold text-emerald-300"><CheckCircle2 className="h-4 w-4" />Audit</p>{detail.auditRecord ? <><div className="grid gap-3 sm:grid-cols-3"><div><p className="truncate font-mono text-sm" title={detail.auditRecord.source_hash}>{detail.auditRecord.source_hash || "—"}</p><p className="text-xs text-slate-500">document hash</p></div><div><p className="truncate font-mono text-sm" title={detail.auditRecord.root_hash}>{detail.auditRecord.root_hash || "—"}</p><p className="text-xs text-slate-500">tree hash</p></div><div><p className="font-mono text-sm">{detail.auditRecord.pipeline_version || "—"}</p><p className="text-xs text-slate-500">pipeline</p></div></div><div className="mt-3 flex flex-wrap gap-2">{Object.entries(detail.auditRecord.invariants || {}).map(([name, passed]) => <span key={name} className={`rounded-full px-2 py-1 text-[11px] ${passed ? "bg-emerald-400/10 text-emerald-300" : "bg-rose-400/10 text-rose-300"}`}>{name}: {String(passed)}</span>)}</div></> : <div className="grid gap-3 sm:grid-cols-4"><div><p className="font-mono text-xl">{detail.result?.audit?.coverage ?? "—"}{detail.result?.audit?.coverage !== undefined ? "%" : ""}</p><p className="text-xs text-slate-500">coverage</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.conflicts?.length ?? "—"}</p><p className="text-xs text-slate-500">conflicts</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.gaps?.length ?? "—"}</p><p className="text-xs text-slate-500">gaps</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.repairedBranches ?? "—"}</p><p className="text-xs text-slate-500">repairs</p></div></div>}</div>}
                 <div className="mt-5"><p className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-400">Event log</p>{detail.events?.length ? <ol className="max-h-52 space-y-2 overflow-y-auto border-l border-slate-700 pl-4">{detail.events.map((event, index) => <li key={`${event.timestamp || event.createdAt || ""}-${index}`} className="text-sm"><div className="flex flex-wrap items-baseline gap-2"><span className="font-semibold text-slate-300">{event.message || event.type || event.phase || "Run event"}</span>{(event.timestamp || event.createdAt) && <time className="text-[11px] text-slate-600">{new Date(event.timestamp || event.createdAt || "").toLocaleString()}</time>}</div>{event.details != null && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-500">{readable(event.details)}</p>}</li>)}</ol> : <p className="text-sm text-slate-600">No events reported yet.</p>}</div>
               </>}
             </CardContent>

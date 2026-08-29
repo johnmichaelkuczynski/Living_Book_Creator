@@ -2,3 +2,4 @@
 - [Big Doc durability](big-doc-durability.md) — canonicalize durable-node hashes, preserve every semantic category transitively, and keep anonymous ownership independent of memory-backed sessions.
 - [Public LLM admission](public-llm-admission.md) — bound model calls per job and enforce global persistent admission; anonymous workspace tokens are not an abuse-control boundary.
 - [Large-source archive integrity](large-source-archive-integrity.md) — preserve exact uploaded bytes separately from versioned canonical extraction and hash both representations.
+- [Controlled immutable cleanup](controlled-immutable-cleanup.md) — immutable analysis records allow deletion only inside the document-delete transaction, which locks jobs against worker claims.
