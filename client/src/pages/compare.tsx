@@ -986,6 +986,15 @@ export default function ComparePage() {
               </Button>
               <Button
                 variant="outline"
+                onClick={() => window.location.href = '/super-functions'}
+                className="text-cyan-700 border-cyan-400 hover:bg-cyan-50"
+                data-testid="button-super-functions"
+              >
+                <FileText className="w-4 h-4 mr-2" />
+                Super Functions
+              </Button>
+              <Button
+                variant="outline"
                 onClick={() => window.location.href = '/diagnostic'}
                 className="text-purple-700 border-purple-400 hover:bg-purple-50"
                 data-testid="button-diagnostic"

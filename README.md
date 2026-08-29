@@ -61,7 +61,7 @@ Unlike consumer chatbots that produce generic, hedged, watered-down output, Livi
 
 - **System Diagnostic** -- One-click self-check that verifies all API providers, the database, and the full functional pipeline are operational. Color-coded pass / fail / warn / skip report with per-check timing. Confirms formal properties (submit works, endpoints respond, sessions persist) without grading the AI's answers.
 
-- **Credit System & Auth** -- User accounts, persistent chat history, per-operation credit tracking, and Stripe-ready payment integration.
+- **Persistent Anonymous Workspace** -- The application is directly usable without login, payment, purchasable credits, or usage deductions.
 
 ---
 

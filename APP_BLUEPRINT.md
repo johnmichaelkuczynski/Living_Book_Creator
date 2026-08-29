@@ -176,12 +176,9 @@ Purpose: One-click 27-check self-test: env vars, DB connection, every AI provide
 Endpoint: POST /api/diagnostics/run
 Output: Color-coded pass/fail/warn/skip report with per-check timing
 
-31. AUTHENTICATION & CREDITS
-Endpoints:
-  POST /api/auth/register, POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me
-  GET /api/credits/transactions, POST /api/credits/add, POST /api/credits/deduct
-  POST /api/create-payment-intent (Stripe-ready)
-Storage: users, credit_transactions tables
+31. PERSISTENT ANONYMOUS WORKSPACE
+Endpoint: POST /api/session
+Purpose: Restore or create the browser's anonymous workspace without requiring login, payment, or credits.
 
 32. EMAIL (optional)
 Endpoint: POST /api/email/send
@@ -259,8 +256,6 @@ PART 2: COMPLETE FILE TREE
 │   │   │   ├── TwoDocumentQuestionSetModal.tsx # Two-doc question set
 │   │   │   ├── ProgressModal.tsx               # Long-op progress
 │   │   │   ├── LoadingIndicator.tsx            # Spinner/skeleton
-│   │   │   ├── AuthDialog.tsx                  # Login/register dialog
-│   │   │   ├── AddCreditsDialog.tsx            # Credit purchase dialog
 │   │   │   ├── MathRenderer.tsx                # KaTeX/MathJax wrapper
 │   │   │   ├── KaTeXRenderer.tsx               # KaTeX-specific renderer
 │   │   │   ├── SimpleMathRenderer.tsx          # Lightweight math
@@ -273,7 +268,7 @@ PART 2: COMPLETE FILE TREE
 │   │   │       └── ... (47 UI primitives total)
 │   │   │
 │   │   ├── /contexts/                  # React contexts
-│   │   │   └── AuthContext.tsx         # Auth state provider
+│   │   │   └── VisitorContext.tsx      # Anonymous workspace provider
 │   │   │
 │   │   ├── /hooks/                     # React hooks
 │   │   │   ├── use-toast.ts            # Toast notifications
@@ -288,7 +283,7 @@ PART 2: COMPLETE FILE TREE
 ├── /server/                            # BACKEND (Node + Express + TypeScript)
 │   ├── index.ts                        # Server entry: Express bootstrap on port 5000
 │   ├── routes.ts                       # MAIN FILE: 60+ API endpoints (~3,600 lines)
-│   ├── storage.ts                      # IStorage CRUD: documents, chunks, sessions, messages, users, credits
+│   ├── storage.ts                      # IStorage CRUD: documents, chunks, sessions, messages, anonymous visitors
 │   ├── db.ts                           # Drizzle ORM connection (Neon PostgreSQL via @neondatabase/serverless)
 │   ├── vite.ts                         # Vite dev-server integration
 │   │
@@ -341,8 +336,8 @@ SERVER FILES
 File                                                | Purpose
 ----------------------------------------------------|------------------------------------------------------------
 server/index.ts                                     | Express server entry. Bootstraps app, mounts routes, starts on port 5000.
-server/routes.ts                                    | MAIN FILE: All 60+ API endpoints. Auth, docs, chat, every analysis tool, diagnostics.
-server/storage.ts                                   | IStorage interface + DatabaseStorage impl. CRUD for documents, chunks, chat & comparison sessions/messages, users, credits, question sets.
+server/routes.ts                                    | MAIN FILE: Document, chat, analysis, anonymous-session, and diagnostics endpoints.
+server/storage.ts                                   | IStorage interface + DatabaseStorage impl. CRUD for documents, chunks, chat & comparison sessions/messages, anonymous visitors, question sets.
 server/db.ts                                        | Drizzle ORM connection to Neon PostgreSQL via @neondatabase/serverless Pool.
 server/vite.ts                                      | Vite dev-server middleware integration for Express.
 server/services/grok.ts                             | xAI/Grok client. Default provider. baseURL https://api.x.ai/v1, model grok-4.
@@ -432,8 +427,6 @@ client/src/components/QuestionSetModal.tsx                    | Single-doc quest
 client/src/components/TwoDocumentQuestionSetModal.tsx         | Two-doc question set CRUD.
 client/src/components/ProgressModal.tsx                       | Long-op progress dialog.
 client/src/components/LoadingIndicator.tsx                    | Spinner/skeleton.
-client/src/components/AuthDialog.tsx                          | Login/register dialog.
-client/src/components/AddCreditsDialog.tsx                    | Credit-purchase dialog (Stripe-ready).
 client/src/components/MathRenderer.tsx                        | KaTeX/MathJax wrapper.
 client/src/components/KaTeXRenderer.tsx                       | KaTeX-only renderer.
 client/src/components/SimpleMathRenderer.tsx                  | Lightweight math renderer.
@@ -442,7 +435,7 @@ SHARED FILES
 
 File              | Purpose
 ------------------|------------------------------------------------------------
-shared/schema.ts  | Drizzle pgTable definitions: documents, document_chunks, chat_sessions, chat_messages, comparison_sessions, comparison_messages, users, credit_transactions, question_sets. Plus drizzle-zod insert schemas and inferred TS types.
+shared/schema.ts  | Drizzle pgTable definitions for documents, chunks, chat/comparison sessions and messages, anonymous visitors, and question sets, plus inferred validation types.
 
 
 PART 4: DATABASE SCHEMA
@@ -457,8 +450,7 @@ chat_sessions         | id, document_id, user_id, created_at
 chat_messages         | id, session_id, role ('user'|'assistant'), content, timestamp
 comparison_sessions   | id, document_a_id, document_b_id, user_id, created_at
 comparison_messages   | id, session_id, role, content, timestamp
-users                 | id, username (unique), password, credits, created_at
-credit_transactions   | id, user_id, amount, type ('purchase'|'usage'|'refund'), description, [created_at]
+users                 | id, username (unique), password, created_at
 question_sets         | id, user_id, document_id, title, questions (JSON), created_at, updated_at
 
 Migration management: `npm run db:push` (drizzle-kit push). Schema source of truth: shared/schema.ts.
@@ -466,17 +458,8 @@ Migration management: `npm run db:push` (drizzle-kit push). Schema source of tru
 
 PART 5: API ENDPOINTS SUMMARY
 
-Authentication
-  POST   /api/auth/register             - Create user account
-  POST   /api/auth/login                - Login (session cookie)
-  POST   /api/auth/logout               - Logout
-  GET    /api/auth/me                   - Current user (200 or 401)
-
-Credits & Payments
-  GET    /api/credits/transactions      - List transactions
-  POST   /api/credits/add               - Add credits (admin/manual)
-  POST   /api/credits/deduct            - Deduct credits (per AI call)
-  POST   /api/create-payment-intent     - Stripe PaymentIntent
+Anonymous Workspace
+  POST   /api/session                   - Restore or create the browser's persistent anonymous workspace
 
 Documents
   POST   /api/upload                    - Upload PDF/DOCX/TXT (multipart)
@@ -670,7 +653,6 @@ ENVIRONMENT VARIABLES (all configured via Replit Secrets)
   PERPLEXITY_API_KEY    - Optional alternative provider
   AZURE_SPEECH_KEY      - Required for podcast audio synthesis
   AZURE_SPEECH_REGION   - Required for podcast audio synthesis
-  STRIPE_SECRET_KEY     - Optional, for credit purchases
   SENDGRID_API_KEY      - Optional, for email (stub currently)
 
 

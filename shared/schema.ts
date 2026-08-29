@@ -108,19 +108,7 @@ export const users = pgTable("users", {
   id: serial("id").primaryKey(),
   username: text("username").notNull().unique(),
   password: text("password").notNull(),
-  credits: integer("credits").default(0).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
-
-export const creditTransactions = pgTable("credit_transactions", {
-  id: serial("id").primaryKey(),
-  userId: integer("user_id").references(() => users.id).notNull(),
-  amount: integer("amount").notNull(),
-  type: text("type").notNull(),
-  description: text("description").notNull(),
-  balanceAfter: integer("balance_after").notNull(),
-  paymentIntentId: text("payment_intent_id"),
-  timestamp: timestamp("timestamp").defaultNow().notNull(),
 });
 
 export const userSessions = pgTable("user_sessions", {
@@ -154,13 +142,7 @@ export type QuestionSet = typeof questionSets.$inferSelect;
 
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
-  credits: true,
   createdAt: true,
-});
-
-export const insertCreditTransactionSchema = createInsertSchema(creditTransactions).omit({
-  id: true,
-  timestamp: true,
 });
 
 export const insertUserSessionSchema = createInsertSchema(userSessions).omit({
@@ -170,7 +152,5 @@ export const insertUserSessionSchema = createInsertSchema(userSessions).omit({
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
-export type InsertCreditTransaction = z.infer<typeof insertCreditTransactionSchema>;
-export type CreditTransaction = typeof creditTransactions.$inferSelect;
 export type InsertUserSession = z.infer<typeof insertUserSessionSchema>;
 export type UserSession = typeof userSessions.$inferSelect;
