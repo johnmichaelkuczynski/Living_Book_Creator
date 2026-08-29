@@ -39,136 +39,13 @@ import { generateStructuredDiagram } from "./services/structuredDiagramService";
 import { generateTractatusTree } from "./services/tractatusTreeService";
 import { generateComparativeDiagram } from "./services/twoDocComparativeDiagramService";
 import crypto from "crypto";
-import Stripe from "stripe";
 import { registerGoogleAuthRoutes } from "./googleAuthRoutes";
 import { registerBigDocTractatusRoutes, startBigDocTractatusWorker } from "./bigDoc/tractatus";
 import { enforceAnonymousAiTrial } from "./aiTrialGate";
 
-// Initialize Stripe
-if (!process.env.STRIPE_SECRET_KEY) {
-  console.warn('Warning: STRIPE_SECRET_KEY not set. Payment features will not work.');
-}
-const stripe = process.env.STRIPE_SECRET_KEY 
-  ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-08-27.basil" })
-  : null;
-
 // Helper function to generate secure session token
 function generateSessionToken(): string {
   return crypto.randomBytes(32).toString('hex');
-}
-
-// SECURITY: Server-side pricing tiers - single source of truth
-const ZHI_TIERS = {
-  'zhi-1': {
-    name: 'ZHI 1',
-    packages: {
-      '5': { price: 5, credits: 4275000 },
-      '10': { price: 10, credits: 8977500 },
-      '25': { price: 25, credits: 23512500 },
-      '50': { price: 50, credits: 51300000 },
-      '100': { price: 100, credits: 115425000 },
-    }
-  },
-  'zhi-2': {
-    name: 'ZHI 2',
-    packages: {
-      '5': { price: 5, credits: 106840 },
-      '10': { price: 10, credits: 224360 },
-      '25': { price: 25, credits: 587625 },
-      '50': { price: 50, credits: 1282100 },
-      '100': { price: 100, credits: 2883400 },
-    }
-  },
-  'zhi-3': {
-    name: 'ZHI 3',
-    packages: {
-      '5': { price: 5, credits: 702000 },
-      '10': { price: 10, credits: 1474200 },
-      '25': { price: 25, credits: 3861000 },
-      '50': { price: 50, credits: 8424000 },
-      '100': { price: 100, credits: 18954000 },
-    }
-  },
-  'zhi-4': {
-    name: 'ZHI 4',
-    packages: {
-      '5': { price: 5, credits: 6410255 },
-      '10': { price: 10, credits: 13461530 },
-      '25': { price: 25, credits: 35256400 },
-      '50': { price: 50, credits: 76923050 },
-      '100': { price: 100, credits: 173176900 },
-    }
-  },
-  'zhi-5': {
-    name: 'ZHI 5 (Grok)',
-    packages: {
-      '5': { price: 5, credits: 833333 },
-      '10': { price: 10, credits: 1750000 },
-      '25': { price: 25, credits: 4583333 },
-      '50': { price: 50, credits: 10000000 },
-      '100': { price: 100, credits: 22500000 },
-    }
-  },
-} as const;
-
-// Helper function to check and deduct credits for AI operations
-async function deductCreditsForOperation(
-  sessionToken: string | undefined,
-  wordCount: number,
-  description: string
-): Promise<{ success: boolean; error?: string; newBalance?: number }> {
-  if (!sessionToken) {
-    // Guest users can use the app without credits
-    return { success: true };
-  }
-
-  try {
-    const session = await storage.getUserSession(sessionToken);
-    if (!session) {
-      // Invalid session, but allow guest access
-      return { success: true };
-    }
-
-    const user = await storage.getUser(session.userId);
-    if (!user) {
-      return { success: true };
-    }
-
-    // Special debug user: jmk (case insensitive) - unlimited credits, no deduction
-    if (user.username.toLowerCase() === 'jmk') {
-      return { success: true, newBalance: user.credits };
-    }
-
-    // Calculate cost: 1 credit per word
-    const cost = wordCount;
-
-    // Check if user has enough credits
-    if (user.credits < cost) {
-      return { 
-        success: false, 
-        error: `Insufficient credits. You need ${cost.toLocaleString()} credits but have ${user.credits.toLocaleString()}.` 
-      };
-    }
-
-    // Deduct credits
-    const newBalance = user.credits - cost;
-    await storage.updateUser(user.id, { credits: newBalance });
-
-    // Record transaction
-    await storage.createCreditTransaction({
-      userId: user.id,
-      amount: -cost,
-      type: 'usage',
-      description: description,
-      balanceAfter: newBalance
-    });
-
-    return { success: true, newBalance };
-  } catch (error) {
-    console.error('Credit deduction error:', error);
-    // On error, allow operation to proceed (don't block users on credit system failures)
-    return { success: true };
-  }
 }
 
 // Helper function to clean markup symbols and metadata from AI responses
@@ -260,7 +137,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const existingUser = existingSession ? await storage.getUser(existingSession.userId) : undefined;
         if (existingSession && existingUser) {
           return res.json({
-            user: { id: existingUser.id, username: existingUser.username, credits: existingUser.credits },
+            user: { id: existingUser.id, username: existingUser.username },
             sessionToken: existingToken,
           });
         }
@@ -272,252 +149,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         username: `visitor-${visitorId}`,
         password: generateSessionToken(),
       });
-      await storage.updateUser(user.id, { credits: 999999999 });
-      user.credits = 999999999;
       await storage.createUserSession({
         userId: user.id,
         sessionToken,
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
       res.json({
-        user: { id: user.id, username: user.username, credits: user.credits },
+        user: { id: user.id, username: user.username },
         sessionToken,
       });
     } catch (error) {
       console.error("Anonymous session error:", error);
       res.status(500).json({ error: error instanceof Error ? error.message : "Failed to initialize visitor workspace" });
-    }
-  });
-  
-  // Credit Management Routes
-  
-  // Create Stripe checkout session for credit purchase
-  app.post("/api/create-payment-intent", async (req, res) => {
-    try {
-      if (!stripe) {
-        return res.status(500).json({ error: "Payment system not configured" });
-      }
-
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Visitor workspace unavailable" });
-      }
-      
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      
-      // SECURITY: Client only sends tier and package IDs, server looks up the actual prices
-      const { tierId, packagePrice } = req.body;
-      
-      if (!tierId || !packagePrice) {
-        return res.status(400).json({ error: "Tier ID and package price required" });
-      }
-      
-      // Look up the tier and package from our server-side pricing table
-      const tier = ZHI_TIERS[tierId as keyof typeof ZHI_TIERS];
-      if (!tier) {
-        return res.status(400).json({ error: "Invalid tier ID" });
-      }
-      
-      const pkg = tier.packages[packagePrice.toString() as keyof typeof tier.packages];
-      if (!pkg) {
-        return res.status(400).json({ error: "Invalid package price" });
-      }
-      
-      // SECURITY: Use server-side values only - never trust client
-      const amount = pkg.price;
-      const credits = pkg.credits;
-      const description = `${tier.name} - $${amount} package`;
-      
-      // Create payment intent with server-verified values
-      const paymentIntent = await stripe.paymentIntents.create({
-        amount: Math.round(amount * 100), // Convert dollars to cents
-        currency: "usd",
-        metadata: {
-          userId: session.userId.toString(),
-          credits: credits.toString(),
-          price: amount.toString(),
-          tierId: tierId,
-          description: description
-        }
-      });
-      
-      console.log(`💳 Payment intent created: User ${session.userId} - ${credits.toLocaleString()} credits for $${amount}`);
-      
-      res.json({ clientSecret: paymentIntent.client_secret });
-      
-    } catch (error) {
-      console.error("Create payment intent error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to create payment intent" 
-      });
-    }
-  });
-  
-  // Add credits after successful payment (called from frontend after Stripe confirms payment)
-  app.post("/api/credits/add", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Visitor workspace unavailable" });
-      }
-      
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      
-      const { paymentIntentId } = req.body;
-      
-      if (!paymentIntentId) {
-        return res.status(400).json({ error: "Payment intent ID required" });
-      }
-      
-      if (!stripe) {
-        return res.status(500).json({ error: "Payment system not configured" });
-      }
-      
-      // SECURITY: Check if this payment intent has already been used (prevent replay attacks)
-      const existingTransaction = await storage.getCreditTransactionByPaymentIntentId(paymentIntentId);
-      if (existingTransaction) {
-        console.warn(`⚠️ Replay attack detected: Payment intent ${paymentIntentId} already used by user ${session.userId}`);
-        return res.status(400).json({ 
-          error: "This payment has already been processed",
-          credits: existingTransaction.balanceAfter 
-        });
-      }
-      
-      // SECURITY: Get credit amount from Stripe metadata, NOT from client request
-      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-      
-      if (paymentIntent.status !== 'succeeded') {
-        return res.status(400).json({ error: "Payment not completed" });
-      }
-      
-      // Verify the payment belongs to this user
-      if (paymentIntent.metadata.userId !== session.userId.toString()) {
-        return res.status(403).json({ error: "Payment verification failed" });
-      }
-      
-      // Extract credits from payment metadata (set during payment intent creation)
-      const credits = parseInt(paymentIntent.metadata.credits || '0');
-      const description = paymentIntent.metadata.description || 'Credit purchase';
-      
-      if (!credits || credits <= 0) {
-        return res.status(400).json({ error: "Invalid payment metadata" });
-      }
-      
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
-      
-      const newBalance = user.credits + credits;
-      await storage.updateUser(user.id, { credits: newBalance });
-      
-      await storage.createCreditTransaction({
-        userId: user.id,
-        amount: credits,
-        type: 'purchase',
-        description: description,
-        balanceAfter: newBalance,
-        paymentIntentId: paymentIntentId // SECURITY: Track payment intent to prevent replay
-      });
-      
-      console.log(`✅ Credits added: User ${user.id} purchased ${credits} credits for $${paymentIntent.amount / 100}`);
-      
-      res.json({
-        credits: newBalance,
-        added: credits
-      });
-      
-    } catch (error) {
-      console.error("Add credits error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to add credits" 
-      });
-    }
-  });
-  
-  // Deduct credits (for AI operations)
-  app.post("/api/credits/deduct", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Visitor workspace unavailable" });
-      }
-      
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      
-      const { amount, description } = req.body;
-      
-      if (!amount || amount <= 0) {
-        return res.status(400).json({ error: "Invalid amount" });
-      }
-      
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
-      
-      if (user.credits < amount) {
-        return res.status(402).json({ error: "Insufficient credits" });
-      }
-      
-      const newBalance = user.credits - amount;
-      await storage.updateUser(user.id, { credits: newBalance });
-      
-      await storage.createCreditTransaction({
-        userId: user.id,
-        amount: -amount,
-        type: 'usage',
-        description: description || 'AI operation',
-        balanceAfter: newBalance
-      });
-      
-      res.json({
-        credits: newBalance,
-        deducted: amount
-      });
-      
-    } catch (error) {
-      console.error("Deduct credits error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to deduct credits" 
-      });
-    }
-  });
-  
-  // Get credit transactions
-  app.get("/api/credits/transactions", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Visitor workspace unavailable" });
-      }
-      
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      
-      const transactions = await storage.getCreditTransactions(session.userId);
-      res.json(transactions);
-      
-    } catch (error) {
-      console.error("Get transactions error:", error);
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to get transactions" 
-      });
     }
   });
   
@@ -743,12 +386,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         answers.push({ question, answer });
       }
       
-      // Deduct credits if user is logged in
-      if (sessionToken) {
-        const totalWords = answers.reduce((sum, a) => sum + a.answer.split(/\s+/).length, 0);
-        await deductCreditsForOperation(sessionToken, totalWords, 'Question set generation');
-      }
-      
       res.json({ answers });
       
     } catch (error) {
@@ -855,11 +492,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (i < questions.length - 1) {
         await new Promise(resolve => setTimeout(resolve, 100));
       }
-    }
-    
-    // Deduct credits if user is logged in
-    if (sessionToken) {
-      await deductCreditsForOperation(sessionToken, totalWords, 'Question set generation (streaming)');
     }
     
     // Send completion event
@@ -1801,28 +1433,8 @@ Remember previous messages in our conversation and maintain continuity. Be conci
       // Clean AI response of markup symbols
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
       
-      // Calculate word count for credit deduction
-      const wordCount = cleanedResponse.split(/\s+/).filter(word => word.length > 0).length;
-      
-      // Deduct credits for logged-in users
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Contextual chat (${wordCount} words)`
-      );
-      
-      if (!creditResult.success) {
-        return res.status(402).json({ 
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
-      
       res.json({
-        response: cleanedResponse,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        response: cleanedResponse
       });
       
     } catch (error) {
@@ -1912,24 +1524,6 @@ Remember previous messages in our conversation and maintain continuity. Be conci
       // Clean AI response of markup symbols
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
       
-      // Calculate word count for credit deduction
-      const wordCount = cleanedResponse.split(/\s+/).filter(word => word.length > 0).length;
-      
-      // Deduct credits for logged-in users
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Chat message (${wordCount} words)`
-      );
-      
-      if (!creditResult.success) {
-        return res.status(402).json({ 
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
-      
       // Save AI response
       const aiMessageData = {
         sessionId: session.id,
@@ -1943,9 +1537,7 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        timestamp: savedAiMessage.timestamp
       });
       
     } catch (error) {
@@ -2080,24 +1672,6 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
       // Clean AI response of markup symbols
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
       
-      // Calculate word count for credit deduction
-      const wordCount = cleanedResponse.split(/\s+/).filter(word => word.length > 0).length;
-      
-      // Deduct credits for logged-in users
-      const sessionToken = req.headers.authorization?.replace('Bearer ', '');
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Chat with document (${wordCount} words)`
-      );
-      
-      if (!creditResult.success) {
-        return res.status(402).json({ 
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
-      
       // Save AI response
       const aiMessageData = {
         sessionId: session.id,
@@ -2111,9 +1685,7 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        timestamp: savedAiMessage.timestamp
       });
       
     } catch (error) {
@@ -3487,6 +3059,10 @@ Follow the custom instructions provided while creating an engaging conversation 
       console.error('Error generating full document from outline:', error);
       res.status(500).json({ error: 'Failed to generate full document' });
     }
+  });
+
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "API endpoint not found" });
   });
 
   const httpServer = createServer(app);

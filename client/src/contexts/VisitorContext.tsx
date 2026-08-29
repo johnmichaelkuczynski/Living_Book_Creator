@@ -3,14 +3,12 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 interface Visitor {
   id: number;
   username: string;
-  credits: number;
 }
 
 interface VisitorContextType {
   user: Visitor | null;
   isLoading: boolean;
   refreshUser: () => Promise<void>;
-  updateCredits: (newBalance: number) => void;
 }
 
 const VisitorContext = createContext<VisitorContextType | undefined>(undefined);
@@ -49,12 +47,8 @@ export function VisitorProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const updateCredits = (newBalance: number) => {
-    setUser((current) => current ? { ...current, credits: newBalance } : current);
-  };
-
   return (
-    <VisitorContext.Provider value={{ user, isLoading, refreshUser, updateCredits }}>
+    <VisitorContext.Provider value={{ user, isLoading, refreshUser }}>
       {children}
     </VisitorContext.Provider>
   );

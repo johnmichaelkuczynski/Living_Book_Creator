@@ -6,7 +6,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { MessageSquare, Send, X, ChevronRight, Bot, User, Trash2, Copy } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { useVisitor } from '@/contexts/VisitorContext';
 import { apiRequest } from '@/lib/queryClient';
 
 interface Message {
@@ -36,8 +35,6 @@ export default function ChatSidePanel({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { toast } = useToast();
-  const { user, updateCredits } = useVisitor();
-
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -95,22 +92,12 @@ export default function ChatSidePanel({
 
       setMessages(prev => [...prev, assistantMessage]);
 
-      // Update credits if provided
-      if (data.newBalance !== undefined) {
-        updateCredits(data.newBalance);
-      }
-
     } catch (error: any) {
       console.error('Chat error:', error);
       
-      let errorMessage = "Failed to get response. Please try again.";
-      if (error.message?.includes("Insufficient credits")) {
-        errorMessage = "You don't have enough credits. Please add more credits to continue.";
-      }
-      
       toast({
         title: "Chat Error",
-        description: errorMessage,
+        description: "Failed to get response. Please try again.",
         variant: "destructive",
       });
       

@@ -15,14 +15,12 @@ __export(schema_exports, {
   chatSessions: () => chatSessions,
   comparisonMessages: () => comparisonMessages,
   comparisonSessions: () => comparisonSessions,
-  creditTransactions: () => creditTransactions,
   documentChunks: () => documentChunks,
   documents: () => documents,
   insertChatMessageSchema: () => insertChatMessageSchema,
   insertChatSessionSchema: () => insertChatSessionSchema,
   insertComparisonMessageSchema: () => insertComparisonMessageSchema,
   insertComparisonSessionSchema: () => insertComparisonSessionSchema,
-  insertCreditTransactionSchema: () => insertCreditTransactionSchema,
   insertDocumentChunkSchema: () => insertDocumentChunkSchema,
   insertDocumentSchema: () => insertDocumentSchema,
   insertQuestionSetSchema: () => insertQuestionSetSchema,
@@ -34,7 +32,7 @@ __export(schema_exports, {
 });
 import { pgTable, text, serial, integer, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
-var documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, users, creditTransactions, userSessions, questionSets, insertQuestionSetSchema, insertUserSchema, insertCreditTransactionSchema, insertUserSessionSchema;
+var documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, users, userSessions, questionSets, insertQuestionSetSchema, insertUserSchema, insertUserSessionSchema;
 var init_schema = __esm({
   "shared/schema.ts"() {
     "use strict";
@@ -121,20 +119,7 @@ var init_schema = __esm({
       id: serial("id").primaryKey(),
       username: text("username").notNull().unique(),
       password: text("password").notNull(),
-      credits: integer("credits").default(0).notNull(),
       createdAt: timestamp("created_at").defaultNow().notNull()
-    });
-    creditTransactions = pgTable("credit_transactions", {
-      id: serial("id").primaryKey(),
-      userId: integer("user_id").references(() => users.id).notNull(),
-      amount: integer("amount").notNull(),
-      type: text("type").notNull(),
-      // 'purchase', 'usage', 'refund'
-      description: text("description").notNull(),
-      balanceAfter: integer("balance_after").notNull(),
-      paymentIntentId: text("payment_intent_id"),
-      // For tracking Stripe payments (prevents replay attacks)
-      timestamp: timestamp("timestamp").defaultNow().notNull()
     });
     userSessions = pgTable("user_sessions", {
       id: serial("id").primaryKey(),
@@ -164,12 +149,7 @@ var init_schema = __esm({
     });
     insertUserSchema = createInsertSchema(users).omit({
       id: true,
-      credits: true,
       createdAt: true
-    });
-    insertCreditTransactionSchema = createInsertSchema(creditTransactions).omit({
-      id: true,
-      timestamp: true
     });
     insertUserSessionSchema = createInsertSchema(userSessions).omit({
       id: true,
@@ -207,7 +187,6 @@ var init_storage = __esm({
     MemStorage = class {
       users;
       userSessions;
-      creditTransactions;
       documents;
       chatSessions;
       chatMessages;
@@ -215,7 +194,6 @@ var init_storage = __esm({
       comparisonMessages;
       currentUserId;
       currentUserSessionId;
-      currentCreditTransactionId;
       currentDocumentId;
       currentSessionId;
       currentMessageId;
@@ -224,7 +202,6 @@ var init_storage = __esm({
       constructor() {
         this.users = /* @__PURE__ */ new Map();
         this.userSessions = /* @__PURE__ */ new Map();
-        this.creditTransactions = /* @__PURE__ */ new Map();
         this.documents = /* @__PURE__ */ new Map();
         this.chatSessions = /* @__PURE__ */ new Map();
         this.chatMessages = /* @__PURE__ */ new Map();
@@ -232,7 +209,6 @@ var init_storage = __esm({
         this.comparisonMessages = /* @__PURE__ */ new Map();
         this.currentUserId = 1;
         this.currentUserSessionId = 1;
-        this.currentCreditTransactionId = 1;
         this.currentDocumentId = 1;
         this.currentSessionId = 1;
         this.currentMessageId = 1;
@@ -247,7 +223,6 @@ var init_storage = __esm({
           username: "jmk",
           password: "",
           // Retained for compatibility with the existing database schema
-          credits: 999999999,
           createdAt: /* @__PURE__ */ new Date()
         };
         this.users.set(1, debugUser);
@@ -342,25 +317,6 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
             this.userSessions.delete(token);
           }
         }
-      }
-      async createCreditTransaction(insertTransaction) {
-        const id2 = this.currentCreditTransactionId++;
-        const transaction = {
-          ...insertTransaction,
-          id: id2,
-          paymentIntentId: insertTransaction.paymentIntentId ?? null,
-          timestamp: /* @__PURE__ */ new Date()
-        };
-        this.creditTransactions.set(id2, transaction);
-        return transaction;
-      }
-      async getCreditTransactions(userId) {
-        return Array.from(this.creditTransactions.values()).filter((transaction) => transaction.userId === userId).sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-      }
-      async getCreditTransactionByPaymentIntentId(paymentIntentId) {
-        return Array.from(this.creditTransactions.values()).find(
-          (transaction) => transaction.paymentIntentId === paymentIntentId
-        );
       }
       async createDocument(insertDocument) {
         const id2 = this.currentDocumentId++;
@@ -4420,7 +4376,6 @@ async function generateComparativeDiagram(textA, textB, titleA, titleB) {
 
 // server/routes.ts
 import crypto6 from "crypto";
-import Stripe from "stripe";
 
 // server/googleAuthRoutes.ts
 import crypto2 from "crypto";
@@ -5910,102 +5865,8 @@ async function enforceAnonymousAiTrial(req, res, next) {
 }
 
 // server/routes.ts
-if (!process.env.STRIPE_SECRET_KEY) {
-  console.warn("Warning: STRIPE_SECRET_KEY not set. Payment features will not work.");
-}
-var stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-08-27.basil" }) : null;
 function generateSessionToken() {
   return crypto6.randomBytes(32).toString("hex");
-}
-var ZHI_TIERS = {
-  "zhi-1": {
-    name: "ZHI 1",
-    packages: {
-      "5": { price: 5, credits: 4275e3 },
-      "10": { price: 10, credits: 8977500 },
-      "25": { price: 25, credits: 23512500 },
-      "50": { price: 50, credits: 513e5 },
-      "100": { price: 100, credits: 115425e3 }
-    }
-  },
-  "zhi-2": {
-    name: "ZHI 2",
-    packages: {
-      "5": { price: 5, credits: 106840 },
-      "10": { price: 10, credits: 224360 },
-      "25": { price: 25, credits: 587625 },
-      "50": { price: 50, credits: 1282100 },
-      "100": { price: 100, credits: 2883400 }
-    }
-  },
-  "zhi-3": {
-    name: "ZHI 3",
-    packages: {
-      "5": { price: 5, credits: 702e3 },
-      "10": { price: 10, credits: 1474200 },
-      "25": { price: 25, credits: 3861e3 },
-      "50": { price: 50, credits: 8424e3 },
-      "100": { price: 100, credits: 18954e3 }
-    }
-  },
-  "zhi-4": {
-    name: "ZHI 4",
-    packages: {
-      "5": { price: 5, credits: 6410255 },
-      "10": { price: 10, credits: 13461530 },
-      "25": { price: 25, credits: 35256400 },
-      "50": { price: 50, credits: 76923050 },
-      "100": { price: 100, credits: 173176900 }
-    }
-  },
-  "zhi-5": {
-    name: "ZHI 5 (Grok)",
-    packages: {
-      "5": { price: 5, credits: 833333 },
-      "10": { price: 10, credits: 175e4 },
-      "25": { price: 25, credits: 4583333 },
-      "50": { price: 50, credits: 1e7 },
-      "100": { price: 100, credits: 225e5 }
-    }
-  }
-};
-async function deductCreditsForOperation(sessionToken, wordCount, description) {
-  if (!sessionToken) {
-    return { success: true };
-  }
-  try {
-    const session = await storage.getUserSession(sessionToken);
-    if (!session) {
-      return { success: true };
-    }
-    const user = await storage.getUser(session.userId);
-    if (!user) {
-      return { success: true };
-    }
-    if (user.username.toLowerCase() === "jmk") {
-      return { success: true, newBalance: user.credits };
-    }
-    const cost = wordCount;
-    if (user.credits < cost) {
-      return {
-        success: false,
-        error: `Insufficient credits. You need ${cost.toLocaleString()} credits but have ${user.credits.toLocaleString()}.`
-      };
-    }
-    const newBalance = user.credits - cost;
-    await storage.updateUser(user.id, { credits: newBalance });
-    await storage.createCreditTransaction({
-      userId: user.id,
-      amount: -cost,
-      type: "usage",
-      description,
-      balanceAfter: newBalance
-    });
-    return { success: true, newBalance };
-  } catch (error) {
-    console.error("Credit deduction error:", error);
-    return { success: true };
-  }
 }
 function removeMarkupSymbols(text2) {
   let cleaned = text2.replace(/\*\*/g, "").replace(/\*/g, "").replace(/#{1,6}\s?/g, "").replace(/`{1,3}/g, "").replace(/^\s*[-\*\+]\s+/gm, "").replace(/^\s*\d+\.\s+/gm, "").replace(/\[([^\]]+)\]\([^\)]+\)/g, "$1").replace(/^\s*>\s?/gm, "").replace(/\|/g, " ").replace(/---+/g, "").replace(/\n{3,}/g, "\n\n").trim();
@@ -6062,7 +5923,7 @@ async function registerRoutes(app2) {
         const existingUser = existingSession ? await storage.getUser(existingSession.userId) : void 0;
         if (existingSession && existingUser) {
           return res.json({
-            user: { id: existingUser.id, username: existingUser.username, credits: existingUser.credits },
+            user: { id: existingUser.id, username: existingUser.username },
             sessionToken: existingToken
           });
         }
@@ -6073,193 +5934,18 @@ async function registerRoutes(app2) {
         username: `visitor-${visitorId}`,
         password: generateSessionToken()
       });
-      await storage.updateUser(user.id, { credits: 999999999 });
-      user.credits = 999999999;
       await storage.createUserSession({
         userId: user.id,
         sessionToken,
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1e3)
       });
       res.json({
-        user: { id: user.id, username: user.username, credits: user.credits },
+        user: { id: user.id, username: user.username },
         sessionToken
       });
     } catch (error) {
       console.error("Anonymous session error:", error);
       res.status(500).json({ error: error instanceof Error ? error.message : "Failed to initialize visitor workspace" });
-    }
-  });
-  app2.post("/api/create-payment-intent", async (req, res) => {
-    try {
-      if (!stripe) {
-        return res.status(500).json({ error: "Payment system not configured" });
-      }
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Visitor workspace unavailable" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const { tierId, packagePrice } = req.body;
-      if (!tierId || !packagePrice) {
-        return res.status(400).json({ error: "Tier ID and package price required" });
-      }
-      const tier = ZHI_TIERS[tierId];
-      if (!tier) {
-        return res.status(400).json({ error: "Invalid tier ID" });
-      }
-      const pkg = tier.packages[packagePrice.toString()];
-      if (!pkg) {
-        return res.status(400).json({ error: "Invalid package price" });
-      }
-      const amount = pkg.price;
-      const credits = pkg.credits;
-      const description = `${tier.name} - $${amount} package`;
-      const paymentIntent = await stripe.paymentIntents.create({
-        amount: Math.round(amount * 100),
-        // Convert dollars to cents
-        currency: "usd",
-        metadata: {
-          userId: session.userId.toString(),
-          credits: credits.toString(),
-          price: amount.toString(),
-          tierId,
-          description
-        }
-      });
-      console.log(`\u{1F4B3} Payment intent created: User ${session.userId} - ${credits.toLocaleString()} credits for $${amount}`);
-      res.json({ clientSecret: paymentIntent.client_secret });
-    } catch (error) {
-      console.error("Create payment intent error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to create payment intent"
-      });
-    }
-  });
-  app2.post("/api/credits/add", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Visitor workspace unavailable" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const { paymentIntentId } = req.body;
-      if (!paymentIntentId) {
-        return res.status(400).json({ error: "Payment intent ID required" });
-      }
-      if (!stripe) {
-        return res.status(500).json({ error: "Payment system not configured" });
-      }
-      const existingTransaction = await storage.getCreditTransactionByPaymentIntentId(paymentIntentId);
-      if (existingTransaction) {
-        console.warn(`\u26A0\uFE0F Replay attack detected: Payment intent ${paymentIntentId} already used by user ${session.userId}`);
-        return res.status(400).json({
-          error: "This payment has already been processed",
-          credits: existingTransaction.balanceAfter
-        });
-      }
-      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-      if (paymentIntent.status !== "succeeded") {
-        return res.status(400).json({ error: "Payment not completed" });
-      }
-      if (paymentIntent.metadata.userId !== session.userId.toString()) {
-        return res.status(403).json({ error: "Payment verification failed" });
-      }
-      const credits = parseInt(paymentIntent.metadata.credits || "0");
-      const description = paymentIntent.metadata.description || "Credit purchase";
-      if (!credits || credits <= 0) {
-        return res.status(400).json({ error: "Invalid payment metadata" });
-      }
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
-      const newBalance = user.credits + credits;
-      await storage.updateUser(user.id, { credits: newBalance });
-      await storage.createCreditTransaction({
-        userId: user.id,
-        amount: credits,
-        type: "purchase",
-        description,
-        balanceAfter: newBalance,
-        paymentIntentId
-        // SECURITY: Track payment intent to prevent replay
-      });
-      console.log(`\u2705 Credits added: User ${user.id} purchased ${credits} credits for $${paymentIntent.amount / 100}`);
-      res.json({
-        credits: newBalance,
-        added: credits
-      });
-    } catch (error) {
-      console.error("Add credits error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to add credits"
-      });
-    }
-  });
-  app2.post("/api/credits/deduct", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Visitor workspace unavailable" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const { amount, description } = req.body;
-      if (!amount || amount <= 0) {
-        return res.status(400).json({ error: "Invalid amount" });
-      }
-      const user = await storage.getUser(session.userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
-      if (user.credits < amount) {
-        return res.status(402).json({ error: "Insufficient credits" });
-      }
-      const newBalance = user.credits - amount;
-      await storage.updateUser(user.id, { credits: newBalance });
-      await storage.createCreditTransaction({
-        userId: user.id,
-        amount: -amount,
-        type: "usage",
-        description: description || "AI operation",
-        balanceAfter: newBalance
-      });
-      res.json({
-        credits: newBalance,
-        deducted: amount
-      });
-    } catch (error) {
-      console.error("Deduct credits error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to deduct credits"
-      });
-    }
-  });
-  app2.get("/api/credits/transactions", async (req, res) => {
-    try {
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      if (!sessionToken) {
-        return res.status(401).json({ error: "Visitor workspace unavailable" });
-      }
-      const session = await storage.getUserSession(sessionToken);
-      if (!session) {
-        return res.status(401).json({ error: "Invalid or expired session" });
-      }
-      const transactions = await storage.getCreditTransactions(session.userId);
-      res.json(transactions);
-    } catch (error) {
-      console.error("Get transactions error:", error);
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to get transactions"
-      });
     }
   });
   app2.get("/api/question-sets", async (req, res) => {
@@ -6451,10 +6137,6 @@ Question: ${question}`;
         }
         answers.push({ question, answer });
       }
-      if (sessionToken) {
-        const totalWords = answers.reduce((sum, a) => sum + a.answer.split(/\s+/).length, 0);
-        await deductCreditsForOperation(sessionToken, totalWords, "Question set generation");
-      }
       res.json({ answers });
     } catch (error) {
       console.error("Generate question set answers error:", error);
@@ -6558,9 +6240,6 @@ Question: ${question}`;
       if (i < questions.length - 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-    }
-    if (sessionToken) {
-      await deductCreditsForOperation(sessionToken, totalWords, "Question set generation (streaming)");
     }
     res.write(`data: ${JSON.stringify({ type: "complete", totalWords })}
 
@@ -7287,23 +6966,8 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
-      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Contextual chat (${wordCount} words)`
-      );
-      if (!creditResult.success) {
-        return res.status(402).json({
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
       res.json({
-        response: cleanedResponse,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        response: cleanedResponse
       });
     } catch (error) {
       console.error("Contextual chat error:", error);
@@ -7375,19 +7039,6 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
-      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Chat message (${wordCount} words)`
-      );
-      if (!creditResult.success) {
-        return res.status(402).json({
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
       const aiMessageData = {
         sessionId: session.id,
         role: "assistant",
@@ -7399,9 +7050,7 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        timestamp: savedAiMessage.timestamp
       });
     } catch (error) {
       console.error("Chat error:", error);
@@ -7503,19 +7152,6 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
-      const wordCount = cleanedResponse.split(/\s+/).filter((word) => word.length > 0).length;
-      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
-      const creditResult = await deductCreditsForOperation(
-        sessionToken,
-        wordCount,
-        `Chat with document (${wordCount} words)`
-      );
-      if (!creditResult.success) {
-        return res.status(402).json({
-          error: creditResult.error,
-          insufficientCredits: true
-        });
-      }
       const aiMessageData = {
         sessionId: session.id,
         role: "assistant",
@@ -7527,9 +7163,7 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp,
-        creditsUsed: wordCount,
-        newBalance: creditResult.newBalance
+        timestamp: savedAiMessage.timestamp
       });
     } catch (error) {
       console.error("Chat error:", error);
@@ -8565,6 +8199,9 @@ Follow the custom instructions provided while creating an engaging conversation 
       console.error("Error generating full document from outline:", error);
       res.status(500).json({ error: "Failed to generate full document" });
     }
+  });
+  app2.use("/api", (_req, res) => {
+    res.status(404).json({ error: "API endpoint not found" });
   });
   const httpServer = createServer(app2);
   return httpServer;

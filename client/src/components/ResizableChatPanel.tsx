@@ -5,7 +5,6 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MessageSquare, Send, Bot, User, Trash2, Copy, ChevronRight, ChevronLeft } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { useVisitor } from '@/contexts/VisitorContext';
 import { apiRequest } from '@/lib/queryClient';
 
 interface Message {
@@ -35,8 +34,6 @@ export default function ResizableChatPanel({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { toast } = useToast();
-  const { user, updateCredits } = useVisitor();
-
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -93,21 +90,12 @@ export default function ResizableChatPanel({
 
       setMessages(prev => [...prev, assistantMessage]);
 
-      if (data.newBalance !== undefined) {
-        updateCredits(data.newBalance);
-      }
-
     } catch (error: any) {
       console.error('Chat error:', error);
       
-      let errorMessage = "Failed to get response. Please try again.";
-      if (error.message?.includes("Insufficient credits")) {
-        errorMessage = "You don't have enough credits. Please add more credits to continue.";
-      }
-      
       toast({
         title: "Chat Error",
-        description: errorMessage,
+        description: "Failed to get response. Please try again.",
         variant: "destructive",
       });
       

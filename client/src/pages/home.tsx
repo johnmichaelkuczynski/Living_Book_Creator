@@ -11,8 +11,6 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
-import { useVisitor } from '@/contexts/VisitorContext';
-import { AddCreditsDialog } from '@/components/AddCreditsDialog';
 import FileUpload from '@/components/FileUpload';
 import SmartDocumentViewer from '@/components/SmartDocumentViewer';
 import ChunkedDocumentViewer from '@/components/ChunkedDocumentViewer';
@@ -94,9 +92,6 @@ export default function Home() {
   const chatSectionRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { user, updateCredits } = useVisitor();
-  const [showAddCreditsDialog, setShowAddCreditsDialog] = useState(false);
-
   // Simple client-side chunking function
   const chunkDocumentClient = (content: string, maxWords: number = 10000) => {
     const words = content.split(/\s+/).filter(word => word.length > 0);
@@ -1204,30 +1199,11 @@ Speaker 1: [dialogue]
               <Button variant="ghost" size="sm">
                 <Settings className="w-5 h-5" />
               </Button>
-              {user && (
-                <div className="flex items-center">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setShowAddCreditsDialog(true)}
-                    data-testid="button-add-credits"
-                    className="text-green-600 border-green-600 hover:bg-green-50"
-                  >
-                    + Add Credits
-                  </Button>
-                </div>
-              )}
             </div>
           </div>
         </div>
       </header>
       
-      <AddCreditsDialog 
-        open={showAddCreditsDialog} 
-        onOpenChange={setShowAddCreditsDialog}
-        onCreditsAdded={updateCredits}
-      />
-
       {/* Hidden file input */}
       <input
         type="file"
