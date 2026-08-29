@@ -208,6 +208,26 @@ export default function SuperFunctionsPage() {
   const [sectionPage, setSectionPage] = useState(0);
   const [sectionRange, setSectionRange] = useState("");
 
+  const startFresh = () => {
+    openSourceRequestRef.current += 1;
+    setOpenSourceId(null);
+    setChunks([]);
+    setSelectedChunkIds(new Set());
+    setSectionPage(0);
+    setSectionRange("");
+    setChunksLoading(false);
+    setDetail(null);
+    setLevel(1);
+    setFile(null);
+    setText("");
+    setTextTitle("");
+    setSourceMode("file");
+    setDragging(false);
+    setUploadProgress(0);
+    setError("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const selectJob = useCallback(async (id: string) => {
     try {
       const raw = await api<{
@@ -500,6 +520,7 @@ export default function SuperFunctionsPage() {
             <Link href="/diagnostic" className="rounded-md border border-purple-400 px-2.5 py-1.5 text-xs font-medium text-purple-700 hover:bg-purple-50">Diagnostic</Link>
             <Link href="/compare" className="rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Compare Docs</Link>
             <Link href="/formatter" className="rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Formatter</Link>
+             <Button size="sm" variant="outline" onClick={startFresh} disabled={uploading} className="h-8 shrink-0 border-gray-300 bg-white px-3 text-xs text-gray-700 hover:bg-gray-50"><RotateCcw className="mr-1.5 h-3.5 w-3.5" />Start Fresh</Button>
             <Button size="sm" onClick={() => fileRef.current?.click()} disabled={uploading} className="h-8 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700"><FileText className="mr-1.5 h-3.5 w-3.5" />Upload Document</Button>
             <Button variant="ghost" size="sm" aria-label="Information" className="h-8 w-8 shrink-0 p-0"><Info className="h-4 w-4" /></Button>
             <Button variant="ghost" size="sm" aria-label="Settings" className="h-8 w-8 shrink-0 p-0"><Settings className="h-4 w-4" /></Button>
