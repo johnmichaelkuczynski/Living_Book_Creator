@@ -1,4 +1,4 @@
-import { documents, chatSessions, chatMessages, comparisonSessions, comparisonMessages, users, userSessions, questionSets, type Document, type ChatSession, type ChatMessage, type ComparisonSession, type ComparisonMessage, type User, type UserSession, type QuestionSet, type InsertDocument, type InsertChatSession, type InsertChatMessage, type InsertComparisonSession, type InsertComparisonMessage, type InsertUser, type InsertUserSession, type InsertQuestionSet } from "@shared/schema";
+import { documents, chatSessions, chatMessages, comparisonSessions, comparisonMessages, users, userSessions, questionSets, type Document, type ChatSession, type ChatMessage, type ComparisonSession, type ComparisonMessage, type User, type UserSession, type QuestionSet, type CreditTransaction, type InsertDocument, type InsertChatSession, type InsertChatMessage, type InsertComparisonSession, type InsertComparisonMessage, type InsertUser, type InsertUserSession, type InsertQuestionSet, type InsertCreditTransaction } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc } from "drizzle-orm";
 
@@ -14,6 +14,10 @@ export interface IStorage {
   getUserSession(sessionToken: string): Promise<UserSession | undefined>;
   deleteUserSession(sessionToken: string): Promise<void>;
   deleteExpiredSessions(): Promise<void>;
+
+  createCreditTransaction(transaction: InsertCreditTransaction): Promise<CreditTransaction>;
+  getCreditTransactions(userId: number): Promise<CreditTransaction[]>;
+  getCreditTransactionByPaymentIntentId(paymentIntentId: string): Promise<CreditTransaction | undefined>;
   
   // Document methods
   createDocument(document: InsertDocument): Promise<Document>;
@@ -55,6 +59,7 @@ export class MemStorage implements IStorage {
   private chatMessages: Map<number, ChatMessage>;
   private comparisonSessions: Map<number, ComparisonSession>;
   private comparisonMessages: Map<number, ComparisonMessage>;
+  private creditTransactions: Map<number, CreditTransaction>;
   private currentUserId: number;
   private currentUserSessionId: number;
   private currentDocumentId: number;
@@ -62,6 +67,7 @@ export class MemStorage implements IStorage {
   private currentMessageId: number;
   private currentComparisonSessionId: number;
   private currentComparisonMessageId: number;
+  private currentCreditTransactionId: number;
 
   constructor() {
     this.users = new Map();
@@ -71,6 +77,7 @@ export class MemStorage implements IStorage {
     this.chatMessages = new Map();
     this.comparisonSessions = new Map();
     this.comparisonMessages = new Map();
+    this.creditTransactions = new Map();
     this.currentUserId = 1;
     this.currentUserSessionId = 1;
     this.currentDocumentId = 1;
@@ -78,6 +85,7 @@ export class MemStorage implements IStorage {
     this.currentMessageId = 1;
     this.currentComparisonSessionId = 1;
     this.currentComparisonMessageId = 1;
+    this.currentCreditTransactionId = 1;
     
     // Add debug user for development/testing
     this.addDebugUser();
@@ -92,6 +100,7 @@ export class MemStorage implements IStorage {
       id: 1,
       username: 'jmk',
       password: '', // Retained for compatibility with the existing database schema
+      credits: 999999999,
       createdAt: new Date()
     };
     
@@ -200,6 +209,29 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
         this.userSessions.delete(token);
       }
     }
+  }
+
+  async createCreditTransaction(insertTransaction: InsertCreditTransaction): Promise<CreditTransaction> {
+    const transaction: CreditTransaction = {
+      ...insertTransaction,
+      id: this.currentCreditTransactionId++,
+      paymentIntentId: insertTransaction.paymentIntentId ?? null,
+      timestamp: new Date(),
+    };
+    this.creditTransactions.set(transaction.id, transaction);
+    return transaction;
+  }
+
+  async getCreditTransactions(userId: number): Promise<CreditTransaction[]> {
+    return Array.from(this.creditTransactions.values())
+      .filter(transaction => transaction.userId === userId)
+      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+  }
+
+  async getCreditTransactionByPaymentIntentId(paymentIntentId: string): Promise<CreditTransaction | undefined> {
+    return Array.from(this.creditTransactions.values()).find(
+      transaction => transaction.paymentIntentId === paymentIntentId,
+    );
   }
 
   async createDocument(insertDocument: InsertDocument): Promise<Document> {

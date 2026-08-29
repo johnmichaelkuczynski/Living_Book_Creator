@@ -31,11 +31,15 @@ import ResizableChatPanel from '@/components/ResizableChatPanel';
 import QuestionSetModal from '@/components/QuestionSetModal';
 import StructuredDiagramModal from '@/components/StructuredDiagramModal';
 import TractatusTreeModal from '@/components/TractatusTreeModal';
+import { AddCreditsDialog } from '@/components/AddCreditsDialog';
+import { useVisitor } from '@/contexts/VisitorContext';
 
 import LoadingIndicator from '@/components/LoadingIndicator';
 // Import chunkDocument function - we'll implement a client-side version
 
 export default function Home() {
+  const { user, updateCredits } = useVisitor();
+  const [showAddCreditsDialog, setShowAddCreditsDialog] = useState(false);
   const [currentDocument, setCurrentDocument] = useState<any>(null);
   const [documentChunks, setDocumentChunks] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -1137,6 +1141,17 @@ Speaker 1: [dialogue]
 
             </div>
             <div className="flex items-center space-x-4">
+              {user && (
+                <div className="flex items-center gap-2">
+                  <div className="text-right">
+                    <div className="text-sm font-medium text-gray-700">Credit Balance</div>
+                    <div className="text-xs font-semibold text-blue-600" data-testid="text-credits">{user.credits.toLocaleString()} credits</div>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setShowAddCreditsDialog(true)} data-testid="button-add-credits">
+                    + Add Credits
+                  </Button>
+                </div>
+              )}
               <Button
                 variant="outline"
                 onClick={() => window.location.href = '/big-doc'}
@@ -1205,6 +1220,7 @@ Speaker 1: [dialogue]
       </header>
       
       {/* Hidden file input */}
+      <AddCreditsDialog open={showAddCreditsDialog} onOpenChange={setShowAddCreditsDialog} onCreditsAdded={updateCredits} />
       <input
         type="file"
         ref={fileInputRef}

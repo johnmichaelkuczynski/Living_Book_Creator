@@ -15,12 +15,14 @@ __export(schema_exports, {
   chatSessions: () => chatSessions,
   comparisonMessages: () => comparisonMessages,
   comparisonSessions: () => comparisonSessions,
+  creditTransactions: () => creditTransactions,
   documentChunks: () => documentChunks,
   documents: () => documents,
   insertChatMessageSchema: () => insertChatMessageSchema,
   insertChatSessionSchema: () => insertChatSessionSchema,
   insertComparisonMessageSchema: () => insertComparisonMessageSchema,
   insertComparisonSessionSchema: () => insertComparisonSessionSchema,
+  insertCreditTransactionSchema: () => insertCreditTransactionSchema,
   insertDocumentChunkSchema: () => insertDocumentChunkSchema,
   insertDocumentSchema: () => insertDocumentSchema,
   insertQuestionSetSchema: () => insertQuestionSetSchema,
@@ -32,7 +34,7 @@ __export(schema_exports, {
 });
 import { pgTable, text, serial, integer, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
-var documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, users, userSessions, questionSets, insertQuestionSetSchema, insertUserSchema, insertUserSessionSchema;
+var documents, documentChunks, chatSessions, comparisonSessions, comparisonMessages, chatMessages, insertDocumentSchema, insertChatSessionSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema, insertDocumentChunkSchema, users, creditTransactions, userSessions, questionSets, insertQuestionSetSchema, insertUserSchema, insertCreditTransactionSchema, insertUserSessionSchema;
 var init_schema = __esm({
   "shared/schema.ts"() {
     "use strict";
@@ -119,7 +121,18 @@ var init_schema = __esm({
       id: serial("id").primaryKey(),
       username: text("username").notNull().unique(),
       password: text("password").notNull(),
+      credits: integer("credits").default(0).notNull(),
       createdAt: timestamp("created_at").defaultNow().notNull()
+    });
+    creditTransactions = pgTable("credit_transactions", {
+      id: serial("id").primaryKey(),
+      userId: integer("user_id").references(() => users.id).notNull(),
+      amount: integer("amount").notNull(),
+      type: text("type").notNull(),
+      description: text("description").notNull(),
+      balanceAfter: integer("balance_after").notNull(),
+      paymentIntentId: text("payment_intent_id"),
+      timestamp: timestamp("timestamp").defaultNow().notNull()
     });
     userSessions = pgTable("user_sessions", {
       id: serial("id").primaryKey(),
@@ -149,7 +162,12 @@ var init_schema = __esm({
     });
     insertUserSchema = createInsertSchema(users).omit({
       id: true,
+      credits: true,
       createdAt: true
+    });
+    insertCreditTransactionSchema = createInsertSchema(creditTransactions).omit({
+      id: true,
+      timestamp: true
     });
     insertUserSessionSchema = createInsertSchema(userSessions).omit({
       id: true,
@@ -192,6 +210,7 @@ var init_storage = __esm({
       chatMessages;
       comparisonSessions;
       comparisonMessages;
+      creditTransactions;
       currentUserId;
       currentUserSessionId;
       currentDocumentId;
@@ -199,6 +218,7 @@ var init_storage = __esm({
       currentMessageId;
       currentComparisonSessionId;
       currentComparisonMessageId;
+      currentCreditTransactionId;
       constructor() {
         this.users = /* @__PURE__ */ new Map();
         this.userSessions = /* @__PURE__ */ new Map();
@@ -207,6 +227,7 @@ var init_storage = __esm({
         this.chatMessages = /* @__PURE__ */ new Map();
         this.comparisonSessions = /* @__PURE__ */ new Map();
         this.comparisonMessages = /* @__PURE__ */ new Map();
+        this.creditTransactions = /* @__PURE__ */ new Map();
         this.currentUserId = 1;
         this.currentUserSessionId = 1;
         this.currentDocumentId = 1;
@@ -214,6 +235,7 @@ var init_storage = __esm({
         this.currentMessageId = 1;
         this.currentComparisonSessionId = 1;
         this.currentComparisonMessageId = 1;
+        this.currentCreditTransactionId = 1;
         this.addDebugUser();
         this.addTestDocument();
       }
@@ -223,6 +245,7 @@ var init_storage = __esm({
           username: "jmk",
           password: "",
           // Retained for compatibility with the existing database schema
+          credits: 999999999,
           createdAt: /* @__PURE__ */ new Date()
         };
         this.users.set(1, debugUser);
@@ -317,6 +340,24 @@ For the hereditary prince has less cause and less necessity to offend; hence it 
             this.userSessions.delete(token);
           }
         }
+      }
+      async createCreditTransaction(insertTransaction) {
+        const transaction = {
+          ...insertTransaction,
+          id: this.currentCreditTransactionId++,
+          paymentIntentId: insertTransaction.paymentIntentId ?? null,
+          timestamp: /* @__PURE__ */ new Date()
+        };
+        this.creditTransactions.set(transaction.id, transaction);
+        return transaction;
+      }
+      async getCreditTransactions(userId) {
+        return Array.from(this.creditTransactions.values()).filter((transaction) => transaction.userId === userId).sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+      }
+      async getCreditTransactionByPaymentIntentId(paymentIntentId) {
+        return Array.from(this.creditTransactions.values()).find(
+          (transaction) => transaction.paymentIntentId === paymentIntentId
+        );
       }
       async createDocument(insertDocument) {
         const id2 = this.currentDocumentId++;
@@ -4376,6 +4417,7 @@ async function generateComparativeDiagram(textA, textB, titleA, titleB) {
 
 // server/routes.ts
 import crypto3 from "crypto";
+import Stripe from "stripe";
 
 // server/bigDoc/tractatus.ts
 init_openai();
@@ -4559,9 +4601,21 @@ var pool2 = process.env.NEON_DATABASE_URL ? new Pool2({ connectionString: proces
 var workerId = `${process.pid}-${crypto2.randomUUID()}`;
 var PIPELINE_VERSION = "bounded-v2";
 var BIG_DOC_COOKIE = "big_doc_workspace";
-var MAX_EXTRACTED_CHARS = 25e6;
+var MAX_EXTRACTED_CHARS = 1e6;
+var MAX_CHUNKS_PER_DOCUMENT = 32;
+var MAX_MODEL_CALLS_PER_JOB = 128;
 var MAX_ARCHIVE_ENTRIES = 5e3;
-var MAX_ARCHIVE_EXPANDED_BYTES = 250 * 1024 * 1024;
+var MAX_ARCHIVE_EXPANDED_BYTES = 50 * 1024 * 1024;
+var MAX_DOCUMENTS_PER_WORKSPACE = 100;
+var MAX_STORED_CHARS_PER_WORKSPACE = 1e7;
+var MAX_ACTIVE_JOBS_PER_WORKSPACE = 2;
+var MAX_JOBS_PER_DAY_PER_WORKSPACE = 10;
+var MAX_GLOBAL_ACTIVE_JOBS = 4;
+var MAX_GLOBAL_QUEUED_JOBS = 20;
+var MAX_GLOBAL_DOCUMENTS_PER_DAY = 100;
+var MAX_GLOBAL_JOBS_PER_DAY = 25;
+var MAX_RETRY_ATTEMPTS_PER_JOB = 2;
+var requestWindows = /* @__PURE__ */ new Map();
 var schema;
 var timer;
 var active = false;
@@ -4570,7 +4624,7 @@ var db2 = () => {
   return pool2;
 };
 var id = () => crypto2.randomUUID();
-var upload = multer({ storage: multer.diskStorage({ destination: os.tmpdir(), filename: (_r, f, cb) => cb(null, `big-doc-${id()}${path.extname(f.originalname)}`) }), limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 0, parts: 2 }, fileFilter: (_r, f, cb) => cb(null, /^(application\/pdf|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|text\/plain)$/.test(f.mimetype)) });
+var upload = multer({ storage: multer.diskStorage({ destination: os.tmpdir(), filename: (_r, f, cb) => cb(null, `big-doc-${id()}${path.extname(f.originalname)}`) }), limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 0, parts: 2 }, fileFilter: (_r, f, cb) => cb(null, /^(application\/pdf|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|text\/plain)$/.test(f.mimetype)) });
 function normalizeWholeSource(value) {
   return value.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").replace(/\u00A0/g, " ").trim();
 }
@@ -4620,20 +4674,41 @@ async function extractWholeSource(filePath, kind) {
   }
   const normalized = normalizeWholeSource(extracted);
   if (!normalized) throw new Error("No readable text was extracted");
-  if (normalized.length > MAX_EXTRACTED_CHARS) throw new Error("Extracted text exceeds the 25 million character safety limit");
+  if (normalized.length > MAX_EXTRACTED_CHARS) throw new Error("Extracted text exceeds the 1 million character safety limit");
   return normalized;
 }
 async function ensureSchema() {
   if (!schema) schema = db2().query(`
 CREATE TABLE IF NOT EXISTS big_doc_documents (id UUID PRIMARY KEY, owner_hash TEXT NOT NULL, filename TEXT NOT NULL, mime_type TEXT NOT NULL, source_text TEXT NOT NULL, source_hash TEXT NOT NULL, file_size BIGINT NOT NULL DEFAULT 0, word_count INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS big_doc_chunks (id UUID PRIMARY KEY, document_id UUID NOT NULL REFERENCES big_doc_documents(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL, start_offset INTEGER NOT NULL, end_offset INTEGER NOT NULL, content TEXT NOT NULL, content_hash TEXT NOT NULL, word_count INTEGER NOT NULL DEFAULT 0, UNIQUE(document_id,ordinal));
-CREATE TABLE IF NOT EXISTS big_doc_jobs (id UUID PRIMARY KEY, owner_hash TEXT NOT NULL, document_id UUID NOT NULL REFERENCES big_doc_documents(id) ON DELETE CASCADE, status TEXT NOT NULL, phase TEXT NOT NULL DEFAULT 'queued', progress INTEGER NOT NULL DEFAULT 0, progress_completed INTEGER NOT NULL DEFAULT 0, progress_total INTEGER NOT NULL DEFAULT 0, current_item TEXT, cancel_requested BOOLEAN NOT NULL DEFAULT false, attempt INTEGER NOT NULL DEFAULT 0, lease_until TIMESTAMPTZ, lease_owner TEXT, error_message TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), completed_at TIMESTAMPTZ);
+CREATE TABLE IF NOT EXISTS big_doc_jobs (id UUID PRIMARY KEY, owner_hash TEXT NOT NULL, document_id UUID NOT NULL REFERENCES big_doc_documents(id) ON DELETE CASCADE, status TEXT NOT NULL, phase TEXT NOT NULL DEFAULT 'queued', progress INTEGER NOT NULL DEFAULT 0, progress_completed INTEGER NOT NULL DEFAULT 0, progress_total INTEGER NOT NULL DEFAULT 0, model_call_count INTEGER NOT NULL DEFAULT 0, current_item TEXT, cancel_requested BOOLEAN NOT NULL DEFAULT false, attempt INTEGER NOT NULL DEFAULT 0, lease_until TIMESTAMPTZ, lease_owner TEXT, error_message TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), completed_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS big_doc_nodes (id UUID PRIMARY KEY, job_id UUID NOT NULL REFERENCES big_doc_jobs(id) ON DELETE CASCADE, phase TEXT NOT NULL, node_key TEXT NOT NULL, input_hash TEXT NOT NULL, payload JSONB NOT NULL, completed_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(job_id,phase,node_key));
 CREATE TABLE IF NOT EXISTS big_doc_events (id UUID PRIMARY KEY, job_id UUID NOT NULL REFERENCES big_doc_jobs(id) ON DELETE CASCADE, event_type TEXT NOT NULL, detail JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS big_doc_results (job_id UUID PRIMARY KEY REFERENCES big_doc_jobs(id) ON DELETE CASCADE, tree JSONB NOT NULL, audit JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS big_doc_admission_limits (scope TEXT NOT NULL,limit_key TEXT NOT NULL,window_started_at TIMESTAMPTZ NOT NULL DEFAULT now(),request_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(scope,limit_key));
 ALTER TABLE big_doc_documents ADD COLUMN IF NOT EXISTS file_size BIGINT NOT NULL DEFAULT 0; ALTER TABLE big_doc_documents ADD COLUMN IF NOT EXISTS word_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE big_doc_chunks ADD COLUMN IF NOT EXISTS word_count INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS progress_completed INTEGER NOT NULL DEFAULT 0; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS progress_total INTEGER NOT NULL DEFAULT 0; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS current_item TEXT; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS lease_owner TEXT; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS progress_completed INTEGER NOT NULL DEFAULT 0; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS progress_total INTEGER NOT NULL DEFAULT 0; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS model_call_count INTEGER NOT NULL DEFAULT 0; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS current_item TEXT; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS lease_owner TEXT; ALTER TABLE big_doc_jobs ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+CREATE OR REPLACE FUNCTION big_doc_limit_running_jobs() RETURNS trigger AS $function$
+BEGIN
+  IF NEW.status='running' AND (TG_OP='INSERT' OR OLD.status IS DISTINCT FROM 'running') THEN
+    PERFORM pg_advisory_xact_lock(hashtext('big-doc-running-transition'));
+    IF (SELECT count(*) FROM big_doc_jobs WHERE status='running' AND id<>NEW.id) >= 4 THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$ LANGUAGE plpgsql;
+DO $do$
+BEGIN
+  BEGIN
+    CREATE TRIGGER big_doc_running_limit BEFORE INSERT OR UPDATE ON big_doc_jobs FOR EACH ROW EXECUTE FUNCTION big_doc_limit_running_jobs();
+  EXCEPTION WHEN duplicate_object THEN
+    NULL;
+  END;
+END
+$do$;
 CREATE INDEX IF NOT EXISTS big_doc_jobs_owner_idx ON big_doc_jobs(owner_hash,created_at DESC); CREATE INDEX IF NOT EXISTS big_doc_chunks_doc_idx ON big_doc_chunks(document_id,ordinal);`).then(() => void 0);
   return schema;
 }
@@ -4656,6 +4731,145 @@ function owner(req) {
 }
 function safe(error) {
   return error instanceof Error ? error.message.replace(/[\r\n]/g, " ").slice(0, 500) : "Unexpected error";
+}
+function withinRequestLimit(req, res, action, limit, windowMs) {
+  const address = req.socket.remoteAddress || "unknown";
+  const key = `${action}:${sha256(address)}`;
+  const now = Date.now();
+  const current = requestWindows.get(key);
+  if (!current || now - current.startedAt >= windowMs) {
+    requestWindows.set(key, { startedAt: now, count: 1 });
+    return true;
+  }
+  if (current.count >= limit) {
+    res.setHeader("Retry-After", Math.ceil((windowMs - (now - current.startedAt)) / 1e3));
+    res.status(429).json({ error: "Too many Big Doc requests. Please wait and try again." });
+    return false;
+  }
+  current.count += 1;
+  return true;
+}
+async function consumePersistentAdmission(scope, limit, windowHours = 24, executor = db2()) {
+  const result = await executor.query(
+    `INSERT INTO big_doc_admission_limits(scope,limit_key,window_started_at,request_count)
+     VALUES($1,'global',now(),1)
+     ON CONFLICT(scope,limit_key) DO UPDATE SET
+       window_started_at=CASE WHEN big_doc_admission_limits.window_started_at <= now()-($3::text||' hours')::interval THEN now() ELSE big_doc_admission_limits.window_started_at END,
+       request_count=CASE WHEN big_doc_admission_limits.window_started_at <= now()-($3::text||' hours')::interval THEN 1 ELSE big_doc_admission_limits.request_count+1 END
+     WHERE big_doc_admission_limits.window_started_at <= now()-($3::text||' hours')::interval OR big_doc_admission_limits.request_count < $2
+     RETURNING request_count`,
+    [scope, limit, windowHours]
+  );
+  if (!result.rowCount) throw new Error("The public Big Doc processing capacity is temporarily full");
+}
+async function enforceDocumentCapacity(ownerHash, incomingChars, executor = db2()) {
+  const result = await executor.query(
+    "SELECT count(*)::int AS document_count,coalesce(sum(length(source_text)),0)::bigint AS stored_chars FROM big_doc_documents WHERE owner_hash=$1",
+    [ownerHash]
+  );
+  const documentCount = Number(result.rows[0]?.document_count || 0);
+  const storedChars = Number(result.rows[0]?.stored_chars || 0);
+  if (documentCount >= MAX_DOCUMENTS_PER_WORKSPACE) throw new Error("This workspace has reached its document capacity");
+  if (storedChars + incomingChars > MAX_STORED_CHARS_PER_WORKSPACE) throw new Error("This workspace has reached its stored-text capacity");
+}
+async function storeAdmittedDocument(ownerHash, filename, mimeType, source, fileSize, chunks) {
+  const client = await db2().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('big-doc-document-admission'))");
+    await enforceDocumentCapacity(ownerHash, source.length, client);
+    await consumePersistentAdmission("documents:day", MAX_GLOBAL_DOCUMENTS_PER_DAY, 24, client);
+    const documentId = id();
+    const wordCount = source.split(/\s+/).length;
+    await client.query(
+      "INSERT INTO big_doc_documents(id,owner_hash,filename,mime_type,source_text,source_hash,file_size,word_count) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+      [documentId, ownerHash, filename, mimeType, source, sha256(source), fileSize, wordCount]
+    );
+    for (const chunk of chunks) {
+      await client.query(
+        "INSERT INTO big_doc_chunks(id,document_id,ordinal,start_offset,end_offset,content,content_hash,word_count) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+        [id(), documentId, chunk.ordinal, chunk.startOffset, chunk.endOffset, chunk.text, chunk.hash, chunk.wordCount]
+      );
+    }
+    await client.query("COMMIT");
+    return { documentId, wordCount };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function enforceJobCapacity(ownerHash, executor = db2()) {
+  const result = await executor.query(
+    `SELECT
+       count(*) FILTER (WHERE owner_hash=$1 AND status IN ('queued','running'))::int AS active_count,
+       count(*) FILTER (WHERE owner_hash=$1 AND created_at >= now()-interval '24 hours')::int AS daily_count,
+       count(*) FILTER (WHERE status='running')::int AS global_running_count,
+       count(*) FILTER (WHERE status='queued')::int AS global_queued_count
+     FROM big_doc_jobs`,
+    [ownerHash]
+  );
+  if (Number(result.rows[0]?.active_count || 0) >= MAX_ACTIVE_JOBS_PER_WORKSPACE) throw new Error("Finish or pause an active analysis before starting another");
+  if (Number(result.rows[0]?.daily_count || 0) >= MAX_JOBS_PER_DAY_PER_WORKSPACE) throw new Error("This workspace has reached its daily analysis capacity");
+  if (Number(result.rows[0]?.global_running_count || 0) >= MAX_GLOBAL_ACTIVE_JOBS) throw new Error("The public analysis workers are currently full");
+  if (Number(result.rows[0]?.global_queued_count || 0) >= MAX_GLOBAL_QUEUED_JOBS) throw new Error("The public analysis queue is currently full");
+}
+async function createAdmittedJob(ownerHash, documentId) {
+  const client = await db2().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('big-doc-job-admission'))");
+    await enforceJobCapacity(ownerHash, client);
+    const document = (await client.query(
+      "SELECT d.id,count(c.id)::int AS chunk_count FROM big_doc_documents d LEFT JOIN big_doc_chunks c ON c.document_id=d.id WHERE d.id=$1 AND d.owner_hash=$2 GROUP BY d.id",
+      [documentId, ownerHash]
+    )).rows[0];
+    if (!document) throw new Error("Document not found");
+    if (Number(document.chunk_count) > MAX_CHUNKS_PER_DOCUMENT) throw new Error("Document exceeds the analysis budget");
+    await consumePersistentAdmission("jobs:day", MAX_GLOBAL_JOBS_PER_DAY, 24, client);
+    const jobId = id();
+    const job = (await client.query(
+      "INSERT INTO big_doc_jobs(id,owner_hash,document_id,status) VALUES($1,$2,$3,'queued') RETURNING *",
+      [jobId, ownerHash, document.id]
+    )).rows[0];
+    await client.query("COMMIT");
+    return job;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function retryAdmittedJob(ownerHash, jobId) {
+  const client = await db2().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('big-doc-job-admission'))");
+    const existing = (await client.query(
+      "SELECT * FROM big_doc_jobs WHERE id=$1 AND owner_hash=$2 AND status IN ('failed','cancelled') FOR UPDATE",
+      [jobId, ownerHash]
+    )).rows[0];
+    if (!existing) throw new Error("Retryable job not found");
+    if (Number(existing.attempt) >= MAX_RETRY_ATTEMPTS_PER_JOB) throw new Error("This analysis has reached its retry limit");
+    await enforceJobCapacity(ownerHash, client);
+    await consumePersistentAdmission("jobs:day", MAX_GLOBAL_JOBS_PER_DAY, 24, client);
+    const job = (await client.query(
+      "UPDATE big_doc_jobs SET status='queued',phase='queued',progress_completed=0,progress_total=0,current_item=null,cancel_requested=false,error_message=null,lease_until=null,lease_owner=null,completed_at=null,attempt=attempt+1,updated_at=now() WHERE id=$1 RETURNING *",
+      [jobId]
+    )).rows[0];
+    await client.query("COMMIT");
+    return job;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 async function event(jobId, type, detail = {}) {
   await db2().query("INSERT INTO big_doc_events(id,job_id,event_type,detail) VALUES($1,$2,$3,$4)", [id(), jobId, type, JSON.stringify(detail)]);
@@ -4784,6 +4998,11 @@ ${system}`;
     const request = `${prompt}
 Return JSON only.${repair}`;
     try {
+      const reservation = await db2().query(
+        "UPDATE big_doc_jobs SET model_call_count=model_call_count+1,updated_at=now() WHERE id=$1 AND model_call_count < $2 RETURNING model_call_count",
+        [jobId, MAX_MODEL_CALLS_PER_JOB]
+      );
+      if (!reservation.rowCount) throw new Error(`model-call budget exhausted (${MAX_MODEL_CALLS_PER_JOB})`);
       const raw = await chat(guardedSystem, request, { temperature: 0.1, max_tokens: 12e3 });
       priorRaw = raw;
       if (await cancelled(jobId)) throw new Error("cancelled");
@@ -5111,7 +5330,42 @@ function documentDto(r) {
   return { id: r.id, title: r.filename, fileType: r.mime_type, fileSize: Number(r.file_size), wordCount: r.word_count, chunkCount: Number(r.chunk_count), createdAt: r.created_at };
 }
 function jobDto(r) {
-  return { id: r.id, documentId: r.document_id, status: r.status, phase: r.phase, progressCompleted: r.progress_completed, progressTotal: r.progress_total, progressPercent: r.progress_total ? Math.round(100 * r.progress_completed / r.progress_total) : 0, currentItem: r.current_item, error: r.error_message, cancelRequested: r.cancel_requested, createdAt: r.created_at, updatedAt: r.updated_at, completedAt: r.completed_at };
+  return { id: r.id, documentId: r.document_id, status: r.status, phase: r.phase, progressCompleted: r.progress_completed, progressTotal: r.progress_total, progressPercent: r.progress_total ? Math.round(100 * r.progress_completed / r.progress_total) : 0, modelCallCount: r.model_call_count, modelCallBudget: MAX_MODEL_CALLS_PER_JOB, currentItem: r.current_item, error: r.error_message, cancelRequested: r.cancel_requested, createdAt: r.created_at, updatedAt: r.updated_at, completedAt: r.completed_at };
+}
+async function claimAdmittedJobs() {
+  const client = await db2().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('big-doc-worker-claim'))");
+    const running = Number((await client.query("SELECT count(*)::int AS count FROM big_doc_jobs WHERE status='running'")).rows[0]?.count || 0);
+    const available = Math.min(2, Math.max(0, MAX_GLOBAL_ACTIVE_JOBS - running));
+    if (!available) {
+      await client.query("COMMIT");
+      return [];
+    }
+    const rows = (await client.query(
+      `WITH candidate AS (
+         SELECT id FROM big_doc_jobs
+         WHERE status='queued' AND NOT cancel_requested
+         ORDER BY created_at
+         FOR UPDATE SKIP LOCKED
+         LIMIT $2
+       )
+       UPDATE big_doc_jobs j
+       SET status='running',lease_owner=$1,lease_until=now()+interval '10 minutes',updated_at=now()
+       FROM candidate WHERE j.id=candidate.id
+       RETURNING j.id`,
+      [workerId, available]
+    )).rows;
+    await client.query("COMMIT");
+    return rows;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 function startBigDocTractatusWorker() {
   if (timer) return;
@@ -5122,8 +5376,8 @@ function startBigDocTractatusWorker() {
       await ensureSchema();
       const recovered = await db2().query("UPDATE big_doc_jobs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,phase=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,lease_until=null,lease_owner=null,completed_at=CASE WHEN cancel_requested THEN now() ELSE completed_at END,updated_at=now() WHERE status='running' AND lease_until < now() RETURNING id,status");
       await Promise.all(recovered.rows.map((row) => event(row.id, "lease_recovered", { phase: row.status, message: row.status === "cancelled" ? "Expired cancelled job finalized" : "Expired job requeued" })));
-      const r = await db2().query("WITH candidate AS (SELECT id FROM big_doc_jobs WHERE status='queued' AND NOT cancel_requested ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 2) UPDATE big_doc_jobs j SET status='running',lease_owner=$1,lease_until=now()+interval '10 minutes',updated_at=now() FROM candidate WHERE j.id=candidate.id RETURNING j.id", [workerId]);
-      await Promise.all(r.rows.map((x) => runJob(x.id)));
+      const claimed = await claimAdmittedJobs();
+      await Promise.all(claimed.map((x) => runJob(x.id)));
     } catch (e) {
       console.error("Big document worker tick failed", e);
     } finally {
@@ -5151,6 +5405,7 @@ function registerBigDocTractatusRoutes(app2) {
     return sha256(token);
   };
   app2.post("/api/big-doc/tractatus/documents", (req, res, next) => {
+    if (!withinRequestLimit(req, res, "upload", 20, 60 * 60 * 1e3)) return;
     if (!owner(req)) return res.status(401).json({ error: "Bearer visitor token is required" });
     next();
   }, (req, res) => upload.single("file")(req, res, async (err) => {
@@ -5160,16 +5415,14 @@ function registerBigDocTractatusRoutes(app2) {
     try {
       if (err) throw err;
       await ensureSchema();
-      const f = req.file;
-      if (!f) throw new Error("A PDF, DOCX, or TXT file is required");
-      const ext = f.mimetype === "application/pdf" ? "pdf" : f.mimetype === "text/plain" ? "txt" : "docx";
-      const source = await extractWholeSource(f.path, ext);
+      const file = req.file;
+      if (!file) throw new Error("A PDF, DOCX, or TXT file is required");
+      const extension = file.mimetype === "application/pdf" ? "pdf" : file.mimetype === "text/plain" ? "txt" : "docx";
+      const source = await extractWholeSource(file.path, extension);
       const chunks = chunkNormalizedText(source);
-      if (chunks.length > 2e4) throw new Error("Document creates too many analysis chunks");
-      const docId = id();
-      await db2().query("INSERT INTO big_doc_documents(id,owner_hash,filename,mime_type,source_text,source_hash,file_size,word_count) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", [docId, o, f.originalname, f.mimetype, source, sha256(source), f.size, source.split(/\s+/).length]);
-      for (const c of chunks) await db2().query("INSERT INTO big_doc_chunks(id,document_id,ordinal,start_offset,end_offset,content,content_hash,word_count) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", [id(), docId, c.ordinal, c.startOffset, c.endOffset, c.text, c.hash, c.wordCount]);
-      res.status(201).json({ document: { id: docId, title: f.originalname, fileType: f.mimetype, fileSize: f.size, wordCount: source.split(/\s+/).length, chunkCount: chunks.length, createdAt: (/* @__PURE__ */ new Date()).toISOString() } });
+      if (chunks.length > MAX_CHUNKS_PER_DOCUMENT) throw new Error(`Document exceeds the ${MAX_CHUNKS_PER_DOCUMENT}-chunk analysis budget`);
+      const stored = await storeAdmittedDocument(o, file.originalname, file.mimetype, source, file.size, chunks);
+      res.status(201).json({ document: { id: stored.documentId, title: file.originalname, fileType: file.mimetype, fileSize: file.size, wordCount: stored.wordCount, chunkCount: chunks.length, createdAt: (/* @__PURE__ */ new Date()).toISOString() } });
     } catch (e) {
       res.status(400).json({ error: `Upload rejected: ${safe(e)}` });
     } finally {
@@ -5177,6 +5430,25 @@ function registerBigDocTractatusRoutes(app2) {
       });
     }
   }));
+  app2.post("/api/big-doc/tractatus/documents/text", async (req, res) => {
+    if (!withinRequestLimit(req, res, "text", 60, 60 * 60 * 1e3)) return;
+    const o = guard(req, res);
+    if (!o) return;
+    try {
+      await ensureSchema();
+      const source = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+      const title = typeof req.body?.title === "string" && req.body.title.trim() ? req.body.title.trim().slice(0, 240) : "Pasted text";
+      if (!source) return res.status(400).json({ error: "Text is required" });
+      if (source.length > MAX_EXTRACTED_CHARS) return res.status(413).json({ error: "Text must be 1,000,000 characters or fewer" });
+      const chunks = chunkNormalizedText(source);
+      if (chunks.length > MAX_CHUNKS_PER_DOCUMENT) return res.status(413).json({ error: `Text exceeds the ${MAX_CHUNKS_PER_DOCUMENT}-chunk analysis budget` });
+      const fileSize = Buffer.byteLength(source, "utf8");
+      const stored = await storeAdmittedDocument(o, title, "text/plain", source, fileSize, chunks);
+      res.status(201).json({ document: { id: stored.documentId, title, fileType: "text/plain", fileSize, wordCount: stored.wordCount, chunkCount: chunks.length, createdAt: (/* @__PURE__ */ new Date()).toISOString() } });
+    } catch (e) {
+      res.status(400).json({ error: `Text rejected: ${safe(e)}` });
+    }
+  });
   app2.get("/api/big-doc/tractatus/documents", async (req, res) => {
     const o = guard(req, res);
     if (!o) return;
@@ -5189,18 +5461,17 @@ function registerBigDocTractatusRoutes(app2) {
     }
   });
   app2.post("/api/big-doc/tractatus/jobs", async (req, res) => {
+    if (!withinRequestLimit(req, res, "job", 60, 60 * 60 * 1e3)) return;
     const o = guard(req, res);
     if (!o) return;
     try {
       await ensureSchema();
-      const d = (await db2().query("SELECT id FROM big_doc_documents WHERE id=$1 AND owner_hash=$2", [req.body?.documentId, o])).rows[0];
-      if (!d) return res.status(404).json({ error: "Document not found" });
-      const jobId = id();
-      const r = await db2().query("INSERT INTO big_doc_jobs(id,owner_hash,document_id,status) VALUES($1,$2,$3,'queued') RETURNING *", [jobId, o, d.id]);
-      await event(jobId, "queued", { phase: "queued", message: "Job queued" });
-      res.status(201).json({ job: jobDto(r.rows[0]) });
+      const job = await createAdmittedJob(o, req.body?.documentId);
+      await event(job.id, "queued", { phase: "queued", message: "Job queued" });
+      res.status(201).json({ job: jobDto(job) });
     } catch (e) {
-      res.status(400).json({ error: safe(e) });
+      const message = safe(e);
+      res.status(message === "Document not found" ? 404 : 400).json({ error: message });
     }
   });
   const detail = async (req, res) => {
@@ -5238,19 +5509,50 @@ function registerBigDocTractatusRoutes(app2) {
     res.json({ status: r.rows[0].status });
   });
   app2.post("/api/big-doc/tractatus/jobs/:jobId/retry", async (req, res) => {
+    if (!withinRequestLimit(req, res, "retry", 10, 60 * 60 * 1e3)) return;
     const o = guard(req, res);
     if (!o) return;
-    await ensureSchema();
-    const r = await db2().query("UPDATE big_doc_jobs SET status='queued',phase='queued',progress_completed=0,progress_total=0,current_item=null,cancel_requested=false,error_message=null,lease_until=null,lease_owner=null,completed_at=null,attempt=attempt+1,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status IN ('failed','cancelled') RETURNING *", [req.params.jobId, o]);
-    if (!r.rowCount) return res.status(404).json({ error: "Retryable job not found" });
-    await event(req.params.jobId, "retried", { phase: "queued", message: "Job retried; valid completed nodes will be reused" });
-    res.json({ job: jobDto(r.rows[0]) });
+    try {
+      await ensureSchema();
+      const job = await retryAdmittedJob(o, req.params.jobId);
+      await event(job.id, "retried", { phase: "queued", message: "Job retried; valid completed nodes will be reused" });
+      res.json({ job: jobDto(job) });
+    } catch (e) {
+      const message = safe(e);
+      res.status(message === "Retryable job not found" ? 404 : 400).json({ error: message });
+    }
   });
 }
 
 // server/routes.ts
+var stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
+var ZHI_TIERS = {
+  "zhi-1": { name: "ZHI 1", packages: { "5": 4275e3, "10": 8977500, "25": 23512500, "50": 513e5, "100": 115425e3 } },
+  "zhi-2": { name: "ZHI 2", packages: { "5": 106840, "10": 224360, "25": 587625, "50": 1282100, "100": 2883400 } },
+  "zhi-3": { name: "ZHI 3", packages: { "5": 702e3, "10": 1474200, "25": 3861e3, "50": 8424e3, "100": 18954e3 } },
+  "zhi-4": { name: "ZHI 4", packages: { "5": 6410255, "10": 13461530, "25": 35256400, "50": 76923050, "100": 173176900 } }
+};
 function generateSessionToken() {
   return crypto3.randomBytes(32).toString("hex");
+}
+async function deductCreditsForOperation(sessionToken, wordCount, description) {
+  if (!sessionToken) return { success: true };
+  try {
+    const session = await storage.getUserSession(sessionToken);
+    const user = session ? await storage.getUser(session.userId) : void 0;
+    if (!user) return { success: true };
+    if (user.username.toLowerCase() === "jmk") return { success: true, newBalance: user.credits };
+    if (user.credits < wordCount) {
+      return { success: false, error: `Insufficient credits. You need ${wordCount.toLocaleString()} credits but have ${user.credits.toLocaleString()}.` };
+    }
+    const newBalance = user.credits - wordCount;
+    await storage.updateUser(user.id, { credits: newBalance });
+    await storage.createCreditTransaction({ userId: user.id, amount: -wordCount, type: "usage", description, balanceAfter: newBalance });
+    return { success: true, newBalance };
+  } catch (error) {
+    console.error("Credit deduction error:", error);
+    return { success: true };
+  }
 }
 function removeMarkupSymbols(text2) {
   let cleaned = text2.replace(/\*\*/g, "").replace(/\*/g, "").replace(/#{1,6}\s?/g, "").replace(/`{1,3}/g, "").replace(/^\s*[-\*\+]\s+/gm, "").replace(/^\s*\d+\.\s+/gm, "").replace(/\[([^\]]+)\]\([^\)]+\)/g, "$1").replace(/^\s*>\s?/gm, "").replace(/\|/g, " ").replace(/---+/g, "").replace(/\n{3,}/g, "\n\n").trim();
@@ -5305,7 +5607,7 @@ async function registerRoutes(app2) {
         const existingUser = existingSession ? await storage.getUser(existingSession.userId) : void 0;
         if (existingSession && existingUser) {
           return res.json({
-            user: { id: existingUser.id, username: existingUser.username },
+            user: { id: existingUser.id, username: existingUser.username, credits: existingUser.credits },
             sessionToken: existingToken
           });
         }
@@ -5316,19 +5618,96 @@ async function registerRoutes(app2) {
         username: `visitor-${visitorId}`,
         password: generateSessionToken()
       });
+      await storage.updateUser(user.id, { credits: 999999999 });
+      user.credits = 999999999;
       await storage.createUserSession({
         userId: user.id,
         sessionToken,
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1e3)
       });
       res.json({
-        user: { id: user.id, username: user.username },
+        user: { id: user.id, username: user.username, credits: user.credits },
         sessionToken
       });
     } catch (error) {
       console.error("Anonymous session error:", error);
       res.status(500).json({ error: error instanceof Error ? error.message : "Failed to initialize visitor workspace" });
     }
+  });
+  app2.post("/api/create-payment-intent", async (req, res) => {
+    try {
+      if (!stripe) return res.status(503).json({ error: "Payment system not configured" });
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      const session = sessionToken ? await storage.getUserSession(sessionToken) : void 0;
+      if (!session) return res.status(401).json({ error: "Invalid or expired visitor workspace" });
+      const tier = ZHI_TIERS[req.body?.tierId];
+      const packageKey = String(req.body?.packagePrice);
+      const credits = tier?.packages?.[packageKey];
+      const amount = Number(req.body?.packagePrice);
+      if (!tier || !credits || ![5, 10, 25, 50, 100].includes(amount)) return res.status(400).json({ error: "Invalid credit package" });
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: amount * 100,
+        currency: "usd",
+        automatic_payment_methods: { enabled: true },
+        metadata: {
+          userId: String(session.userId),
+          credits: String(credits),
+          price: String(amount),
+          tierId: req.body.tierId,
+          description: `${tier.name} - $${amount} package`
+        }
+      });
+      res.json({ clientSecret: paymentIntent.client_secret });
+    } catch (error) {
+      console.error("Create payment intent error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to create payment intent" });
+    }
+  });
+  app2.post("/api/credits/add", async (req, res) => {
+    try {
+      if (!stripe) return res.status(503).json({ error: "Payment system not configured" });
+      const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+      const session = sessionToken ? await storage.getUserSession(sessionToken) : void 0;
+      if (!session) return res.status(401).json({ error: "Invalid or expired visitor workspace" });
+      const paymentIntentId = req.body?.paymentIntentId;
+      if (!paymentIntentId) return res.status(400).json({ error: "Payment intent ID required" });
+      const existing = await storage.getCreditTransactionByPaymentIntentId(paymentIntentId);
+      if (existing) return res.status(409).json({ error: "This payment has already been processed", credits: existing.balanceAfter });
+      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+      if (paymentIntent.status !== "succeeded") return res.status(400).json({ error: "Payment not completed" });
+      if (paymentIntent.metadata.userId !== String(session.userId)) return res.status(403).json({ error: "Payment verification failed" });
+      const credits = Number(paymentIntent.metadata.credits);
+      const user = await storage.getUser(session.userId);
+      if (!user || !Number.isSafeInteger(credits) || credits <= 0) return res.status(400).json({ error: "Invalid payment metadata" });
+      const newBalance = user.credits + credits;
+      await storage.updateUser(user.id, { credits: newBalance });
+      await storage.createCreditTransaction({
+        userId: user.id,
+        amount: credits,
+        type: "purchase",
+        description: paymentIntent.metadata.description || "Credit purchase",
+        balanceAfter: newBalance,
+        paymentIntentId
+      });
+      res.json({ credits: newBalance, added: credits });
+    } catch (error) {
+      console.error("Add credits error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Failed to add credits" });
+    }
+  });
+  app2.post("/api/credits/deduct", async (req, res) => {
+    const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+    const amount = Number(req.body?.amount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return res.status(400).json({ error: "Invalid amount" });
+    const result = await deductCreditsForOperation(sessionToken, amount, req.body?.description || "AI operation");
+    if (!result.success) return res.status(402).json({ error: result.error });
+    res.json({ credits: result.newBalance, deducted: amount });
+  });
+  app2.get("/api/credits/transactions", async (req, res) => {
+    const sessionToken = req.headers.authorization?.replace("Bearer ", "");
+    const session = sessionToken ? await storage.getUserSession(sessionToken) : void 0;
+    if (!session) return res.status(401).json({ error: "Invalid or expired visitor workspace" });
+    res.json(await storage.getCreditTransactions(session.userId));
   });
   app2.get("/api/question-sets", async (req, res) => {
     try {
@@ -5519,6 +5898,10 @@ Question: ${question}`;
         }
         answers.push({ question, answer });
       }
+      if (sessionToken) {
+        const totalWords = answers.reduce((sum, answer) => sum + answer.answer.split(/\s+/).length, 0);
+        await deductCreditsForOperation(sessionToken, totalWords, "Question set generation");
+      }
       res.json({ answers });
     } catch (error) {
       console.error("Generate question set answers error:", error);
@@ -5623,6 +6006,7 @@ Question: ${question}`;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
+    if (sessionToken) await deductCreditsForOperation(sessionToken, totalWords, "Question set generation (streaming)");
     res.write(`data: ${JSON.stringify({ type: "complete", totalWords })}
 
 `);
@@ -6348,8 +6732,13 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
+      const wordCount = cleanedResponse.split(/\s+/).filter(Boolean).length;
+      const creditResult = await deductCreditsForOperation(req.headers.authorization?.replace("Bearer ", ""), wordCount, `Contextual chat (${wordCount} words)`);
+      if (!creditResult.success) return res.status(402).json({ error: creditResult.error, insufficientCredits: true });
       res.json({
-        response: cleanedResponse
+        response: cleanedResponse,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
       });
     } catch (error) {
       console.error("Contextual chat error:", error);
@@ -6421,6 +6810,9 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
+      const wordCount = cleanedResponse.split(/\s+/).filter(Boolean).length;
+      const creditResult = await deductCreditsForOperation(req.headers.authorization?.replace("Bearer ", ""), wordCount, `Chat message (${wordCount} words)`);
+      if (!creditResult.success) return res.status(402).json({ error: creditResult.error, insufficientCredits: true });
       const aiMessageData = {
         sessionId: session.id,
         role: "assistant",
@@ -6432,7 +6824,9 @@ Remember previous messages in our conversation and maintain continuity. Be conci
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp
+        timestamp: savedAiMessage.timestamp,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
       });
     } catch (error) {
       console.error("Chat error:", error);
@@ -6534,6 +6928,9 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
         return res.status(500).json({ error: aiResponse.error });
       }
       const cleanedResponse = removeMarkupSymbols(aiResponse.message);
+      const wordCount = cleanedResponse.split(/\s+/).filter(Boolean).length;
+      const creditResult = await deductCreditsForOperation(req.headers.authorization?.replace("Bearer ", ""), wordCount, `Chat with document (${wordCount} words)`);
+      if (!creditResult.success) return res.status(402).json({ error: creditResult.error, insufficientCredits: true });
       const aiMessageData = {
         sessionId: session.id,
         role: "assistant",
@@ -6545,7 +6942,9 @@ CONTEXT: The user has selected a specific passage from their document. Answer th
         id: savedAiMessage.id,
         role: savedAiMessage.role,
         content: savedAiMessage.content,
-        timestamp: savedAiMessage.timestamp
+        timestamp: savedAiMessage.timestamp,
+        creditsUsed: wordCount,
+        newBalance: creditResult.newBalance
       });
     } catch (error) {
       console.error("Chat error:", error);

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 
 type DocumentRecord = { id: string; title: string; fileType: string; fileSize: number; wordCount?: number; chunkCount?: number; createdAt: string };
@@ -49,7 +50,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 }
 function formatBytes(value: number) { if (!value) return "—"; const units = ["B", "KB", "MB", "GB"]; let i = 0; let n = value; while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; } return `${n.toFixed(i ? 1 : 0)} ${units[i]}`; }
 function formatTree(tree: Tree) {
-  return ["TRACTATUS TREE", "==============", tree.title, "", ...tree.levels.flatMap((level) => [`--- Level ${level.level} (${level.statements.length} statements) ---`, "", ...level.statements.map((s) => `${s.number} ${s.text}`), ""])].join("\n");
+  return ["TRACTATUS TREE", "--------------", tree.title, "", ...tree.levels.flatMap((level) => [`--- Level ${level.level} (${level.statements.length} statements) ---`, "", ...level.statements.map((s) => `${s.number} ${s.text}`), ""])].join("\n");
 }
 
 export default function BigDocPage() {
@@ -60,6 +61,9 @@ export default function BigDocPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [sourceMode, setSourceMode] = useState<"file" | "text">("file");
+  const [textTitle, setTextTitle] = useState("");
+  const [textContent, setTextContent] = useState("");
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -95,7 +99,7 @@ export default function BigDocPage() {
   const acceptFile = (file?: File) => {
     if (!file) return;
     if (!["application/pdf", "text/plain", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(file.type) && !/\.(pdf|docx|txt)$/i.test(file.name)) { setError("Choose a PDF, DOCX, or TXT file."); return; }
-    if (file.size > 100 * 1024 * 1024) { setError("Files must be 100 MB or smaller."); return; }
+    if (file.size > 25 * 1024 * 1024) { setError("Files must be 25 MB or smaller."); return; }
     setError(""); setSelectedFile(file);
   };
   const upload = async () => {
@@ -113,6 +117,19 @@ export default function BigDocPage() {
       });
       setDocuments((current) => [result.document, ...current.filter((d) => d.id !== result.document.id)]); setSelectedFile(null); toast({ title: "Document ready", description: "Your source has been added to the workbench." });
     } catch (e) { setError(e instanceof Error ? e.message : "Upload failed."); } finally { setUploading(false); }
+  };
+  const saveText = async () => {
+    if (!textContent.trim()) return;
+    setUploading(true); setError("");
+    try {
+      const result = await api<{ document: DocumentRecord }>("/api/big-doc/tractatus/documents/text", {
+        method: "POST",
+        body: JSON.stringify({ title: textTitle.trim() || "Pasted text", text: textContent }),
+      });
+      setDocuments((current) => [result.document, ...current.filter((d) => d.id !== result.document.id)]);
+      setTextTitle(""); setTextContent("");
+      toast({ title: "Text ready", description: "Your text has been added to the Tractatus workbench." });
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not add text."); } finally { setUploading(false); }
   };
   const startJob = async (documentId: string) => {
     setStarting(true); setError("");
@@ -148,15 +165,26 @@ export default function BigDocPage() {
         {error && <div role="alert" className="mb-5 flex items-center gap-3 rounded-lg border border-[#c5745a] bg-[#fff3ed] px-4 py-3 text-sm text-[#7c3326]"><AlertCircle className="h-4 w-4 shrink-0" />{error}<button className="ml-auto underline" onClick={() => setError("")}>Dismiss</button></div>}
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,.6fr)]">
           <Card className="overflow-hidden border-[#c8c4b7] bg-[#fbf8f1] shadow-[0_18px_50px_rgba(23,43,53,.08)]">
-            <CardHeader className="border-b border-[#ded8cb] pb-5"><CardTitle className="flex items-center gap-3 font-serif text-2xl text-[#172b35]"><UploadCloud className="h-6 w-6 text-[#9a681d]" /> Add a source</CardTitle><p className="text-sm text-[#66747a]">PDF, DOCX, or TXT · maximum 100 MB</p></CardHeader>
+            <CardHeader className="border-b border-[#ded8cb] pb-5"><CardTitle className="flex items-center gap-3 font-serif text-2xl text-[#172b35]"><UploadCloud className="h-6 w-6 text-[#9a681d]" /> Add a source</CardTitle><p className="text-sm text-[#66747a]">Upload a document or type and paste text directly</p></CardHeader>
             <CardContent className="p-5">
-              <div role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()} onClick={() => inputRef.current?.click()} onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); acceptFile(e.dataTransfer.files[0]); }} className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-all ${dragging ? "border-[#9a681d] bg-[#f5ecd9] scale-[1.01]" : "border-[#bfc4bc] bg-[#f7f4ed] hover:border-[#9a681d] hover:bg-[#f5ecd9]"}`}>
-                <CloudUpload className="mx-auto mb-3 h-8 w-8 text-[#9a681d]" /><p className="font-medium text-[#263943]">{selectedFile ? selectedFile.name : "Drop a document here"}</p><p className="mt-1 text-sm text-[#768289]">{selectedFile ? `${formatBytes(selectedFile.size)} · ready to upload` : "or choose a file from your device"}</p>
-                <input ref={inputRef} type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={(e) => acceptFile(e.target.files?.[0])} />
+              <div className="mb-5 grid grid-cols-2 rounded-lg bg-[#e8e3d8] p-1">
+                <button onClick={() => setSourceMode("file")} className={`rounded-md px-4 py-2 text-sm font-semibold transition-colors ${sourceMode === "file" ? "bg-[#fbf8f1] text-[#172b35] shadow-sm" : "text-[#66747a]"}`}>Upload / drag and drop</button>
+                <button onClick={() => setSourceMode("text")} className={`rounded-md px-4 py-2 text-sm font-semibold transition-colors ${sourceMode === "text" ? "bg-[#fbf8f1] text-[#172b35] shadow-sm" : "text-[#66747a]"}`}>Type or paste text</button>
               </div>
-              {selectedFile && <div className="mt-4 flex items-center justify-between rounded-lg bg-[#edf0e9] px-3 py-2 text-sm"><span className="flex items-center gap-2"><FileText className="h-4 w-4 text-[#496d68]" /> {formatBytes(selectedFile.size)}</span><button aria-label="Remove selected file" onClick={() => setSelectedFile(null)}><X className="h-4 w-4 text-[#66747a]" /></button></div>}
-              {uploading && <div className="mt-4"><div className="mb-2 flex justify-between text-xs text-[#66747a]"><span>Uploading source</span><span>{uploadPercent}%</span></div><Progress value={uploadPercent} className="h-2 bg-[#ded8cb]" /></div>}
-              <Button onClick={upload} disabled={!selectedFile || uploading} className="mt-5 w-full bg-[#9a681d] text-[#fffaf0] hover:bg-[#805416]">{uploading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading</> : <><UploadCloud className="mr-2 h-4 w-4" /> Add document</>}</Button>
+              {sourceMode === "file" ? <>
+                <div role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()} onClick={() => inputRef.current?.click()} onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); acceptFile(e.dataTransfer.files[0]); }} className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-all ${dragging ? "border-[#9a681d] bg-[#f5ecd9] scale-[1.01]" : "border-[#bfc4bc] bg-[#f7f4ed] hover:border-[#9a681d] hover:bg-[#f5ecd9]"}`}>
+                  <CloudUpload className="mx-auto mb-3 h-8 w-8 text-[#9a681d]" /><p className="font-medium text-[#263943]">{selectedFile ? selectedFile.name : "Drop a document here"}</p><p className="mt-1 text-sm text-[#768289]">{selectedFile ? `${formatBytes(selectedFile.size)} · ready to upload` : "PDF, DOCX, or TXT · maximum 25 MB"}</p>
+                  <input ref={inputRef} type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={(e) => acceptFile(e.target.files?.[0])} />
+                </div>
+                {selectedFile && <div className="mt-4 flex items-center justify-between rounded-lg bg-[#edf0e9] px-3 py-2 text-sm"><span className="flex items-center gap-2"><FileText className="h-4 w-4 text-[#496d68]" /> {formatBytes(selectedFile.size)}</span><button aria-label="Remove selected file" onClick={() => setSelectedFile(null)}><X className="h-4 w-4 text-[#66747a]" /></button></div>}
+                {uploading && <div className="mt-4"><div className="mb-2 flex justify-between text-xs text-[#66747a]"><span>Uploading source</span><span>{uploadPercent}%</span></div><Progress value={uploadPercent} className="h-2 bg-[#ded8cb]" /></div>}
+                <Button onClick={upload} disabled={!selectedFile || uploading} className="mt-5 w-full bg-[#9a681d] text-[#fffaf0] hover:bg-[#805416]">{uploading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading</> : <><UploadCloud className="mr-2 h-4 w-4" /> Add document</>}</Button>
+              </> : <>
+                <Input value={textTitle} onChange={(e) => setTextTitle(e.target.value)} placeholder="Document title (optional)" className="mb-3 border-[#bfc4bc] bg-[#fffdf8]" />
+                <Textarea value={textContent} onChange={(e) => setTextContent(e.target.value)} placeholder="Type or paste your document here…" className="min-h-56 resize-y border-[#bfc4bc] bg-[#fffdf8] font-serif text-base leading-7" />
+                <div className="mt-2 flex justify-between text-xs text-[#768289]"><span>{textContent.trim() ? `${textContent.trim().split(/\s+/).length.toLocaleString()} words` : "Ready for text"}</span><span>Maximum 1,000,000 characters</span></div>
+                <Button onClick={saveText} disabled={!textContent.trim() || uploading || textContent.length > 5_000_000} className="mt-5 w-full bg-[#9a681d] text-[#fffaf0] hover:bg-[#805416]">{uploading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Adding text</> : <><FileText className="mr-2 h-4 w-4" /> Add text to workbench</>}</Button>
+              </>}
             </CardContent>
           </Card>
           <Card className="border-[#c8c4b7] bg-[#e8ede7] shadow-none"><CardHeader><CardTitle className="flex items-center gap-2 font-serif text-xl text-[#172b35]"><ShieldCheck className="h-5 w-5 text-[#496d68]" /> Method in view</CardTitle></CardHeader><CardContent className="space-y-4 text-sm leading-6 text-[#52616a]"><p>Six cumulative levels move from foundational propositions to a concise whole.</p><div className="border-l-2 border-[#9a681d] pl-4"><p className="font-medium text-[#263943]">No silent waiting</p><p>Extraction, mapping, synthesis, audit, and finalization stay visible as they happen.</p></div><div className="border-l-2 border-[#496d68] pl-4"><p className="font-medium text-[#263943]">Audit before trust</p><p>Coverage, conflicts, gaps, and repaired branches are reported with the result.</p></div></CardContent></Card>

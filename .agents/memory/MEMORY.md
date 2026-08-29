@@ -1,2 +1,3 @@
 - [Tractatus level projection](tractatus-level-projection.md) — build one canonical hierarchy, then project cumulative levels mechanically; roots ending in .0 are display depth 1.
 - [Big Doc durability](big-doc-durability.md) — canonicalize durable-node hashes, preserve every semantic category transitively, and keep anonymous ownership independent of memory-backed sessions.
+- [Public LLM admission](public-llm-admission.md) — bound model calls per job and enforce global persistent admission; anonymous workspace tokens are not an abuse-control boundary.
