@@ -49,6 +49,7 @@ type Job = {
   selectedWordCount?: number;
   totalChunkCount?: number;
   totalWordCount?: number;
+  functionType?: "tractatus" | "study-guide";
 };
 type Statement = { number: string; text: string; sources?: string[] };
 type Tree = { title: string; levels: { level: number; statements: Statement[] }[] };
@@ -67,6 +68,11 @@ type Detail = Job & {
   events?: EventRecord[];
   driftWarnings?: unknown[];
   result?: { tree?: Tree; audit?: Audit; driftWarnings?: unknown[] };
+  studyGuide?: {
+    guide?: Record<string, unknown>;
+    formattedText?: string;
+    pipelineVersion?: string;
+  };
   auditRecord?: {
     pipeline_version?: string;
     source_hash?: string;
@@ -207,6 +213,7 @@ export default function SuperFunctionsPage() {
   const [chunksLoading, setChunksLoading] = useState(false);
   const [sectionPage, setSectionPage] = useState(0);
   const [sectionRange, setSectionRange] = useState("");
+  const [functionType, setFunctionType] = useState<"tractatus" | "study-guide">("tractatus");
 
   const startFresh = () => {
     openSourceRequestRef.current += 1;
@@ -222,6 +229,7 @@ export default function SuperFunctionsPage() {
     setText("");
     setTextTitle("");
     setSourceMode("file");
+    setFunctionType("tractatus");
     setDragging(false);
     setUploadProgress(0);
     setError("");
@@ -235,6 +243,7 @@ export default function SuperFunctionsPage() {
         source?: Record<string, unknown>;
         audit?: Detail["auditRecord"];
         result?: { hierarchy?: { title?: string }; levels?: Tree["levels"]; tree?: Tree; audit?: Audit; driftWarnings?: unknown[] };
+        studyGuide?: { guide?: Record<string, unknown>; formatted_text?: string; pipeline_version?: string };
         events?: (EventRecord & { event_type?: string; created_at?: string; detail?: Record<string, unknown> })[];
       }>(`/jobs/${id}`);
       const rawResult = raw.result;
@@ -257,6 +266,11 @@ export default function SuperFunctionsPage() {
         result: rawResult ? {
           ...rawResult,
           tree: rawResult.tree || (rawResult.levels ? { title: hierarchy?.title || "Super Tractatus Tree", levels: rawResult.levels } : undefined),
+        } : undefined,
+        studyGuide: raw.studyGuide ? {
+          guide: raw.studyGuide.guide,
+          formattedText: raw.studyGuide.formatted_text,
+          pipelineVersion: raw.studyGuide.pipeline_version,
         } : undefined,
         auditRecord: raw.audit,
       };
@@ -397,10 +411,21 @@ export default function SuperFunctionsPage() {
     setWorking(true);
     setError("");
     try {
-      const result = await api<{ job: Job }>("/jobs", { method: "POST", body: JSON.stringify({ sourceId, chunkIds: chunks.filter((chunk) => selectedChunkIds.has(chunk.id)).map((chunk) => chunk.id) }) });
+      const result = await api<{ job: Job }>("/jobs", {
+        method: "POST",
+        body: JSON.stringify({
+          sourceId,
+          chunkIds: chunks.filter((chunk) => selectedChunkIds.has(chunk.id)).map((chunk) => chunk.id),
+          functionType,
+        }),
+      });
       setJobs((current) => [result.job, ...current.filter((job) => job.id !== result.job.id)]);
       setLevel(1);
       await selectJob(result.job.id);
+      toast({
+        title: `${functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"} queued`,
+        description: `${selectedChunkIds.size.toLocaleString()} selected sections will be processed.`,
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not start the run.");
     } finally {
@@ -452,6 +477,7 @@ export default function SuperFunctionsPage() {
   };
 
   const tree = detail?.result?.tree;
+  const studyGuideText = detail?.studyGuide?.formattedText;
   const activeLevel = tree?.levels.find((item) => item.level === level);
   const progress = Math.max(0, Math.min(100, detail?.progressPercent ??
     (detail?.progressTotal ? (detail.progressCompleted || 0) / detail.progressTotal * 100 : 0)));
@@ -491,16 +517,20 @@ export default function SuperFunctionsPage() {
     toast({ title: `Sections ${start.toLocaleString()}-${end.toLocaleString()} selected` });
   };
   const copy = async () => {
-    if (!tree) return;
-    await navigator.clipboard.writeText(formatTree(tree));
-    toast({ title: "Tree copied" });
+    const output = studyGuideText || (tree ? formatTree(tree) : "");
+    if (!output) return;
+    await navigator.clipboard.writeText(output);
+    toast({ title: studyGuideText ? "Study Guide copied" : "Tree copied" });
   };
   const download = () => {
-    if (!tree) return;
-    const url = URL.createObjectURL(new Blob([formatTree(tree)], { type: "text/plain;charset=utf-8" }));
+    const output = studyGuideText || (tree ? formatTree(tree) : "");
+    if (!output) return;
+    const url = URL.createObjectURL(new Blob([output], { type: "text/plain;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `${(tree.title || "super-tractatus-tree").replace(/\W+/g, "-").toLowerCase()}.txt`;
+    anchor.download = studyGuideText
+      ? `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-study-guide.txt`
+      : `${(tree?.title || "super-tractatus-tree").replace(/\W+/g, "-").toLowerCase()}.txt`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -576,7 +606,20 @@ export default function SuperFunctionsPage() {
            </CardHeader>
            <CardContent className="p-5">
              {chunksLoading ? <div className="space-y-3">{[1, 2, 3, 4].map((item) => <div key={item} className="h-20 animate-pulse rounded-lg bg-slate-800" />)}</div> :
-               <>{chunks.length === 0 ? <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No sections were found in this document.</p> : <div className="space-y-2">
+                <>{chunks.length === 0 ? <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No sections were found in this document.</p> : <div className="space-y-2">
+                  <div className="mb-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
+                    <p className="text-sm font-semibold text-cyan-100">Choose a BIG DOC function</p>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <button type="button" onClick={() => setFunctionType("tractatus")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "tractatus" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
+                        <span className="block font-semibold">Tractatus Tree</span>
+                        <span className="mt-1 block text-xs opacity-75">Build a six-level assertion hierarchy.</span>
+                      </button>
+                      <button type="button" onClick={() => setFunctionType("study-guide")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "study-guide" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
+                        <span className="block font-semibold">Study Guide</span>
+                        <span className="mt-1 block text-xs opacity-75">Create an overview, concepts, questions, and examples.</span>
+                      </button>
+                    </div>
+                  </div>
                   <form onSubmit={(event) => { event.preventDefault(); selectSectionRange(); }} className="mb-4 rounded-lg border border-slate-700 bg-slate-950/60 p-4">
                     <label htmlFor="section-number-range" className="block text-sm font-semibold text-slate-200">Select sections by number</label>
                     <p className="mt-1 text-xs text-slate-400">Enter an inclusive range, such as 22-135.</p>
@@ -603,7 +646,7 @@ export default function SuperFunctionsPage() {
                     <Button variant="outline" disabled={sectionPage >= sectionPageCount - 1} onClick={() => setSectionPage(page => Math.min(sectionPageCount - 1, page + 1))} className="border-slate-600 bg-transparent text-slate-300">Next sections</Button>
                   </div>}
                </div>}
-               <div className="mt-5 flex flex-col gap-4 rounded-xl border border-cyan-300/30 bg-cyan-300/10 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-semibold text-cyan-100">{selectedChunkIds.size.toLocaleString()} selected sections <span className="text-cyan-300/70">·</span> {selectedWords.toLocaleString()} selected words</p><p className="mt-1 text-xs text-slate-400">{chunks.length.toLocaleString()} total sections</p></div><Button onClick={() => openSourceId && start(openSourceId)} disabled={working || chunksLoading || selectedChunkIds.size === 0} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-2 h-4 w-4" />Process {selectedChunkIds.size.toLocaleString()} selected sections</Button></div></>}
+                <div className="mt-5 flex flex-col gap-4 rounded-xl border border-cyan-300/30 bg-cyan-300/10 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-semibold text-cyan-100">{selectedChunkIds.size.toLocaleString()} selected sections <span className="text-cyan-300/70">·</span> {selectedWords.toLocaleString()} selected words</p><p className="mt-1 text-xs text-slate-400">{chunks.length.toLocaleString()} total sections · {functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"}</p></div><Button onClick={() => openSourceId && start(openSourceId)} disabled={working || chunksLoading || selectedChunkIds.size === 0} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-2 h-4 w-4" />Create {functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"}</Button></div></>}
            </CardContent>
          </Card>}
 
@@ -611,7 +654,7 @@ export default function SuperFunctionsPage() {
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-lg"><History className="h-5 w-5 text-cyan-300" />Runs</CardTitle><button aria-label="Refresh lists" onClick={() => loadWorkspace().catch((cause) => setError(cause instanceof Error ? cause.message : "Refresh failed."))}><RefreshCw className="h-4 w-4 text-slate-400 hover:text-cyan-300" /></button></CardHeader>
             <CardContent className="max-h-[650px] space-y-2 overflow-y-auto">
-              {!jobs.length ? <p className="text-sm text-slate-500">No runs yet.</p> : jobs.map((job) => <button key={job.id} onClick={() => selectJob(job.id)} className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left ${detail?.id === job.id ? "border-cyan-300 bg-cyan-300/10" : "border-slate-700 bg-slate-950/60 hover:border-slate-500"}`}><span className={`h-2.5 w-2.5 rounded-full ${job.status === "completed" ? "bg-emerald-400" : job.status === "failed" ? "bg-rose-400" : job.status === "paused" ? "bg-amber-300" : job.status === "cancelled" ? "bg-slate-500" : "bg-cyan-300"}`} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{sourceName(job)}</p><p className="mt-1 text-xs capitalize text-slate-500">{job.status} · {phaseLabels[job.phase || ""] || job.phase || "waiting"}</p></div><ChevronRight className="h-4 w-4 text-slate-600" /></button>)}
+               {!jobs.length ? <p className="text-sm text-slate-500">No runs yet.</p> : jobs.map((job) => <button key={job.id} onClick={() => selectJob(job.id)} className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left ${detail?.id === job.id ? "border-cyan-300 bg-cyan-300/10" : "border-slate-700 bg-slate-950/60 hover:border-slate-500"}`}><span className={`h-2.5 w-2.5 rounded-full ${job.status === "completed" ? "bg-emerald-400" : job.status === "failed" ? "bg-rose-400" : job.status === "paused" ? "bg-amber-300" : job.status === "cancelled" ? "bg-slate-500" : "bg-cyan-300"}`} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{sourceName(job)}</p><p className="mt-1 text-xs capitalize text-slate-500">{job.functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"} · {job.status} · {phaseLabels[job.phase || ""] || job.phase || "waiting"}</p></div><ChevronRight className="h-4 w-4 text-slate-600" /></button>)}
             </CardContent>
           </Card>
 
@@ -627,7 +670,7 @@ export default function SuperFunctionsPage() {
             </CardHeader>
             <CardContent className="p-5">
               {!detail ? <div className="flex min-h-[500px] flex-col items-center justify-center text-center text-slate-500"><GitBranch className="mb-4 h-9 w-9 text-slate-700" /><p>Select a run or process a document.</p></div> : <>
-                <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold text-white">{detail.document?.title || detail.source?.title || sourceName(detail)}</h2><p className="mt-1 text-xs uppercase tracking-[.18em] text-slate-500">{detail.status}</p></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">{phaseLabels[detail.phase || detail.status] || detail.phase || detail.status}</span></div>
+                 <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold text-white">{detail.document?.title || detail.source?.title || sourceName(detail)}</h2><p className="mt-1 text-xs uppercase tracking-[.18em] text-slate-500">{detail.functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"} · {detail.status}</p></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">{phaseLabels[detail.phase || detail.status] || detail.phase || detail.status}</span></div>
                  {(detail.selectedChunkCount !== undefined || detail.selectedWordCount !== undefined) && <div className="mb-5 flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-4 py-3 text-sm"><span><strong className="text-cyan-200">{(detail.selectedChunkCount || 0).toLocaleString()}</strong> selected sections</span><span><strong className="text-cyan-200">{(detail.selectedWordCount || 0).toLocaleString()}</strong> selected words</span>{detail.totalChunkCount !== undefined && <span className="text-slate-500">{detail.totalChunkCount.toLocaleString()} sections in document</span>}</div>}
                 <div className="mb-5 rounded-lg border border-slate-700 bg-slate-950/70 p-4"><div className="mb-2 flex justify-between gap-4 text-sm"><span className="truncate text-slate-300">{detail.currentItem || (detail.status === "paused" ? "Checkpoint saved" : "Waiting for the next item…")}</span><span className="font-mono text-cyan-300">{Math.round(progress)}%</span></div><Progress value={progress} className="h-2 bg-slate-800" /><div className="mt-3 grid grid-cols-6 gap-1 text-center text-[9px] uppercase tracking-wide text-slate-600">{phases.map((phase) => <span key={phase} className={detail.phase === phase ? "font-bold text-cyan-300" : ""}>{phase.slice(0, 5)}</span>)}</div>{detail.progressTotal !== undefined && <p className="mt-2 text-xs text-slate-500">{detail.progressCompleted || 0} of {detail.progressTotal} items</p>}</div>
 
@@ -638,7 +681,10 @@ export default function SuperFunctionsPage() {
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy all</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download TXT</Button></div><span className="text-xs text-slate-500">{tree.levels.reduce((sum, item) => sum + item.statements.length, 0)} propositions</span></div>
                   <div className="mb-4 grid grid-cols-6 gap-1">{[1, 2, 3, 4, 5, 6].map((number) => { const item = tree.levels.find((entry) => entry.level === number); return <button key={number} onClick={() => setLevel(number)} className={`rounded-md px-2 py-2 text-xs font-bold ${level === number ? "bg-cyan-300 text-slate-950" : "bg-slate-800 text-slate-400 hover:text-white"}`}>L{number}<span className="ml-1 opacity-60">({item?.statements.length || 0})</span></button>; })}</div>
                    <div className="max-h-[450px] overflow-y-auto pr-2">{activeLevel?.statements.length ? activeLevel.statements.map((statement) => <article key={statement.number} className="grid grid-cols-[auto_1fr] gap-4 border-b border-slate-800 py-4"><span className="font-mono text-sm font-bold text-cyan-300">{statement.number}</span><div><p className="text-[16px] leading-7 text-slate-200">{statement.text}</p>{statement.sources?.length ? <p className="mt-2 text-[11px] uppercase tracking-wider text-slate-600">{statement.sources.length} document passage{statement.sources.length === 1 ? "" : "s"}</p> : null}</div></article>) : <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No propositions reported at cumulative level {level}.</p>}</div>
-                </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}The six-level tree will appear here when available.</div>}
+                 </> : studyGuideText ? <>
+                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy all</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download TXT</Button></div><span className="text-xs text-slate-500">BIG DOC Study Guide</span></div>
+                   <article className="max-h-[520px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-950/60 p-5 text-[15px] leading-7 text-slate-200">{studyGuideText}</article>
+                 </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}{detail.functionType === "study-guide" ? "The Study Guide will appear here when available." : "The six-level tree will appear here when available."}</div>}
 
                  {(detail.result?.audit || detail.auditRecord) && <div className="mt-5 rounded-lg border border-emerald-400/20 bg-emerald-400/5 p-4"><p className="mb-3 flex items-center gap-2 font-semibold text-emerald-300"><CheckCircle2 className="h-4 w-4" />Audit</p>{detail.auditRecord ? <><div className="grid gap-3 sm:grid-cols-3"><div><p className="truncate font-mono text-sm" title={detail.auditRecord.source_hash}>{detail.auditRecord.source_hash || "—"}</p><p className="text-xs text-slate-500">document hash</p></div><div><p className="truncate font-mono text-sm" title={detail.auditRecord.root_hash}>{detail.auditRecord.root_hash || "—"}</p><p className="text-xs text-slate-500">tree hash</p></div><div><p className="font-mono text-sm">{detail.auditRecord.pipeline_version || "—"}</p><p className="text-xs text-slate-500">pipeline</p></div></div><div className="mt-3 flex flex-wrap gap-2">{Object.entries(detail.auditRecord.invariants || {}).map(([name, passed]) => <span key={name} className={`rounded-full px-2 py-1 text-[11px] ${passed ? "bg-emerald-400/10 text-emerald-300" : "bg-rose-400/10 text-rose-300"}`}>{name}: {String(passed)}</span>)}</div></> : <div className="grid gap-3 sm:grid-cols-4"><div><p className="font-mono text-xl">{detail.result?.audit?.coverage ?? "—"}{detail.result?.audit?.coverage !== undefined ? "%" : ""}</p><p className="text-xs text-slate-500">coverage</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.conflicts?.length ?? "—"}</p><p className="text-xs text-slate-500">conflicts</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.gaps?.length ?? "—"}</p><p className="text-xs text-slate-500">gaps</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.repairedBranches ?? "—"}</p><p className="text-xs text-slate-500">repairs</p></div></div>}</div>}
                 <div className="mt-5"><p className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-400">Event log</p>{detail.events?.length ? <ol className="max-h-52 space-y-2 overflow-y-auto border-l border-slate-700 pl-4">{detail.events.map((event, index) => <li key={`${event.timestamp || event.createdAt || ""}-${index}`} className="text-sm"><div className="flex flex-wrap items-baseline gap-2"><span className="font-semibold text-slate-300">{event.message || event.type || event.phase || "Run event"}</span>{(event.timestamp || event.createdAt) && <time className="text-[11px] text-slate-600">{new Date(event.timestamp || event.createdAt || "").toLocaleString()}</time>}</div>{event.details != null && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-500">{readable(event.details)}</p>}</li>)}</ol> : <p className="text-sm text-slate-600">No events reported yet.</p>}</div>

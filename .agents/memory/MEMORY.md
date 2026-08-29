@@ -3,3 +3,4 @@
 - [Public LLM admission](public-llm-admission.md) — bound model calls per job and enforce global persistent admission; anonymous workspace tokens are not an abuse-control boundary.
 - [Large-source archive integrity](large-source-archive-integrity.md) — preserve exact uploaded bytes separately from versioned canonical extraction and hash both representations.
 - [Controlled immutable cleanup](controlled-immutable-cleanup.md) — immutable analysis records allow deletion only inside the document-delete transaction, which locks jobs against worker claims.
+- [Mixed-version worker queues](mixed-version-worker-queues.md) — new job kinds need queue states that older deployed workers cannot claim while worker versions overlap.
