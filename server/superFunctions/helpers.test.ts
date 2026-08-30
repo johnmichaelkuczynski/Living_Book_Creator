@@ -217,4 +217,6 @@ const standard = verifyScale("alpha", 2_000_000);
 const longToken = verifyScale("abcdefghijklmnopqrstuvwxyz0123456789", 2_000_000);
 assert.ok(longToken.characters > 50_000_000, "long-token fixture must guard the former character ceiling");
 
+await import("./partialTree.integration.test");
+
 console.log(JSON.stringify({ paragraphChunks: paragraphChunks.length, standard, longToken, levels: levels.map(level => level.statements.length) }));

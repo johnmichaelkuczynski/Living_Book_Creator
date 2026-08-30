@@ -5791,7 +5791,7 @@ function estimateSuperModelCallBound(chunkCount) {
   const recoveryAllowance = Math.max(4, Math.ceil(ideal * 0.1));
   return Math.min(MAX_MODEL_CALLS, ideal + recoveryAllowance + 1);
 }
-async function ensureSchema2() {
+async function ensureSuperFunctionsSchema() {
   if (!schemaPromise) schemaPromise = database().query(`
 CREATE TABLE IF NOT EXISTS super_sources (
  id UUID PRIMARY KEY, owner_hash TEXT NOT NULL, filename TEXT NOT NULL, mime_type TEXT NOT NULL, file_size BIGINT NOT NULL,
@@ -6992,6 +6992,11 @@ WHERE super_results.result_status='partial'
         completedSectionCount
       ]
     );
+    const fenced = await client.query(
+      "UPDATE super_jobs SET updated_at=updated_at WHERE id=$1 AND lease_owner=$2 AND lease_until>clock_timestamp() AND status='running' AND cancel_requested=false AND pause_requested=false RETURNING id",
+      [jobId, leaseOwner]
+    );
+    if (!fenced.rowCount) throw new Error("worker lease lost before snapshot commit");
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {
@@ -7024,6 +7029,55 @@ WHERE super_results.result_status='partial'
         completedSectionCount
       ]
     );
+    const fenced = await client.query(
+      "UPDATE super_jobs SET updated_at=updated_at WHERE id=$1 AND lease_owner=$2 AND lease_until>clock_timestamp() AND status='running' AND cancel_requested=false AND pause_requested=false RETURNING id",
+      [jobId, leaseOwner]
+    );
+    if (!fenced.rowCount) throw new Error("worker lease lost before snapshot commit");
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function persistTractatusFinal(jobId, leaseOwner, result, audit) {
+  const client = await database().connect();
+  try {
+    await client.query("BEGIN");
+    await lockActiveWorker(client, jobId, leaseOwner, "running");
+    await client.query(
+      "INSERT INTO super_results(job_id,hierarchy,levels,preservation,root_memory_id,result_status,completed_section_count) VALUES($1,$2,$3,$4,$5,'final',$6) ON CONFLICT(job_id) DO UPDATE SET hierarchy=EXCLUDED.hierarchy,levels=EXCLUDED.levels,preservation=EXCLUDED.preservation,root_memory_id=EXCLUDED.root_memory_id,result_status='final',completed_section_count=EXCLUDED.completed_section_count",
+      [
+        jobId,
+        JSON.stringify(result.hierarchy),
+        JSON.stringify(result.levels),
+        JSON.stringify(result.preservation),
+        result.rootMemoryId,
+        result.completedSectionCount
+      ]
+    );
+    if (audit) {
+      await client.query(
+        "INSERT INTO super_audits(id,job_id,pipeline_version,source_hash,root_hash,drift,invariants) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(job_id) DO UPDATE SET pipeline_version=EXCLUDED.pipeline_version,root_hash=EXCLUDED.root_hash,drift=EXCLUDED.drift,invariants=EXCLUDED.invariants",
+        [
+          audit.id,
+          jobId,
+          audit.pipelineVersion,
+          audit.sourceHash,
+          audit.rootHash,
+          JSON.stringify(audit.drift),
+          JSON.stringify(audit.invariants)
+        ]
+      );
+    }
+    const completed = await client.query(
+      "UPDATE super_jobs SET status='completed',phase='completed',current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now() WHERE id=$1 AND lease_owner=$2 AND lease_until>clock_timestamp() AND status='running' AND cancel_requested=false AND pause_requested=false RETURNING id",
+      [jobId, leaseOwner]
+    );
+    if (!completed.rowCount) throw new Error("worker lease lost before completion");
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {
@@ -7197,28 +7251,20 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
     };
     await heartbeat(job.id, leaseOwner, "finalizing", "Persisting canonical hierarchy and audit", 0);
     await control(job.id);
-    const client = await database().connect();
-    try {
-      await client.query("BEGIN");
-      await client.query("INSERT INTO super_results(job_id,hierarchy,levels,preservation,root_memory_id,result_status,completed_section_count) VALUES($1,$2,$3,$4,$5,'final',$6) ON CONFLICT(job_id) DO UPDATE SET hierarchy=EXCLUDED.hierarchy,levels=EXCLUDED.levels,preservation=EXCLUDED.preservation,root_memory_id=EXCLUDED.root_memory_id,result_status='final',completed_section_count=EXCLUDED.completed_section_count", [job.id, JSON.stringify(hierarchy), JSON.stringify(levels), JSON.stringify(preservation), root.id, chunks.length]);
-      await client.query("INSERT INTO super_audits(id,job_id,pipeline_version,source_hash,root_hash,drift,invariants) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(job_id) DO UPDATE SET pipeline_version=EXCLUDED.pipeline_version,root_hash=EXCLUDED.root_hash,drift=EXCLUDED.drift,invariants=EXCLUDED.invariants", [uuid(), job.id, PIPELINE_VERSION2, sourceInfo.source_hash, superSha256(canonicalSuperInput([root.memory])), JSON.stringify(drift), JSON.stringify({ exactChunkCoverage: true, selectedChunkIds: chunks.map((chunk) => chunk.id), immutableTier0: true, transitivePreservation: !hasDrift, canonicalHierarchyCount: 1, canonicalHierarchyValidated: true, assertionOnlyHierarchy: true, metadataExcludedFromHierarchy: true, cumulativeLevels: 6, cumulativeLevelsVerbatim: true, categorizedPreservation: true })]);
-      const completed = await client.query(
-        "UPDATE super_jobs SET status='completed',phase='completed',current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now() WHERE id=$1 AND lease_owner=$2 AND lease_until>now() AND status='running' AND cancel_requested=false AND pause_requested=false RETURNING id",
-        [job.id, leaseOwner]
-      );
-      if (!completed.rowCount) {
-        const state = (await client.query("SELECT cancel_requested,pause_requested FROM super_jobs WHERE id=$1", [job.id])).rows[0];
-        if (state?.cancel_requested) throw new Error("cancelled");
-        if (state?.pause_requested) throw new Error("paused");
-        throw new Error("worker lease lost before completion");
-      }
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+    await persistTractatusFinal(job.id, leaseOwner, {
+      hierarchy,
+      levels,
+      preservation,
+      rootMemoryId: root.id,
+      completedSectionCount: chunks.length
+    }, {
+      id: uuid(),
+      pipelineVersion: PIPELINE_VERSION2,
+      sourceHash: sourceInfo.source_hash,
+      rootHash: superSha256(canonicalSuperInput([root.memory])),
+      drift,
+      invariants: { exactChunkCoverage: true, selectedChunkIds: chunks.map((chunk) => chunk.id), immutableTier0: true, transitivePreservation: !hasDrift, canonicalHierarchyCount: 1, canonicalHierarchyValidated: true, assertionOnlyHierarchy: true, metadataExcludedFromHierarchy: true, cumulativeLevels: 6, cumulativeLevelsVerbatim: true, categorizedPreservation: true }
+    });
     await emit(job.id, "completed", { phase: "completed" });
   } catch (error) {
     const message = safe2(error);
@@ -7279,7 +7325,7 @@ function startSuperFunctionsTractatusWorker() {
     if (ticking) return;
     ticking = true;
     try {
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const recovered = await database().query(`UPDATE super_jobs SET
 status=CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused'
  WHEN function_type='podcast' THEN 'paused' WHEN function_type='study-guide' THEN 'study_v2_queued' ELSE 'queued' END,
@@ -7377,7 +7423,7 @@ function registerSuperFunctionsTractatusRoutes(app2) {
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
       if (error) throw error;
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       if (!req.file) return res.status(400).json({ error: "A PDF, DOCX, or TXT file is required" });
       const originalBytes = await fs3.readFile(req.file.path);
       const originalHash = crypto4.createHash("sha256").update(originalBytes).digest("hex");
@@ -7452,7 +7498,7 @@ RETURNING *`, [
     try {
       const ownerHash = superOwner(_req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const rows = (await database().query(`
 SELECT s.id,s.filename,s.mime_type,s.file_size,s.word_count,s.original_hash,s.canonical_hash,
  s.extraction_version,octet_length(s.original_bytes)::int archive_byte_size,count(c.id)::int chunk_count,s.created_at
@@ -7479,7 +7525,7 @@ WHERE s.owner_hash=$1 GROUP BY s.id ORDER BY s.created_at DESC`, [ownerHash])).r
     try {
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const source = (await database().query(
         "SELECT id,filename,mime_type,file_size,word_count,created_at FROM super_sources WHERE id=$1 AND owner_hash=$2",
         [req.params.sourceId, ownerHash]
@@ -7513,7 +7559,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
     try {
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const client = await database().connect();
       try {
         await client.query("BEGIN");
@@ -7553,7 +7599,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
     try {
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const chunkIds = req.body?.chunkIds;
       const functionType = ["tractatus", "study-guide", "podcast"].includes(req.body?.functionType) ? req.body.functionType : !req.body?.functionType ? "tractatus" : null;
       if (!functionType) return res.status(400).json({ error: "functionType must be tractatus, study-guide, or podcast" });
@@ -7628,7 +7674,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
     try {
       const ownerHash = superOwner(_req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const rows = (await database().query(`${jobWithSelectionSummary} WHERE j.owner_hash=$1 ORDER BY j.created_at DESC LIMIT 200`, [ownerHash])).rows;
       res.json({ jobs: rows.map(jobDto2) });
     } catch (error) {
@@ -7639,7 +7685,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
     try {
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const job = (await database().query(`${jobWithSelectionSummary} WHERE j.id=$1 AND j.owner_hash=$2`, [req.params.jobId, ownerHash])).rows[0];
       if (!job) return res.status(404).json({ error: "Job not found" });
       const [source, events, result, studyGuide, podcast, podcastSegments, audit, tiers] = await Promise.all([
@@ -7679,7 +7725,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
     try {
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const owned = (await database().query(
         "SELECT id FROM super_jobs WHERE id=$1 AND owner_hash=$2 AND function_type='podcast'",
         [req.params.jobId, ownerHash]
@@ -7707,7 +7753,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
     try {
       const ownerHash = superOwner(req, res);
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
-      await ensureSchema2();
+      await ensureSuperFunctionsSchema();
       const requested = String(req.params.action);
       let row;
       if (requested === "resume" || requested === "retry") {
