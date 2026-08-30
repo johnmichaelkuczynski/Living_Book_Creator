@@ -5791,6 +5791,11 @@ function estimateSuperModelCalls(chunkCount) {
   }
   return total;
 }
+function estimateSuperModelCallBound(chunkCount) {
+  const ideal = estimateSuperModelCalls(chunkCount);
+  const recoveryAllowance = Math.max(4, Math.ceil(ideal * 0.1));
+  return Math.min(MAX_MODEL_CALLS, ideal + recoveryAllowance);
+}
 async function ensureSchema2() {
   if (!schemaPromise) schemaPromise = database().query(`
 CREATE TABLE IF NOT EXISTS super_sources (
@@ -5855,8 +5860,19 @@ CREATE TABLE IF NOT EXISTS super_results (
 CREATE TABLE IF NOT EXISTS super_study_guide_results (
  job_id UUID PRIMARY KEY REFERENCES super_jobs(id) ON DELETE CASCADE,
  guide JSONB NOT NULL, formatted_text TEXT NOT NULL, pipeline_version TEXT NOT NULL,
+ result_status TEXT NOT NULL DEFAULT 'final',
+ completed_section_count INTEGER NOT NULL DEFAULT 0,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE super_study_guide_results ADD COLUMN IF NOT EXISTS result_status TEXT;
+ALTER TABLE super_study_guide_results ADD COLUMN IF NOT EXISTS completed_section_count INTEGER;
+UPDATE super_study_guide_results SET result_status='final' WHERE result_status IS NULL;
+UPDATE super_study_guide_results r SET completed_section_count=cardinality(j.selected_chunk_ids)
+ FROM super_jobs j WHERE r.job_id=j.id AND r.completed_section_count IS NULL;
+ALTER TABLE super_study_guide_results ALTER COLUMN result_status SET DEFAULT 'final';
+ALTER TABLE super_study_guide_results ALTER COLUMN result_status SET NOT NULL;
+ALTER TABLE super_study_guide_results ALTER COLUMN completed_section_count SET DEFAULT 0;
+ALTER TABLE super_study_guide_results ALTER COLUMN completed_section_count SET NOT NULL;
 ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS owner_hash TEXT;
 ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS original_hash TEXT;
 ALTER TABLE super_jobs ADD COLUMN IF NOT EXISTS owner_hash TEXT;
@@ -5878,7 +5894,8 @@ ALTER TABLE super_jobs ALTER COLUMN function_type SET DEFAULT 'tractatus';
 ALTER TABLE super_jobs ALTER COLUMN function_type SET NOT NULL;
 ALTER TABLE super_jobs DROP CONSTRAINT IF EXISTS super_jobs_status_check;
 ALTER TABLE super_jobs ADD CONSTRAINT super_jobs_status_check CHECK(status IN (
- 'queued','running','study_queued','study_running','paused','cancelled','failed','completed'
+ 'queued','running','study_queued','study_running','study_v2_queued','study_v2_running',
+ 'paused','cancelled','failed','completed'
 ));
 CREATE INDEX IF NOT EXISTS super_jobs_owner_function_created_idx ON super_jobs(owner_hash,function_type,created_at DESC);
 CREATE OR REPLACE FUNCTION super_reject_tier0_mutation() RETURNS trigger AS $fn$
@@ -5931,10 +5948,10 @@ DO $do$ BEGIN
 END $do$;
 CREATE OR REPLACE FUNCTION super_limit_running_jobs() RETURNS trigger AS $fn$
 BEGIN
- IF NEW.status IN ('running','study_running') AND
-    (TG_OP='INSERT' OR OLD.status NOT IN ('running','study_running')) THEN
+ IF NEW.status IN ('running','study_running','study_v2_running') AND
+    (TG_OP='INSERT' OR OLD.status NOT IN ('running','study_running','study_v2_running')) THEN
   PERFORM pg_advisory_xact_lock(hashtext('super-running-transition'));
-  IF (SELECT count(*) FROM super_jobs WHERE status IN ('running','study_running') AND id<>NEW.id) >= 2 THEN RETURN NULL; END IF;
+  IF (SELECT count(*) FROM super_jobs WHERE status IN ('running','study_running','study_v2_running') AND id<>NEW.id) >= 2 THEN RETURN NULL; END IF;
  END IF;
  RETURN NEW;
 END; $fn$ LANGUAGE plpgsql;
@@ -6062,10 +6079,10 @@ function normalizeMap(value, sourceChunkIds) {
   };
   return { summary, ...preservationClosure([normalized]) };
 }
-async function modelMap(jobId, prompt, sourceIds) {
+async function modelMap(jobId, leaseOwner, prompt, sourceIds) {
   const reserved = await database().query(
-    "UPDATE super_jobs SET model_call_count=model_call_count+1,updated_at=now() WHERE id=$1 AND status='running' AND lease_owner=$2 AND model_call_count<model_call_bound RETURNING id",
-    [jobId, workerId2]
+    "UPDATE super_jobs SET model_call_count=model_call_count+1,updated_at=now() WHERE id=$1 AND status='running' AND lease_owner=$2 AND lease_until>now() AND model_call_count<model_call_bound RETURNING id",
+    [jobId, leaseOwner]
   );
   if (!reserved.rowCount) throw new Error("Model-call budget exhausted or worker lease lost");
   const raw = await chat(
@@ -6157,10 +6174,50 @@ function preserveStudyGuideCoverage(generated, children) {
     sourceChunkIds: Array.from(new Set(children.flatMap((child) => child.sourceChunkIds))).sort()
   };
 }
-async function modelStudyGuide(jobId, prompt, sourceIds) {
+function aggregatePartialStudyGuides(guides) {
+  if (!guides.length) throw new Error("A partial Study Guide requires at least one completed section");
+  const topics = Array.from(new Set(guides.map((guide) => guide.mainTopic.trim()).filter(Boolean)));
+  const joinedTopics = topics.join("; ");
+  return {
+    mainTopic: joinedTopics.length <= 240 ? joinedTopics : `${topics.slice(0, 4).join("; ")} and additional selected topics`,
+    overview: guides.map((guide) => guide.overview.slice(0, 900)).join("\n\n").slice(0, 6e3),
+    keyConcepts: fairStudyItems(guides.map((guide) => guide.keyConcepts), (item) => item.term, 80),
+    importantQuestions: fairStudyItems(guides.map((guide) => guide.importantQuestions), (item) => item, 30),
+    examples: fairStudyItems(guides.map((guide) => guide.examples), (item) => item.label, 50),
+    sourceChunkIds: Array.from(new Set(guides.flatMap((guide) => guide.sourceChunkIds))).sort()
+  };
+}
+async function persistStudyGuideSnapshot(jobId, leaseOwner, guide, resultStatus, completedSectionCount) {
+  const client = await database().connect();
+  try {
+    await client.query("BEGIN");
+    await lockActiveWorker(client, jobId, leaseOwner, "study_running");
+    await client.query(
+      `
+INSERT INTO super_study_guide_results(
+ job_id,guide,formatted_text,pipeline_version,result_status,completed_section_count
+) VALUES($1,$2,$3,$4,$5,$6)
+ON CONFLICT(job_id) DO UPDATE SET
+ guide=EXCLUDED.guide,formatted_text=EXCLUDED.formatted_text,pipeline_version=EXCLUDED.pipeline_version,
+ result_status=EXCLUDED.result_status,completed_section_count=EXCLUDED.completed_section_count
+WHERE (super_study_guide_results.result_status='partial' AND
+       EXCLUDED.completed_section_count>super_study_guide_results.completed_section_count)
+   OR EXCLUDED.result_status='final'`,
+      [jobId, JSON.stringify(guide), formatStudyGuide(guide), STUDY_GUIDE_PIPELINE_VERSION, resultStatus, completedSectionCount]
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function modelStudyGuide(jobId, leaseOwner, prompt, sourceIds) {
   const reserved = await database().query(
-    "UPDATE super_jobs SET model_call_count=model_call_count+1,updated_at=now() WHERE id=$1 AND status='study_running' AND lease_owner=$2 AND model_call_count<model_call_bound RETURNING id",
-    [jobId, workerId2]
+    "UPDATE super_jobs SET model_call_count=model_call_count+1,updated_at=now() WHERE id=$1 AND status IN ('study_running','study_v2_running') AND lease_owner=$2 AND lease_until>now() AND model_call_count<model_call_bound RETURNING id",
+    [jobId, leaseOwner]
   );
   if (!reserved.rowCount) throw new Error("Model-call budget exhausted or worker lease lost");
   const raw = await chat(
@@ -6189,6 +6246,7 @@ ${examples}
 This study guide provides a comprehensive framework for understanding the nuanced discussions surrounding ${guide.mainTopic}, equipping students with the ability to critically engage with these concepts.`;
 }
 async function runStudyGuideJob(job) {
+  const leaseOwner = String(job.lease_owner);
   try {
     const chunks = (await database().query(
       "SELECT * FROM super_chunks WHERE source_id=$1 AND id=ANY($2::uuid[]) ORDER BY ordinal",
@@ -6201,10 +6259,12 @@ async function runStudyGuideJob(job) {
       const nodeKey = `study-tier0:${STUDY_GUIDE_PIPELINE_VERSION}:${chunk.ordinal}`;
       const inputHash = superSha256(`${STUDY_GUIDE_PIPELINE_VERSION}:${chunk.content_hash}`);
       let node = await existingNode(job.id, nodeKey, inputHash);
+      let snapshotPersisted = false;
       if (!node) {
         const anchors = studyGuideCoverageAnchors(chunk.content);
         const memory = await modelStudyGuide(
           job.id,
+          leaseOwner,
           `Selected document section ${chunk.ordinal + 1}:
 ${chunk.content}
 
@@ -6214,11 +6274,28 @@ ${anchors.map((anchor, index) => `${index + 1}. ${anchor}`).join("\n")}
 Create detailed study-guide memory for this section. Every coverage anchor must be represented by at least one concept, question, example, or explicit overview discussion. Do not focus on an early topic at the expense of a later one.`,
           [chunk.id]
         );
-        await persistTierZero(job.id, chunk.id, nodeKey, inputHash, memory);
+        await persistStudyTierZeroAndSnapshot(
+          job.id,
+          leaseOwner,
+          chunk.id,
+          nodeKey,
+          inputHash,
+          memory,
+          aggregatePartialStudyGuides([...current.map((item) => item.memory), memory]),
+          current.length + 1
+        );
+        snapshotPersisted = true;
         node = await existingNode(job.id, nodeKey, inputHash);
       }
       current.push({ id: node.id, memory: node.payload });
-      await heartbeat(job.id, "mapping", `Studied section ${chunk.ordinal + 1}/${chunks.length}`);
+      if (!snapshotPersisted) await persistStudyGuideSnapshot(
+        job.id,
+        leaseOwner,
+        aggregatePartialStudyGuides(current.map((item) => item.memory)),
+        "partial",
+        current.length
+      );
+      await heartbeat(job.id, leaseOwner, "mapping", `Studied section ${chunk.ordinal + 1}/${chunks.length}`);
     }
     let tierNumber = 1;
     while (current.length > 1) {
@@ -6234,16 +6311,17 @@ Create detailed study-guide memory for this section. Every coverage anchor must 
         if (!node) {
           const generated = await modelStudyGuide(
             job.id,
+            leaseOwner,
             `Merge these study-guide memories into one coherent, non-repetitive guide. Preserve coverage across all represented sections and prioritize the most important concepts, questions, examples, and distinctions:
 ${JSON.stringify(compact)}`,
             sourceIds
           );
           const memory = preserveStudyGuideCoverage(generated, children.map((child) => child.memory));
-          await persistLiveMemory(job.id, tierNumber, Math.floor(ordinal / 6), nodeKey, inputHash, children.map((child) => child.id), memory);
+          await persistLiveMemory(job.id, leaseOwner, tierNumber, Math.floor(ordinal / 6), nodeKey, inputHash, children.map((child) => child.id), memory);
           node = await existingNode(job.id, nodeKey, inputHash);
         }
         next.push({ id: node.id, memory: node.payload });
-        await heartbeat(job.id, "synthesizing", `Merged Study Guide tier ${tierNumber}, group ${Math.floor(ordinal / 6) + 1}`);
+        await heartbeat(job.id, leaseOwner, "synthesizing", `Merged Study Guide tier ${tierNumber}, group ${Math.floor(ordinal / 6) + 1}`);
       }
       current = next;
       tierNumber++;
@@ -6253,10 +6331,10 @@ ${JSON.stringify(compact)}`,
     if (tierNumber === 1) {
       const nodeKey = `study-tier1:${STUDY_GUIDE_PIPELINE_VERSION}:0`;
       const inputHash = superSha256(`${STUDY_GUIDE_PIPELINE_VERSION}:${nodeKey}:${JSON.stringify(root.memory)}`);
-      await persistLiveMemory(job.id, 1, 0, nodeKey, inputHash, [root.id], root.memory);
+      await persistLiveMemory(job.id, leaseOwner, 1, 0, nodeKey, inputHash, [root.id], root.memory);
     }
     await control(job.id);
-    await heartbeat(job.id, "finalizing", "Formatting and saving Study Guide", 0);
+    await heartbeat(job.id, leaseOwner, "finalizing", "Formatting and saving Study Guide", 0);
     const formatted = formatStudyGuide(root.memory);
     const sourceInfo = (await database().query("SELECT source_hash FROM super_sources WHERE id=$1", [job.source_id])).rows[0];
     await control(job.id);
@@ -6264,8 +6342,14 @@ ${JSON.stringify(compact)}`,
     try {
       await client.query("BEGIN");
       await client.query(
-        "INSERT INTO super_study_guide_results(job_id,guide,formatted_text,pipeline_version) VALUES($1,$2,$3,$4) ON CONFLICT(job_id) DO UPDATE SET guide=EXCLUDED.guide,formatted_text=EXCLUDED.formatted_text,pipeline_version=EXCLUDED.pipeline_version",
-        [job.id, JSON.stringify(root.memory), formatted, STUDY_GUIDE_PIPELINE_VERSION]
+        `
+INSERT INTO super_study_guide_results(
+ job_id,guide,formatted_text,pipeline_version,result_status,completed_section_count
+) VALUES($1,$2,$3,$4,'final',$5)
+ON CONFLICT(job_id) DO UPDATE SET
+ guide=EXCLUDED.guide,formatted_text=EXCLUDED.formatted_text,pipeline_version=EXCLUDED.pipeline_version,
+ result_status='final',completed_section_count=EXCLUDED.completed_section_count`,
+        [job.id, JSON.stringify(root.memory), formatted, STUDY_GUIDE_PIPELINE_VERSION, chunks.length]
       );
       await client.query(
         "INSERT INTO super_audits(id,job_id,pipeline_version,source_hash,root_hash,drift,invariants) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(job_id) DO UPDATE SET pipeline_version=EXCLUDED.pipeline_version,root_hash=EXCLUDED.root_hash,drift=EXCLUDED.drift,invariants=EXCLUDED.invariants",
@@ -6280,8 +6364,8 @@ ${JSON.stringify(compact)}`,
         ]
       );
       const completed = await client.query(
-        "UPDATE super_jobs SET status='completed',phase='completed',current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now() WHERE id=$1 AND lease_owner=$2 AND status='study_running' AND cancel_requested=false AND pause_requested=false RETURNING id",
-        [job.id, workerId2]
+        "UPDATE super_jobs SET status='completed',phase='completed',progress_completed=progress_total,current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now() WHERE id=$1 AND lease_owner=$2 AND lease_until>now() AND status IN ('study_running','study_v2_running') AND cancel_requested=false AND pause_requested=false RETURNING id",
+        [job.id, leaseOwner]
       );
       if (!completed.rowCount) {
         const state = (await client.query("SELECT cancel_requested,pause_requested FROM super_jobs WHERE id=$1", [job.id])).rows[0];
@@ -6300,8 +6384,8 @@ ${JSON.stringify(compact)}`,
   } catch (error) {
     const message = safe2(error);
     const status = message === "cancelled" ? "cancelled" : message === "paused" ? "paused" : "failed";
-    await database().query("UPDATE super_jobs SET status=$2,phase=$2,error_message=CASE WHEN $2='failed' THEN $3 ELSE null END,lease_owner=null,lease_until=null,completed_at=CASE WHEN $2 IN ('failed','cancelled') THEN now() ELSE null END,updated_at=now() WHERE id=$1 AND lease_owner=$4", [job.id, status, message, workerId2]);
-    await emit(job.id, status, { phase: status, message });
+    const updated = await database().query("UPDATE super_jobs SET status=$2,phase=$2,error_message=CASE WHEN $2='failed' THEN $3 ELSE null END,lease_owner=null,lease_until=null,completed_at=CASE WHEN $2 IN ('failed','cancelled') THEN now() ELSE null END,updated_at=now() WHERE id=$1 AND lease_owner=$4 RETURNING id", [job.id, status, message, leaseOwner]);
+    if (updated.rowCount) await emit(job.id, status, { phase: status, message });
   }
 }
 async function control(jobId) {
@@ -6309,12 +6393,12 @@ async function control(jobId) {
   if (!row || row.cancel_requested) throw new Error("cancelled");
   if (row.pause_requested) throw new Error("paused");
 }
-async function heartbeat(jobId, phase, item, increment = 1) {
+async function heartbeat(jobId, leaseOwner, phase, item, increment = 1) {
   const result = await database().query(
     `UPDATE super_jobs SET phase=$2,current_item=$3,progress_completed=progress_completed+$4,
 lease_until=now()+($5::text||' minutes')::interval,updated_at=now()
- WHERE id=$1 AND status IN ('running','study_running') AND lease_owner=$6 RETURNING id`,
-    [jobId, phase, item, increment, LEASE_MINUTES, workerId2]
+ WHERE id=$1 AND status IN ('running','study_running','study_v2_running') AND lease_owner=$6 AND lease_until>now() RETURNING id`,
+    [jobId, phase, item, increment, LEASE_MINUTES, leaseOwner]
   );
   if (!result.rowCount) throw new Error("worker lease lost");
   await emit(jobId, "progress", { phase, item });
@@ -6322,11 +6406,62 @@ lease_until=now()+($5::text||' minutes')::interval,updated_at=now()
 async function existingNode(jobId, nodeKey, inputHash) {
   return (await database().query("SELECT id,payload FROM super_job_nodes WHERE job_id=$1 AND node_key=$2 AND input_hash=$3", [jobId, nodeKey, inputHash])).rows[0];
 }
-async function persistTierZero(jobId, chunkId, nodeKey, inputHash, memory) {
+async function lockActiveWorker(client, jobId, leaseOwner, expectedStatus) {
+  const row = (await client.query(
+    "SELECT status,lease_owner,lease_until,cancel_requested,pause_requested FROM super_jobs WHERE id=$1 FOR UPDATE",
+    [jobId]
+  )).rows[0];
+  const statusMatches = expectedStatus === "study_running" ? row?.status === "study_running" || row?.status === "study_v2_running" : row?.status === expectedStatus;
+  if (!row || row.lease_owner !== leaseOwner || !statusMatches || !row.lease_until || new Date(row.lease_until).getTime() <= Date.now()) throw new Error("worker lease lost");
+  if (row.cancel_requested) throw new Error("cancelled");
+  if (row.pause_requested) throw new Error("paused");
+}
+async function persistStudyTierZeroAndSnapshot(jobId, leaseOwner, chunkId, nodeKey, inputHash, memory, guide, completedSectionCount) {
   const client = await database().connect();
   const nodeId = uuid();
   try {
     await client.query("BEGIN");
+    await lockActiveWorker(client, jobId, leaseOwner, "study_running");
+    await client.query(
+      "INSERT INTO super_job_nodes(id,job_id,node_key,input_hash,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,node_key) DO NOTHING",
+      [nodeId, jobId, nodeKey, inputHash, JSON.stringify(memory)]
+    );
+    const actual = (await client.query(
+      "SELECT id FROM super_job_nodes WHERE job_id=$1 AND node_key=$2 AND input_hash=$3",
+      [jobId, nodeKey, inputHash]
+    )).rows[0];
+    if (!actual) throw new Error("A stale idempotency node conflicts with this Study Guide input");
+    await client.query(
+      "INSERT INTO super_tier0_maps(id,job_id,chunk_id,input_hash,map) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,chunk_id) DO NOTHING",
+      [actual.id, jobId, chunkId, inputHash, JSON.stringify(memory)]
+    );
+    await client.query(
+      `
+INSERT INTO super_study_guide_results(
+ job_id,guide,formatted_text,pipeline_version,result_status,completed_section_count
+) VALUES($1,$2,$3,$4,'partial',$5)
+ON CONFLICT(job_id) DO UPDATE SET
+ guide=EXCLUDED.guide,formatted_text=EXCLUDED.formatted_text,pipeline_version=EXCLUDED.pipeline_version,
+ result_status='partial',completed_section_count=EXCLUDED.completed_section_count
+WHERE super_study_guide_results.result_status='partial'
+  AND EXCLUDED.completed_section_count>super_study_guide_results.completed_section_count`,
+      [jobId, JSON.stringify(guide), formatStudyGuide(guide), STUDY_GUIDE_PIPELINE_VERSION, completedSectionCount]
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function persistTierZero(jobId, leaseOwner, chunkId, nodeKey, inputHash, memory) {
+  const client = await database().connect();
+  const nodeId = uuid();
+  try {
+    await client.query("BEGIN");
+    await lockActiveWorker(client, jobId, leaseOwner, nodeKey.startsWith("study-") ? "study_running" : "running");
     await client.query("INSERT INTO super_job_nodes(id,job_id,node_key,input_hash,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,node_key) DO NOTHING", [nodeId, jobId, nodeKey, inputHash, JSON.stringify(memory)]);
     const actual = (await client.query("SELECT id FROM super_job_nodes WHERE job_id=$1 AND node_key=$2 AND input_hash=$3", [jobId, nodeKey, inputHash])).rows[0];
     if (!actual) throw new Error("A stale idempotency node conflicts with this Tier-0 input");
@@ -6340,11 +6475,12 @@ async function persistTierZero(jobId, chunkId, nodeKey, inputHash, memory) {
     client.release();
   }
 }
-async function persistLiveMemory(jobId, tier, ordinal, nodeKey, inputHash, childIds, memory) {
+async function persistLiveMemory(jobId, leaseOwner, tier, ordinal, nodeKey, inputHash, childIds, memory) {
   const client = await database().connect();
   const nodeId = uuid();
   try {
     await client.query("BEGIN");
+    await lockActiveWorker(client, jobId, leaseOwner, nodeKey.startsWith("study-") ? "study_running" : "running");
     await client.query("INSERT INTO super_job_nodes(id,job_id,node_key,input_hash,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,node_key) DO NOTHING", [nodeId, jobId, nodeKey, inputHash, JSON.stringify(memory)]);
     const actual = (await client.query("SELECT id FROM super_job_nodes WHERE job_id=$1 AND node_key=$2 AND input_hash=$3", [jobId, nodeKey, inputHash])).rows[0];
     if (!actual) throw new Error("A stale idempotency node conflicts with this memory input");
@@ -6359,6 +6495,7 @@ async function persistLiveMemory(jobId, tier, ordinal, nodeKey, inputHash, child
   }
 }
 async function runJob2(job) {
+  const leaseOwner = String(job.lease_owner);
   try {
     const chunks = (await database().query(
       "SELECT * FROM super_chunks WHERE source_id=$1 AND id=ANY($2::uuid[]) ORDER BY ordinal",
@@ -6374,15 +6511,15 @@ async function runJob2(job) {
       const inputHash = superSha256(`${PIPELINE_VERSION2}:${chunk.content_hash}`);
       let node = await existingNode(job.id, nodeKey, inputHash);
       if (!node) {
-        const memory = await modelMap(job.id, `Source chunk:
+        const memory = await modelMap(job.id, leaseOwner, `Source chunk:
 ${chunk.content}
 
 JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts.`, [chunk.id]);
-        await persistTierZero(job.id, chunk.id, nodeKey, inputHash, memory);
+        await persistTierZero(job.id, leaseOwner, chunk.id, nodeKey, inputHash, memory);
         node = await existingNode(job.id, nodeKey, inputHash);
       }
       tier.push({ id: node.id, memory: node.payload });
-      await heartbeat(job.id, "mapping", `Mapped chunk ${chunk.ordinal + 1}/${chunks.length}`);
+      await heartbeat(job.id, leaseOwner, "mapping", `Mapped chunk ${chunk.ordinal + 1}/${chunks.length}`);
     }
     let current = tier;
     let tierNumber = 1;
@@ -6406,16 +6543,16 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
             entities: (child.memory.entities || []).slice(0, 30),
             conflicts: (child.memory.conflicts || []).slice(0, 30)
           }));
-          const generated = await modelMap(job.id, `Compress these child memories recursively without changing their meaning:
+          const generated = await modelMap(job.id, leaseOwner, `Compress these child memories recursively without changing their meaning:
 ${JSON.stringify(visible)}
 JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts.`, sources);
           const memory = { ...generated, ...preservationClosure([...children.map((child) => child.memory), generated]) };
           memory.claims = preservedSuperClaimClosure(children.map((child) => child.memory));
-          await persistLiveMemory(job.id, tierNumber, Math.floor(ordinal / 6), nodeKey, inputHash, children.map((child) => child.id), memory);
+          await persistLiveMemory(job.id, leaseOwner, tierNumber, Math.floor(ordinal / 6), nodeKey, inputHash, children.map((child) => child.id), memory);
           node = await existingNode(job.id, nodeKey, inputHash);
         }
         next.push({ id: node.id, memory: node.payload });
-        await heartbeat(job.id, "synthesizing", `Compressed tier ${tierNumber} memory ${Math.floor(ordinal / 6) + 1}`);
+        await heartbeat(job.id, leaseOwner, "synthesizing", `Compressed tier ${tierNumber} memory ${Math.floor(ordinal / 6) + 1}`);
       }
       current = next;
       tierNumber++;
@@ -6425,13 +6562,13 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
       const child = current[0];
       const nodeKey = `tier1:${PIPELINE_VERSION2}:0`;
       const inputHash = superSha256(`${PIPELINE_VERSION2}:${nodeKey}:${canonicalSuperInput([child.memory])}`);
-      await persistLiveMemory(job.id, 1, 0, nodeKey, inputHash, [child.id], child.memory);
+      await persistLiveMemory(job.id, leaseOwner, 1, 0, nodeKey, inputHash, [child.id], child.memory);
       const persisted = await existingNode(job.id, nodeKey, inputHash);
       current = [{ id: persisted.id, memory: persisted.payload }];
     }
     const root = current[0];
     await control(job.id);
-    await heartbeat(job.id, "auditing", "Verifying transitive preservation and canonical hierarchy", 0);
+    await heartbeat(job.id, leaseOwner, "auditing", "Verifying transitive preservation and canonical hierarchy", 0);
     const preservation = preservationClosure([root.memory]);
     const sourceInfo = (await database().query("SELECT filename,source_hash FROM super_sources WHERE id=$1", [job.source_id])).rows[0];
     const validChunkIds = new Set(chunks.map((chunk) => String(chunk.id)));
@@ -6463,7 +6600,7 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
       displayCoverage: built.displayCoverage,
       preservationCounts: Object.fromEntries(Object.entries(preservation).map(([key, value]) => [key, value.length]))
     };
-    await heartbeat(job.id, "finalizing", "Persisting canonical hierarchy and audit", 0);
+    await heartbeat(job.id, leaseOwner, "finalizing", "Persisting canonical hierarchy and audit", 0);
     await control(job.id);
     const client = await database().connect();
     try {
@@ -6471,8 +6608,8 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
       await client.query("INSERT INTO super_results(job_id,hierarchy,levels,preservation,root_memory_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id) DO UPDATE SET hierarchy=EXCLUDED.hierarchy,levels=EXCLUDED.levels,preservation=EXCLUDED.preservation,root_memory_id=EXCLUDED.root_memory_id", [job.id, JSON.stringify(hierarchy), JSON.stringify(levels), JSON.stringify(preservation), root.id]);
       await client.query("INSERT INTO super_audits(id,job_id,pipeline_version,source_hash,root_hash,drift,invariants) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(job_id) DO UPDATE SET pipeline_version=EXCLUDED.pipeline_version,root_hash=EXCLUDED.root_hash,drift=EXCLUDED.drift,invariants=EXCLUDED.invariants", [uuid(), job.id, PIPELINE_VERSION2, sourceInfo.source_hash, superSha256(canonicalSuperInput([root.memory])), JSON.stringify(drift), JSON.stringify({ exactChunkCoverage: true, selectedChunkIds: chunks.map((chunk) => chunk.id), immutableTier0: true, transitivePreservation: !hasDrift, canonicalHierarchyCount: 1, canonicalHierarchyValidated: true, assertionOnlyHierarchy: true, metadataExcludedFromHierarchy: true, cumulativeLevels: 6, cumulativeLevelsVerbatim: true, categorizedPreservation: true })]);
       const completed = await client.query(
-        "UPDATE super_jobs SET status='completed',phase='completed',current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now() WHERE id=$1 AND lease_owner=$2 AND status='running' AND cancel_requested=false AND pause_requested=false RETURNING id",
-        [job.id, workerId2]
+        "UPDATE super_jobs SET status='completed',phase='completed',current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now() WHERE id=$1 AND lease_owner=$2 AND lease_until>now() AND status='running' AND cancel_requested=false AND pause_requested=false RETURNING id",
+        [job.id, leaseOwner]
       );
       if (!completed.rowCount) {
         const state = (await client.query("SELECT cancel_requested,pause_requested FROM super_jobs WHERE id=$1", [job.id])).rows[0];
@@ -6491,28 +6628,29 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
   } catch (error) {
     const message = safe2(error);
     const status = message === "cancelled" ? "cancelled" : message === "paused" ? "paused" : "failed";
-    await database().query("UPDATE super_jobs SET status=$2,phase=$2,error_message=CASE WHEN $2='failed' THEN $3 ELSE null END,lease_owner=null,lease_until=null,completed_at=CASE WHEN $2 IN ('failed','cancelled') THEN now() ELSE null END,updated_at=now() WHERE id=$1 AND lease_owner=$4", [job.id, status, message, workerId2]);
-    await emit(job.id, status, { phase: status, message });
+    const updated = await database().query("UPDATE super_jobs SET status=$2,phase=$2,error_message=CASE WHEN $2='failed' THEN $3 ELSE null END,lease_owner=null,lease_until=null,completed_at=CASE WHEN $2 IN ('failed','cancelled') THEN now() ELSE null END,updated_at=now() WHERE id=$1 AND lease_owner=$4 RETURNING id", [job.id, status, message, leaseOwner]);
+    if (updated.rowCount) await emit(job.id, status, { phase: status, message });
   }
 }
 async function claimJobs() {
   const client = await database().connect();
+  const claimOwner = `${workerId2}-${uuid()}`;
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext('super-worker-claim'))");
-    const running = Number((await client.query("SELECT count(*)::int count FROM super_jobs WHERE status IN ('running','study_running')")).rows[0]?.count || 0);
+    const running = Number((await client.query("SELECT count(*)::int count FROM super_jobs WHERE status IN ('running','study_running','study_v2_running')")).rows[0]?.count || 0);
     const slots = Math.max(0, Math.min(CLAIM_BATCH, MAX_GLOBAL_RUNNING - running));
     if (!slots) {
       await client.query("COMMIT");
       return [];
     }
     const result = await client.query(`
-WITH candidates AS (SELECT id FROM super_jobs WHERE status IN ('queued','study_queued') ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1)
+WITH candidates AS (SELECT id FROM super_jobs WHERE status IN ('queued','study_queued','study_v2_queued') ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1)
 UPDATE super_jobs j SET
- status=CASE WHEN j.status='study_queued' THEN 'study_running' ELSE 'running' END,
+ status=CASE WHEN j.status='study_v2_queued' THEN 'study_v2_running' WHEN j.status='study_queued' THEN 'study_running' ELSE 'running' END,
  phase=CASE WHEN phase='queued' THEN 'tier-0' ELSE phase END,
  lease_owner=$2,lease_until=now()+($3::text||' minutes')::interval,updated_at=now()
-FROM candidates c WHERE j.id=c.id RETURNING j.*`, [slots, workerId2, LEASE_MINUTES]);
+FROM candidates c WHERE j.id=c.id RETURNING j.*`, [slots, claimOwner, LEASE_MINUTES]);
     await client.query("COMMIT");
     return result.rows;
   } catch (error) {
@@ -6532,14 +6670,18 @@ function startSuperFunctionsTractatusWorker() {
       await ensureSchema2();
       const recovered = await database().query(`UPDATE super_jobs SET
 status=CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused'
- WHEN function_type='study-guide' THEN 'study_queued' ELSE 'queued' END,
+ WHEN function_type='study-guide' THEN 'study_v2_queued' ELSE 'queued' END,
 phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused' ELSE phase END,
 progress_completed=CASE WHEN cancel_requested OR pause_requested THEN progress_completed ELSE 0 END,
 lease_owner=null,lease_until=null,updated_at=now()
-WHERE status IN ('running','study_running') AND lease_until<now() RETURNING id,status`);
+WHERE status IN ('running','study_running','study_v2_running') AND lease_until<now() RETURNING id,status`);
       for (const row of recovered.rows) await emit(row.id, "lease_recovered", { phase: row.status });
       const jobs = await claimJobs();
-      await Promise.all(jobs.map((job) => job.function_type === "study-guide" ? runStudyGuideJob(job) : runJob2(job)));
+      for (const job of jobs) {
+        const task = job.function_type === "study-guide" ? runStudyGuideJob(job) : runJob2(job);
+        void task.catch(() => {
+        });
+      }
     } catch {
     } finally {
       ticking = false;
@@ -6559,7 +6701,7 @@ var upload2 = multer2({
   ].includes(file.mimetype))
 });
 function jobDto2(row) {
-  const publicStatus = row.status === "study_queued" ? "queued" : row.status === "study_running" ? "running" : row.status;
+  const publicStatus = ["study_queued", "study_v2_queued"].includes(row.status) ? "queued" : ["study_running", "study_v2_running"].includes(row.status) ? "running" : row.status;
   return {
     id: row.id,
     sourceId: row.source_id,
@@ -6571,6 +6713,7 @@ function jobDto2(row) {
     selectedWordCount: Number(row.selected_word_count),
     totalChunkCount: Number(row.total_chunk_count),
     totalWordCount: Number(row.total_word_count),
+    completedSectionCount: Number(row.completed_section_count || 0),
     progressCompleted: row.progress_completed,
     progressTotal: row.progress_total,
     modelCallCount: row.model_call_count,
@@ -6588,7 +6731,8 @@ SELECT j.*,
  cardinality(j.selected_chunk_ids)::int selected_chunk_count,
  coalesce((SELECT sum(c.word_count) FROM super_chunks c WHERE c.id=ANY(j.selected_chunk_ids)),0)::int selected_word_count,
  (SELECT count(*) FROM super_chunks c WHERE c.source_id=j.source_id)::int total_chunk_count,
- coalesce((SELECT sum(c.word_count) FROM super_chunks c WHERE c.source_id=j.source_id),0)::int total_word_count
+ coalesce((SELECT sum(c.word_count) FROM super_chunks c WHERE c.source_id=j.source_id),0)::int total_word_count,
+ coalesce((SELECT r.completed_section_count FROM super_study_guide_results r WHERE r.job_id=j.id),0)::int completed_section_count
 FROM super_jobs j`;
 function registerSuperFunctionsTractatusRoutes(app2) {
   const base = "/api/super-functions/tractatus";
@@ -6757,7 +6901,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
           "SELECT status FROM super_jobs WHERE source_id=$1 FOR UPDATE",
           [source.id]
         )).rows;
-        const active2 = jobs.some((job) => ["queued", "running", "study_queued", "study_running", "paused"].includes(job.status));
+        const active2 = jobs.some((job) => ["queued", "running", "study_queued", "study_running", "study_v2_queued", "study_v2_running", "paused"].includes(job.status));
         if (active2) {
           await client.query("ROLLBACK");
           return res.status(409).json({ error: "Source has an active job" });
@@ -6809,10 +6953,11 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
         })));
         const selectedIds = selected.map((chunk) => chunk.id);
         const modelCalls = estimateSuperModelCalls(selectedIds.length);
+        const modelCallBound = estimateSuperModelCallBound(selectedIds.length);
         if (modelCalls > MAX_MODEL_CALLS) throw new Error("Selected sections exceed the bounded analysis budget");
         job = (await client.query(
-          "INSERT INTO super_jobs(id,owner_hash,source_id,status,selected_chunk_ids,progress_total,model_call_bound,function_type) VALUES($1,$2,$3,$4,$5,$6,$6,$7) RETURNING *",
-          [uuid(), ownerHash, source.id, functionType === "study-guide" ? "study_queued" : "queued", selectedIds, modelCalls, functionType]
+          "INSERT INTO super_jobs(id,owner_hash,source_id,status,selected_chunk_ids,progress_total,model_call_bound,function_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
+          [uuid(), ownerHash, source.id, functionType === "study-guide" ? "study_v2_queued" : "queued", selectedIds, modelCalls, modelCallBound, functionType]
         )).rows[0];
         await client.query("COMMIT");
       } catch (caught) {
@@ -6852,7 +6997,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
         database().query("SELECT id,filename,mime_type,file_size,word_count,source_hash,original_hash,canonical_hash,extraction_version,octet_length(original_bytes)::int archive_byte_size,created_at FROM super_sources WHERE id=$1 AND owner_hash=$2", [job.source_id, ownerHash]),
         database().query("SELECT event_type,detail,created_at FROM super_events WHERE job_id=$1 ORDER BY created_at", [job.id]),
         database().query("SELECT * FROM super_results WHERE job_id=$1", [job.id]),
-        database().query("SELECT guide,formatted_text,pipeline_version,created_at FROM super_study_guide_results WHERE job_id=$1", [job.id]),
+        database().query("SELECT guide,formatted_text,pipeline_version,result_status,completed_section_count,created_at FROM super_study_guide_results WHERE job_id=$1", [job.id]),
         database().query("SELECT pipeline_version,source_hash,root_hash,drift,invariants,created_at FROM super_audits WHERE job_id=$1", [job.id]),
         database().query("SELECT tier,count(*)::int node_count FROM super_live_memory_tiers WHERE job_id=$1 GROUP BY tier ORDER BY tier", [job.id])
       ]);
@@ -6878,7 +7023,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
             await client.query("ROLLBACK");
             return res.status(404).json({ error: "Job not found" });
           }
-          const query = requested === "resume" ? "UPDATE super_jobs SET status=CASE WHEN function_type='study-guide' THEN 'study_queued' ELSE 'queued' END,phase='resuming',progress_completed=0,pause_requested=false,lease_owner=null,lease_until=null,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status='paused' RETURNING *" : "UPDATE super_jobs SET status=CASE WHEN function_type='study-guide' THEN 'study_queued' ELSE 'queued' END,phase='resuming',progress_completed=0,cancel_requested=false,pause_requested=false,error_message=null,lease_owner=null,lease_until=null,completed_at=null,attempt=attempt+1,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status IN ('failed','cancelled') AND attempt<3 RETURNING *";
+          const query = requested === "resume" ? "UPDATE super_jobs SET status=CASE WHEN function_type='study-guide' THEN 'study_v2_queued' ELSE 'queued' END,phase='resuming',progress_completed=0,pause_requested=false,lease_owner=null,lease_until=null,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status='paused' RETURNING *" : "UPDATE super_jobs SET status=CASE WHEN function_type='study-guide' THEN 'study_v2_queued' ELSE 'queued' END,phase='resuming',progress_completed=0,cancel_requested=false,pause_requested=false,error_message=null,lease_owner=null,lease_until=null,completed_at=null,attempt=attempt+1,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status IN ('failed','cancelled') AND attempt<3 RETURNING *";
           row = (await client.query(query, [req.params.jobId, ownerHash])).rows[0];
           if (!row) {
             await client.query("ROLLBACK");
@@ -6893,7 +7038,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
           client.release();
         }
       } else if (requested === "pause" || requested === "cancel") {
-        const query = requested === "pause" ? "UPDATE super_jobs SET pause_requested=true,status=CASE WHEN status IN ('queued','study_queued') THEN 'paused' ELSE status END,phase=CASE WHEN status IN ('queued','study_queued') THEN 'paused' ELSE phase END,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status IN ('queued','running','study_queued','study_running') RETURNING *" : "UPDATE super_jobs SET cancel_requested=true,status=CASE WHEN status IN ('queued','study_queued','paused') THEN 'cancelled' ELSE status END,phase=CASE WHEN status IN ('queued','study_queued','paused') THEN 'cancelled' ELSE phase END,completed_at=CASE WHEN status IN ('queued','study_queued','paused') THEN now() ELSE completed_at END,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status IN ('queued','running','study_queued','study_running','paused') RETURNING *";
+        const query = requested === "pause" ? "UPDATE super_jobs SET pause_requested=true,status=CASE WHEN status IN ('queued','study_queued','study_v2_queued') THEN 'paused' ELSE status END,phase=CASE WHEN status IN ('queued','study_queued','study_v2_queued') THEN 'paused' ELSE phase END,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status IN ('queued','running','study_queued','study_running','study_v2_queued','study_v2_running') RETURNING *" : "UPDATE super_jobs SET cancel_requested=true,status=CASE WHEN status IN ('queued','study_queued','study_v2_queued','paused') THEN 'cancelled' ELSE status END,phase=CASE WHEN status IN ('queued','study_queued','study_v2_queued','paused') THEN 'cancelled' ELSE phase END,completed_at=CASE WHEN status IN ('queued','study_queued','study_v2_queued','paused') THEN now() ELSE completed_at END,updated_at=now() WHERE id=$1 AND owner_hash=$2 AND status IN ('queued','running','study_queued','study_running','study_v2_queued','study_v2_running','paused') RETURNING *";
         row = (await database().query(query, [req.params.jobId, ownerHash])).rows[0];
       } else return res.status(400).json({ error: "Action must be pause, resume, cancel, or retry" });
       if (!row) return res.status(404).json({ error: "Job not found" });
