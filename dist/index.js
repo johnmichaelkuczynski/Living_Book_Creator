@@ -5856,8 +5856,18 @@ CREATE TABLE IF NOT EXISTS super_audits (
 CREATE TABLE IF NOT EXISTS super_results (
  job_id UUID PRIMARY KEY REFERENCES super_jobs(id) ON DELETE CASCADE,
  hierarchy JSONB NOT NULL, levels JSONB NOT NULL, preservation JSONB NOT NULL,
- root_memory_id UUID REFERENCES super_live_memory_tiers(id), created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+ root_memory_id UUID REFERENCES super_live_memory_tiers(id), result_status TEXT NOT NULL DEFAULT 'final',
+ completed_section_count INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE super_results ADD COLUMN IF NOT EXISTS result_status TEXT;
+ALTER TABLE super_results ADD COLUMN IF NOT EXISTS completed_section_count INTEGER;
+UPDATE super_results SET result_status='final' WHERE result_status IS NULL;
+UPDATE super_results r SET completed_section_count=cardinality(j.selected_chunk_ids)
+ FROM super_jobs j WHERE r.job_id=j.id AND r.completed_section_count IS NULL;
+ALTER TABLE super_results ALTER COLUMN result_status SET DEFAULT 'final';
+ALTER TABLE super_results ALTER COLUMN result_status SET NOT NULL;
+ALTER TABLE super_results ALTER COLUMN completed_section_count SET DEFAULT 0;
+ALTER TABLE super_results ALTER COLUMN completed_section_count SET NOT NULL;
 CREATE TABLE IF NOT EXISTS super_study_guide_results (
  job_id UUID PRIMARY KEY REFERENCES super_jobs(id) ON DELETE CASCADE,
  guide JSONB NOT NULL, formatted_text TEXT NOT NULL, pipeline_version TEXT NOT NULL,
@@ -6391,7 +6401,7 @@ function selectedPodcastText(sourceText, chunks) {
 }
 function formatPodcastSegments(rows) {
   return rows.map((row, index) => `PODCAST EPISODE ${index + 1}
-====================
+--------------------
 ${row.script.trim()}`).join("\n\n");
 }
 async function modelPodcastScript(jobId, leaseOwner, episode, episodeNumber, episodeCount, options) {
@@ -6845,16 +6855,87 @@ WHERE super_study_guide_results.result_status='partial'
     client.release();
   }
 }
-async function persistTierZero(jobId, leaseOwner, chunkId, nodeKey, inputHash, memory) {
+function tractatusSnapshot(title, memories, validChunkIds) {
+  const preservation = preservationClosure(memories);
+  if (!preservation.claims.some((claim) => claim.sourceChunkIds.some((source) => validChunkIds.has(source)))) {
+    const hierarchy2 = { title, statements: [] };
+    return { hierarchy: hierarchy2, levels: mechanicalSixLevels(hierarchy2.statements), preservation };
+  }
+  const built = buildCanonicalSuperHierarchy(title, preservation, validChunkIds, 80);
+  const hierarchy = validateCanonicalSuperHierarchy(built.hierarchy, validChunkIds, preservation.claims);
+  const levels = mechanicalSixLevels(hierarchy.statements);
+  validateMechanicalSuperLevels(hierarchy, levels);
+  return { hierarchy, levels, preservation };
+}
+async function persistTractatusTierZeroAndSnapshot(jobId, leaseOwner, chunkId, nodeKey, inputHash, memory, snapshot, completedSectionCount) {
   const client = await database().connect();
   const nodeId = uuid();
   try {
     await client.query("BEGIN");
-    await lockActiveWorker(client, jobId, leaseOwner, nodeKey.startsWith("study-") ? "study_running" : "running");
-    await client.query("INSERT INTO super_job_nodes(id,job_id,node_key,input_hash,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,node_key) DO NOTHING", [nodeId, jobId, nodeKey, inputHash, JSON.stringify(memory)]);
-    const actual = (await client.query("SELECT id FROM super_job_nodes WHERE job_id=$1 AND node_key=$2 AND input_hash=$3", [jobId, nodeKey, inputHash])).rows[0];
+    await lockActiveWorker(client, jobId, leaseOwner, "running");
+    await client.query(
+      "INSERT INTO super_job_nodes(id,job_id,node_key,input_hash,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,node_key) DO NOTHING",
+      [nodeId, jobId, nodeKey, inputHash, JSON.stringify(memory)]
+    );
+    const actual = (await client.query(
+      "SELECT id FROM super_job_nodes WHERE job_id=$1 AND node_key=$2 AND input_hash=$3",
+      [jobId, nodeKey, inputHash]
+    )).rows[0];
     if (!actual) throw new Error("A stale idempotency node conflicts with this Tier-0 input");
-    await client.query("INSERT INTO super_tier0_maps(id,job_id,chunk_id,input_hash,map) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,chunk_id) DO NOTHING", [actual.id, jobId, chunkId, inputHash, JSON.stringify(memory)]);
+    await client.query(
+      "INSERT INTO super_tier0_maps(id,job_id,chunk_id,input_hash,map) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id,chunk_id) DO NOTHING",
+      [actual.id, jobId, chunkId, inputHash, JSON.stringify(memory)]
+    );
+    await client.query(
+      `
+INSERT INTO super_results(
+ job_id,hierarchy,levels,preservation,result_status,completed_section_count
+) VALUES($1,$2,$3,$4,'partial',$5)
+ON CONFLICT(job_id) DO UPDATE SET
+ hierarchy=EXCLUDED.hierarchy,levels=EXCLUDED.levels,preservation=EXCLUDED.preservation,
+ result_status='partial',completed_section_count=EXCLUDED.completed_section_count
+WHERE super_results.result_status='partial'
+  AND EXCLUDED.completed_section_count>super_results.completed_section_count`,
+      [
+        jobId,
+        JSON.stringify(snapshot.hierarchy),
+        JSON.stringify(snapshot.levels),
+        JSON.stringify(snapshot.preservation),
+        completedSectionCount
+      ]
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function persistTractatusSnapshot(jobId, leaseOwner, snapshot, completedSectionCount) {
+  const client = await database().connect();
+  try {
+    await client.query("BEGIN");
+    await lockActiveWorker(client, jobId, leaseOwner, "running");
+    await client.query(
+      `
+INSERT INTO super_results(
+ job_id,hierarchy,levels,preservation,result_status,completed_section_count
+) VALUES($1,$2,$3,$4,'partial',$5)
+ON CONFLICT(job_id) DO UPDATE SET
+ hierarchy=EXCLUDED.hierarchy,levels=EXCLUDED.levels,preservation=EXCLUDED.preservation,
+ result_status='partial',completed_section_count=EXCLUDED.completed_section_count
+WHERE super_results.result_status='partial'
+  AND EXCLUDED.completed_section_count>super_results.completed_section_count`,
+      [
+        jobId,
+        JSON.stringify(snapshot.hierarchy),
+        JSON.stringify(snapshot.levels),
+        JSON.stringify(snapshot.preservation),
+        completedSectionCount
+      ]
+    );
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {
@@ -6893,21 +6974,51 @@ async function runJob2(job) {
     if (chunks.length !== job.selected_chunk_ids.length) {
       throw new Error("The saved section selection is incomplete");
     }
+    const sourceInfo = (await database().query(
+      "SELECT filename,source_hash FROM super_sources WHERE id=$1",
+      [job.source_id]
+    )).rows[0];
+    const validChunkIds = new Set(chunks.map((chunk) => String(chunk.id)));
     const tier = [];
     for (const chunk of chunks) {
       await control(job.id);
       const nodeKey = `tier0:${PIPELINE_VERSION2}:${chunk.ordinal}`;
       const inputHash = superSha256(`${PIPELINE_VERSION2}:${chunk.content_hash}`);
       let node = await existingNode(job.id, nodeKey, inputHash);
+      let snapshotPersisted = false;
       if (!node) {
         const memory = await modelMap(job.id, leaseOwner, `Source chunk:
 ${chunk.content}
 
 JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts.`, [chunk.id]);
-        await persistTierZero(job.id, leaseOwner, chunk.id, nodeKey, inputHash, memory);
+        await persistTractatusTierZeroAndSnapshot(
+          job.id,
+          leaseOwner,
+          chunk.id,
+          nodeKey,
+          inputHash,
+          memory,
+          tractatusSnapshot(
+            String(sourceInfo?.filename || "Tractatus"),
+            [...tier.map((item) => item.memory), memory],
+            validChunkIds
+          ),
+          tier.length + 1
+        );
+        snapshotPersisted = true;
         node = await existingNode(job.id, nodeKey, inputHash);
       }
       tier.push({ id: node.id, memory: node.payload });
+      if (!snapshotPersisted) await persistTractatusSnapshot(
+        job.id,
+        leaseOwner,
+        tractatusSnapshot(
+          String(sourceInfo?.filename || "Tractatus"),
+          tier.map((item) => item.memory),
+          validChunkIds
+        ),
+        tier.length
+      );
       await heartbeat(job.id, leaseOwner, "mapping", `Mapped chunk ${chunk.ordinal + 1}/${chunks.length}`);
       if (await applySectionCooldown(job.id, leaseOwner, "tractatus", tier.length)) throw new Error("cooldown");
     }
@@ -6960,8 +7071,6 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
     await control(job.id);
     await heartbeat(job.id, leaseOwner, "auditing", "Verifying transitive preservation and canonical hierarchy", 0);
     const preservation = preservationClosure([root.memory]);
-    const sourceInfo = (await database().query("SELECT filename,source_hash FROM super_sources WHERE id=$1", [job.source_id])).rows[0];
-    const validChunkIds = new Set(chunks.map((chunk) => String(chunk.id)));
     const initial = buildCanonicalSuperHierarchy(String(sourceInfo?.filename || "Tractatus"), preservation, validChunkIds, 80);
     const organization = await modelHierarchyOrganization(job.id, leaseOwner, initial.hierarchy.statements);
     const built = buildCanonicalSuperHierarchy(
@@ -7003,7 +7112,7 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
     const client = await database().connect();
     try {
       await client.query("BEGIN");
-      await client.query("INSERT INTO super_results(job_id,hierarchy,levels,preservation,root_memory_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(job_id) DO UPDATE SET hierarchy=EXCLUDED.hierarchy,levels=EXCLUDED.levels,preservation=EXCLUDED.preservation,root_memory_id=EXCLUDED.root_memory_id", [job.id, JSON.stringify(hierarchy), JSON.stringify(levels), JSON.stringify(preservation), root.id]);
+      await client.query("INSERT INTO super_results(job_id,hierarchy,levels,preservation,root_memory_id,result_status,completed_section_count) VALUES($1,$2,$3,$4,$5,'final',$6) ON CONFLICT(job_id) DO UPDATE SET hierarchy=EXCLUDED.hierarchy,levels=EXCLUDED.levels,preservation=EXCLUDED.preservation,root_memory_id=EXCLUDED.root_memory_id,result_status='final',completed_section_count=EXCLUDED.completed_section_count", [job.id, JSON.stringify(hierarchy), JSON.stringify(levels), JSON.stringify(preservation), root.id, chunks.length]);
       await client.query("INSERT INTO super_audits(id,job_id,pipeline_version,source_hash,root_hash,drift,invariants) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(job_id) DO UPDATE SET pipeline_version=EXCLUDED.pipeline_version,root_hash=EXCLUDED.root_hash,drift=EXCLUDED.drift,invariants=EXCLUDED.invariants", [uuid(), job.id, PIPELINE_VERSION2, sourceInfo.source_hash, superSha256(canonicalSuperInput([root.memory])), JSON.stringify(drift), JSON.stringify({ exactChunkCoverage: true, selectedChunkIds: chunks.map((chunk) => chunk.id), immutableTier0: true, transitivePreservation: !hasDrift, canonicalHierarchyCount: 1, canonicalHierarchyValidated: true, assertionOnlyHierarchy: true, metadataExcludedFromHierarchy: true, cumulativeLevels: 6, cumulativeLevelsVerbatim: true, categorizedPreservation: true })]);
       const completed = await client.query(
         "UPDATE super_jobs SET status='completed',phase='completed',current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now() WHERE id=$1 AND lease_owner=$2 AND lease_until>now() AND status='running' AND cancel_requested=false AND pause_requested=false RETURNING id",
@@ -7160,7 +7269,9 @@ SELECT j.*,
  coalesce((SELECT sum(c.word_count) FROM super_chunks c WHERE c.source_id=j.source_id),0)::int total_word_count,
   coalesce(
    (SELECT r.completed_section_count FROM super_study_guide_results r WHERE r.job_id=j.id),
-   (SELECT p.completed_section_count FROM super_podcast_results p WHERE p.job_id=j.id),0
+    (SELECT p.completed_section_count FROM super_podcast_results p WHERE p.job_id=j.id),
+    (SELECT r.completed_section_count FROM super_results r WHERE r.job_id=j.id),
+    0
   )::int completed_section_count
 FROM super_jobs j`;
 function registerSuperFunctionsTractatusRoutes(app2) {

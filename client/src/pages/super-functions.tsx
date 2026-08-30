@@ -56,7 +56,12 @@ type Job = {
 };
 type PodcastMode = "normal-single" | "normal-dialogue" | "custom-single" | "custom-dialogue";
 type Statement = { number: string; text: string; sources?: string[] };
-type Tree = { title: string; levels: { level: number; statements: Statement[] }[] };
+type Tree = {
+  title: string;
+  levels: { level: number; statements: Statement[] }[];
+  resultStatus?: "partial" | "final";
+  completedSectionCount?: number;
+};
 type EventRecord = { timestamp?: string; createdAt?: string; type?: string; phase?: string; message?: string; details?: unknown };
 type Audit = {
   coverage?: number;
@@ -71,7 +76,13 @@ type Detail = Job & {
   source?: Source;
   events?: EventRecord[];
   driftWarnings?: unknown[];
-  result?: { tree?: Tree; audit?: Audit; driftWarnings?: unknown[] };
+  result?: {
+    tree?: Tree;
+    audit?: Audit;
+    driftWarnings?: unknown[];
+    result_status?: "partial" | "final";
+    completed_section_count?: number;
+  };
   studyGuide?: {
     guide?: Record<string, unknown>;
     formattedText?: string;
@@ -199,8 +210,12 @@ function sourceDto(value: Record<string, unknown>): Source {
 }
 
 function formatTree(tree: Tree) {
+  const status = tree.resultStatus === "partial" ? "PARTIAL" : "FINAL";
   return [
-    "SUPER TRACTATUS TREE", "====================", tree.title, "",
+    `${status} SUPER TRACTATUS TREE`, "--------------------", tree.title,
+    tree.resultStatus === "partial"
+      ? `Completed sections: ${tree.completedSectionCount || 0}`
+      : "", "",
     ...tree.levels.slice().sort((a, b) => a.level - b.level).flatMap((level) => [
       `LEVEL ${level.level}`, "--------------------",
       ...level.statements.map((statement) => `${statement.number} ${statement.text}`), "",
@@ -264,7 +279,15 @@ export default function SuperFunctionsPage() {
         job: Job;
         source?: Record<string, unknown>;
         audit?: Detail["auditRecord"];
-        result?: { hierarchy?: { title?: string }; levels?: Tree["levels"]; tree?: Tree; audit?: Audit; driftWarnings?: unknown[] };
+        result?: {
+          hierarchy?: { title?: string };
+          levels?: Tree["levels"];
+          tree?: Tree;
+          audit?: Audit;
+          driftWarnings?: unknown[];
+          result_status?: "partial" | "final";
+          completed_section_count?: number;
+        };
         studyGuide?: {
           guide?: Record<string, unknown>;
           formatted_text?: string;
@@ -300,7 +323,12 @@ export default function SuperFunctionsPage() {
         })),
         result: rawResult ? {
           ...rawResult,
-          tree: rawResult.tree || (rawResult.levels ? { title: hierarchy?.title || "Super Tractatus Tree", levels: rawResult.levels } : undefined),
+          tree: rawResult.tree || (rawResult.levels ? {
+            title: hierarchy?.title || "Super Tractatus Tree",
+            levels: rawResult.levels,
+            resultStatus: rawResult.result_status || "final",
+            completedSectionCount: Number(rawResult.completed_section_count || 0),
+          } : undefined),
         } : undefined,
         studyGuide: raw.studyGuide ? {
           guide: raw.studyGuide.guide,
@@ -536,6 +564,7 @@ export default function SuperFunctionsPage() {
   };
 
   const tree = detail?.result?.tree;
+  const treeIsPartial = tree?.resultStatus === "partial";
   const studyGuideText = detail?.studyGuide?.formattedText;
   const podcastScript = detail?.podcast?.formattedScript;
   const activeLevel = tree?.levels.find((item) => item.level === level);
@@ -580,7 +609,7 @@ export default function SuperFunctionsPage() {
     const output = podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
     if (!output) return;
     await navigator.clipboard.writeText(output);
-    toast({ title: podcastScript ? "Podcast script copied" : studyGuideText ? "Study Guide copied" : "Tree copied" });
+    toast({ title: podcastScript ? "Podcast script copied" : studyGuideText ? "Study Guide copied" : treeIsPartial ? "Partial tree copied" : "Final tree copied" });
   };
   const download = () => {
     const output = podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
@@ -592,7 +621,7 @@ export default function SuperFunctionsPage() {
       ? `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-podcast-script.txt`
       : studyGuideText
       ? `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-study-guide.txt`
-      : `${(tree?.title || "super-tractatus-tree").replace(/\W+/g, "-").toLowerCase()}.txt`;
+      : `${(tree?.title || "super-tractatus-tree").replace(/\W+/g, "-").toLowerCase()}${treeIsPartial ? "-partial" : "-final"}.txt`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -769,7 +798,11 @@ export default function SuperFunctionsPage() {
                 {warnings.length > 0 && <div className="mb-5 rounded-lg border border-amber-300/40 bg-amber-300/10 p-4"><p className="mb-2 flex items-center gap-2 font-semibold text-amber-200"><ShieldAlert className="h-4 w-4" />Drift warnings ({warnings.length})</p><ul className="space-y-1 text-sm text-amber-100/80">{warnings.map((warning, index) => <li key={index}>• {readable(warning)}</li>)}</ul></div>}
 
                 {tree ? <>
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy all</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download TXT</Button></div><span className="text-xs text-slate-500">{tree.levels.reduce((sum, item) => sum + item.statements.length, 0)} propositions</span></div>
+                  <div className={`mb-4 rounded-lg border p-4 ${treeIsPartial ? "border-amber-300/40 bg-amber-300/10" : "border-emerald-400/30 bg-emerald-400/10"}`}>
+                    <p className={`font-bold ${treeIsPartial ? "text-amber-100" : "text-emerald-200"}`}>{treeIsPartial ? "Partial Tractatus Tree available now" : "Complete Tractatus Tree"}</p>
+                    <p className="mt-1 text-sm text-slate-300">{(tree.completedSectionCount || detail.completedSectionCount || 0).toLocaleString()} of {(detail.selectedChunkCount || 0).toLocaleString()} selected sections completed{treeIsPartial ? ". This saved output remains available if processing stops." : "."}</p>
+                  </div>
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy {treeIsPartial ? "partial" : "final"}</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download {treeIsPartial ? "partial TXT" : "final TXT"}</Button></div><span className="text-xs text-slate-500">{tree.levels.reduce((sum, item) => sum + item.statements.length, 0)} propositions</span></div>
                   <div className="mb-4 grid grid-cols-6 gap-1">{[1, 2, 3, 4, 5, 6].map((number) => { const item = tree.levels.find((entry) => entry.level === number); return <button key={number} onClick={() => setLevel(number)} className={`rounded-md px-2 py-2 text-xs font-bold ${level === number ? "bg-cyan-300 text-slate-950" : "bg-slate-800 text-slate-400 hover:text-white"}`}>L{number}<span className="ml-1 opacity-60">({item?.statements.length || 0})</span></button>; })}</div>
                    <div className="max-h-[450px] overflow-y-auto pr-2">{activeLevel?.statements.length ? activeLevel.statements.map((statement) => <article key={statement.number} className="grid grid-cols-[auto_1fr] gap-4 border-b border-slate-800 py-4"><span className="font-mono text-sm font-bold text-cyan-300">{statement.number}</span><div><p className="text-[16px] leading-7 text-slate-200">{statement.text}</p>{statement.sources?.length ? <p className="mt-2 text-[11px] uppercase tracking-wider text-slate-600">{statement.sources.length} document passage{statement.sources.length === 1 ? "" : "s"}</p> : null}</div></article>) : <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No propositions reported at cumulative level {level}.</p>}</div>
                  </> : studyGuideText ? <>
@@ -792,7 +825,7 @@ export default function SuperFunctionsPage() {
                     </div>}
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy {detail.podcast?.resultStatus === "final" ? "series scripts" : "partial scripts"}</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download scripts</Button></div><span className="text-xs text-slate-500">{detail.podcast?.segments?.length || 0} saved episodes</span></div>
                     <article className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-950/60 p-5 text-[15px] leading-7 text-slate-200">{podcastScript}</article>
-                  </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}{detail.functionType === "study-guide" ? "Building the first section… Partial output will appear as soon as one section is complete." : detail.functionType === "podcast" ? "Producing the first 2,500-word Podcast episode… It will appear as soon as it is saved." : "The six-level tree will appear here when available."}</div>}
+                  </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}{detail.functionType === "study-guide" ? "Building the first section… Partial output will appear as soon as one section is complete." : detail.functionType === "podcast" ? "Producing the first 2,500-word Podcast episode… It will appear as soon as it is saved." : "Building the first section… A partial tree will appear as soon as one section is complete."}</div>}
 
                  {(detail.result?.audit || detail.auditRecord) && <div className="mt-5 rounded-lg border border-emerald-400/20 bg-emerald-400/5 p-4"><p className="mb-3 flex items-center gap-2 font-semibold text-emerald-300"><CheckCircle2 className="h-4 w-4" />Audit</p>{detail.auditRecord ? <><div className="grid gap-3 sm:grid-cols-3"><div><p className="truncate font-mono text-sm" title={detail.auditRecord.source_hash}>{detail.auditRecord.source_hash || "—"}</p><p className="text-xs text-slate-500">document hash</p></div><div><p className="truncate font-mono text-sm" title={detail.auditRecord.root_hash}>{detail.auditRecord.root_hash || "—"}</p><p className="text-xs text-slate-500">tree hash</p></div><div><p className="font-mono text-sm">{detail.auditRecord.pipeline_version || "—"}</p><p className="text-xs text-slate-500">pipeline</p></div></div><div className="mt-3 flex flex-wrap gap-2">{Object.entries(detail.auditRecord.invariants || {}).map(([name, passed]) => <span key={name} className={`rounded-full px-2 py-1 text-[11px] ${passed ? "bg-emerald-400/10 text-emerald-300" : "bg-rose-400/10 text-rose-300"}`}>{name}: {String(passed)}</span>)}</div></> : <div className="grid gap-3 sm:grid-cols-4"><div><p className="font-mono text-xl">{detail.result?.audit?.coverage ?? "—"}{detail.result?.audit?.coverage !== undefined ? "%" : ""}</p><p className="text-xs text-slate-500">coverage</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.conflicts?.length ?? "—"}</p><p className="text-xs text-slate-500">conflicts</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.gaps?.length ?? "—"}</p><p className="text-xs text-slate-500">gaps</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.repairedBranches ?? "—"}</p><p className="text-xs text-slate-500">repairs</p></div></div>}</div>}
                 <div className="mt-5"><p className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-400">Event log</p>{detail.events?.length ? <ol className="max-h-52 space-y-2 overflow-y-auto border-l border-slate-700 pl-4">{detail.events.map((event, index) => <li key={`${event.timestamp || event.createdAt || ""}-${index}`} className="text-sm"><div className="flex flex-wrap items-baseline gap-2"><span className="font-semibold text-slate-300">{event.message || event.type || event.phase || "Run event"}</span>{(event.timestamp || event.createdAt) && <time className="text-[11px] text-slate-600">{new Date(event.timestamp || event.createdAt || "").toLocaleString()}</time>}</div>{event.details != null && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-500">{readable(event.details)}</p>}</li>)}</ol> : <p className="text-sm text-slate-600">No events reported yet.</p>}</div>
