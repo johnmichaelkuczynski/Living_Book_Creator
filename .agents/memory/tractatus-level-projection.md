@@ -12,6 +12,8 @@ Every numbered proposition must be a source-backed assertion. The assertions mus
 hierarchy: broad governing assertions use roots such as `1.0`; subordinate assertions use `1.1`,
 `1.1.1`, and deeper numbers. A flat list of root assertions is not a Tractatus Tree. Category
 headings, preservation counts, bare terms, and entity names are not assertion nodes.
+Semantic parent selection must be free to reorder claims; extraction, category, or alphabetical
+order must never prevent a later-listed governing assertion from becoming an earlier parent.
 
 Do not impose a simplistic grammar filter. Valid assertion nodes may begin with contextual phrases
 such as “This process,” “It is said,” or “Consider,” as shown in the authoritative example.

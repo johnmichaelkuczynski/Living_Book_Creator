@@ -11,11 +11,12 @@ import { partitionPodcastEpisodes } from "../services/podcastService";
 import {
   buildCanonicalSuperHierarchy, canonicalSuperChunkSelection, canonicalSuperInput, chunkSuperSource, mechanicalSixLevels, normalizeSuperSource,
   preservationClosure, preservedSuperClaimClosure, superSha256, validateCanonicalSuperHierarchy, validateMechanicalSuperLevels, type Preservation,
+  type CanonicalSuperOrganizationNode, type CanonicalSuperStatement,
 } from "./helpers";
 
 const pool = process.env.NEON_DATABASE_URL ? new Pool({ connectionString: process.env.NEON_DATABASE_URL }) : null;
 const workerId = `super-${process.pid}-${crypto.randomUUID()}`;
-const PIPELINE_VERSION = "super-tractatus-assertions-v3";
+const PIPELINE_VERSION = "super-tractatus-hierarchy-v4";
 const STUDY_GUIDE_PIPELINE_VERSION = "super-study-guide-v1";
 const PODCAST_PIPELINE_VERSION = "super-podcast-series-v2";
 const EXTRACTION_VERSION = "super-extraction-v1";
@@ -87,7 +88,7 @@ export function estimateSuperModelCalls(chunkCount: number): number {
 export function estimateSuperModelCallBound(chunkCount: number): number {
   const ideal = estimateSuperModelCalls(chunkCount);
   const recoveryAllowance = Math.max(4, Math.ceil(ideal * 0.1));
-  return Math.min(MAX_MODEL_CALLS, ideal + recoveryAllowance);
+  return Math.min(MAX_MODEL_CALLS, ideal + recoveryAllowance + 1);
 }
 
 async function ensureSchema() {
@@ -470,6 +471,59 @@ async function modelMap(jobId: string, leaseOwner: string, prompt: string, sourc
     { temperature: 0.1, max_tokens: 6000 },
   );
   return normalizeMap(parseJson(raw), sourceIds);
+}
+
+async function modelHierarchyOrganization(
+  jobId: string,
+  leaseOwner: string,
+  statements: readonly CanonicalSuperStatement[],
+): Promise<CanonicalSuperOrganizationNode[]> {
+  const claims = statements.map((statement, index) => ({
+    id: index + 1,
+    claim: statement.text,
+    kind: statement.category,
+  }));
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const reserved = await database().query(
+      "UPDATE super_jobs SET model_call_count=model_call_count+1,updated_at=now() WHERE id=$1 AND status='running' AND lease_owner=$2 AND lease_until>now() AND model_call_count<model_call_bound RETURNING id",
+      [jobId, leaseOwner],
+    );
+    if (!reserved.rowCount) throw new Error("Model-call budget exhausted or worker lease lost");
+    try {
+      const raw = await chat(
+        "Organize source-backed claims into one semantic Tractatus hierarchy. Return JSON only with a nodes array in parent-before-child semantic order. Each node must have the supplied integer id and parentId (the id of an earlier node in your returned nodes array, or null). Include every supplied id exactly once; you may reorder ids. Use null for genuinely disconnected governing topics. Put rejected claims, counterclaims, examples, qualifications, and consequences beneath the assertion they directly explain when semantically appropriate. Build meaningful descendants up to six levels; do not group merely by claim kind. Never rewrite or invent claims.",
+        `Claims:\n${JSON.stringify(claims)}\n\nReturn {"nodes":[{"id":1,"parentId":null},...]}.`,
+        { temperature: 0.1, max_tokens: 6000 },
+      );
+      const parsed = parseJson(raw);
+      if (!Array.isArray(parsed.nodes) || parsed.nodes.length !== statements.length) {
+        throw new Error("Hierarchy organization omitted claims");
+      }
+      const seen = new Set<number>();
+      const depthById = new Map<number, number>();
+      return parsed.nodes.map(value => {
+        const node = value && typeof value === "object" ? value as Record<string, unknown> : {};
+        const id = node.id;
+        const parentId = node.parentId;
+        if (!Number.isSafeInteger(id) || (id as number) < 1 || (id as number) > statements.length || seen.has(id as number) ||
+          !(parentId === null || (Number.isSafeInteger(parentId) && seen.has(parentId as number)))) {
+          throw new Error("Hierarchy organization has invalid ordering");
+        }
+        const depth = parentId === null ? 1 : (depthById.get(parentId as number) || 6) + 1;
+        if (depth > 6) throw new Error("Hierarchy organization exceeds six levels");
+        seen.add(id as number);
+        depthById.set(id as number, depth);
+        return {
+          text: statements[(id as number) - 1].text,
+          parentText: parentId === null ? null : statements[(parentId as number) - 1].text,
+        };
+      });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Hierarchy organization failed");
 }
 
 type StudyGuideMemory = {
@@ -1205,7 +1259,11 @@ async function runJob(job: any) {
     const preservation = preservationClosure([root.memory]);
     const sourceInfo = (await database().query("SELECT filename,source_hash FROM super_sources WHERE id=$1", [job.source_id])).rows[0];
     const validChunkIds = new Set(chunks.map(chunk => String(chunk.id)));
-    const built = buildCanonicalSuperHierarchy(String(sourceInfo?.filename || "Tractatus"), preservation, validChunkIds, 80);
+    const initial = buildCanonicalSuperHierarchy(String(sourceInfo?.filename || "Tractatus"), preservation, validChunkIds, 80);
+    const organization = await modelHierarchyOrganization(job.id, leaseOwner, initial.hierarchy.statements);
+    const built = buildCanonicalSuperHierarchy(
+      String(sourceInfo?.filename || "Tractatus"), preservation, validChunkIds, 80, organization,
+    );
     const hierarchy = validateCanonicalSuperHierarchy(built.hierarchy, validChunkIds, preservation.claims);
     const levels = mechanicalSixLevels(hierarchy.statements);
     validateMechanicalSuperLevels(hierarchy, levels);

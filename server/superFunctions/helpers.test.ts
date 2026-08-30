@@ -100,8 +100,14 @@ assert.equal(isCompleteSuperAssertion("This section contains the following conce
 assert.equal(isCompleteSuperAssertion("Chapter one contains many topics."), false);
 assert.equal(isCompleteSuperAssertion("The paper explains the theory."), false);
 assert.equal(isCompleteSuperAssertion("The argument contains several claims."), false);
+assert.equal(isCompleteSuperAssertion("There are eight assertions in the source."), false);
+assert.equal(isCompleteSuperAssertion("This analysis preserves 24 claims and six terms."), false);
+assert.equal(isCompleteSuperAssertion("An inventory of 24 claims is provided."), false);
+assert.equal(isCompleteSuperAssertion("Assertions are grouped into six categories."), false);
 assert.equal(isCompleteSuperAssertion("It provides a summary of the topic."), false);
 assert.equal(isCompleteSuperAssertion("This presents the following concepts."), false);
+assert.equal(isCompleteSuperAssertion("This process necessarily involves a physical interaction with the observed system."), true);
+assert.equal(isCompleteSuperAssertion("It is said that physiological identity entails psychological identity."), true);
 assert.equal(isCompleteSuperAssertion("Knowledge requires rational justification."), true);
 const aggregateClosure = preservationClosure([{
   assertions: preservation.assertions,
@@ -119,7 +125,13 @@ assert.deepEqual(
 );
 
 const validSources = new Set(preservation.sourceChunkIds);
-const built = buildCanonicalSuperHierarchy("Invariant test", preservation, validSources);
+const built = buildCanonicalSuperHierarchy("Invariant test", preservation, validSources, 80, [
+  { text: "Knowledge requires rational justification.", parentText: null },
+  { text: "Indirect knowledge depends upon inference.", parentText: "Knowledge requires rational justification." },
+  { text: "Natural laws support predictions about future events.", parentText: null },
+  { text: "The counterfactual account of causation is false.", parentText: "Natural laws support predictions about future events." },
+  { text: "Determinism conflicts with unrestricted freedom of choice.", parentText: "Natural laws support predictions about future events." },
+]);
 assert.ok(built.hierarchy.statements.every(statement =>
   ["assertions", "rejects", "assumptions", "conflicts"].includes(statement.category) &&
   !/preserved|^Terms|^Entities/i.test(statement.text),
@@ -127,6 +139,10 @@ assert.ok(built.hierarchy.statements.every(statement =>
 assert.equal(built.hierarchy.statements.some(statement => statement.text === "Term T" || statement.text === "Entity E"), false);
 assert.equal(built.displayCoverage.terms.displayed, 0);
 assert.equal(built.displayCoverage.entities.displayed, 0);
+assert.equal(built.hierarchy.statements.find(statement => statement.text === "Indirect knowledge depends upon inference.")?.number, "1.1");
+assert.equal(built.hierarchy.statements.find(statement => statement.text === "Natural laws support predictions about future events.")?.number, "2.0");
+assert.equal(built.hierarchy.statements.find(statement => statement.text === "The counterfactual account of causation is false.")?.number, "2.1");
+assert.equal(built.hierarchy.statements.find(statement => statement.text === "Determinism conflicts with unrestricted freedom of choice.")?.number, "2.2");
 assert.deepEqual(
   built.hierarchy.statements.find(statement => statement.text === "Indirect knowledge depends upon inference.")?.sources,
   ["chunk-2"],
@@ -150,6 +166,51 @@ for (let index = 1; index < levels.length; index++) {
     assert.deepEqual(nextByNumber.get(statement.number), statement);
   }
 }
+const reordered = buildCanonicalSuperHierarchy("Semantic reorder", preservation, validSources, 80, [
+  { text: "Natural laws support predictions about future events.", parentText: null },
+  { text: "Determinism conflicts with unrestricted freedom of choice.", parentText: "Natural laws support predictions about future events." },
+  { text: "Knowledge requires rational justification.", parentText: null },
+  { text: "Indirect knowledge depends upon inference.", parentText: "Knowledge requires rational justification." },
+  { text: "The counterfactual account of causation is false.", parentText: "Natural laws support predictions about future events." },
+]);
+assert.deepEqual(
+  reordered.hierarchy.statements.filter(statement => statement.number.endsWith(".0")).map(statement => statement.text),
+  ["Natural laws support predictions about future events.", "Knowledge requires rational justification."],
+);
+assert.equal(
+  reordered.hierarchy.statements.find(statement => statement.text === "The counterfactual account of causation is false.")?.number,
+  "1.2",
+);
+
+const deepPreservation = preservationClosure([{
+  assertions: [
+    "Reasoning requires premises that support conclusions.",
+    "Valid premises can support intermediate conclusions.",
+    "Intermediate conclusions can become premises in later reasoning.",
+    "Later reasoning can establish increasingly specific consequences.",
+    "Specific consequences can determine practical choices.",
+    "Practical choices can produce observable outcomes.",
+  ],
+  rejects: ["The claim that reasoning has no structure is false."],
+  sourceChunkIds: ["chunk-deep"],
+}]);
+const deepTexts = deepPreservation.assertions;
+const deepBuilt = buildCanonicalSuperHierarchy(
+  "Deep hierarchy",
+  deepPreservation,
+  new Set(["chunk-deep"]),
+  80,
+  [
+    ...deepTexts.map((text, index) => ({ text, parentText: index === 0 ? null : deepTexts[index - 1] })),
+    { text: deepPreservation.rejects[0], parentText: null },
+  ],
+);
+assert.deepEqual(deepBuilt.hierarchy.statements.map(statement => statement.number), [
+  "1.0", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.1.1", "2.0",
+]);
+const deepLevels = mechanicalSixLevels(deepBuilt.hierarchy.statements);
+assert.equal(deepLevels[4].statements.some((statement: any) => statement.number === "1.1.1.1.1.1"), false);
+assert.equal(deepLevels[5].statements.some((statement: any) => statement.number === "1.1.1.1.1.1"), true);
 
 const standard = verifyScale("alpha", 2_000_000);
 const longToken = verifyScale("abcdefghijklmnopqrstuvwxyz0123456789", 2_000_000);

@@ -120,10 +120,15 @@ const claimKinds: SuperClaimKind[] = ["assertions", "rejects", "assumptions", "c
 export function isCompleteSuperAssertion(text: string): boolean {
   const normalized = text.trim();
   if (normalized.length < 16 || normalized.split(/\s+/).length < 4 || !/[.!]$/.test(normalized) || /[?]$/.test(normalized)) return false;
-  if (/^(?:it|this|that|these|those|they|he|she|we|i)\b/i.test(normalized)) return false;
   if (/\b(?:summary|overview|introduction|following topics?|following concepts?)\b/i.test(normalized)) return false;
   if (/^(assertions|rejections|assumptions|terms|entities|conflicts|overview|summary|introduction|section|chapter)\s*(?:\(|:|$)/i.test(normalized)) return false;
-  if (/^(?:this|the|a|an)?\s*(?:document|source|text|passage|excerpt|material|work|book|article|paper|manuscript|essay|report|argument|discussion|chapter|section|volume|page|overview|summary|introduction|analysis|author|writer)\b/i.test(normalized)) return false;
+  if (/^(?:this|the|a|an)?\s*(?:document|source|text|passage|excerpt|material|work|book|article|paper|manuscript|essay|report|discussion|chapter|section|volume|page|overview|summary|introduction|analysis|author|writer)\b/i.test(normalized)) return false;
+  if (/^(?:this|the|an?)\s+argument\s+(?:contains?|summari[sz]es?|presents?|lists?)\s+(?:several|many|the|these|those)?\s*(?:claims?|arguments?|topics?|concepts?)/i.test(normalized)) return false;
+  if (/^(?:there (?:is|are|were)|(?:this|the|an?)\s+(?:source|document|text|analysis)\s+(?:contains?|has|includes?|preserves?|lists?))\b.*\b(?:assertions?|rejections?|rejects?|assumptions?|terms?|entities|conflicts?|claims?|statements?|nodes?|categories)\b/i.test(normalized)) return false;
+  const inventoryNoun = "(?:assertions?|rejections?|rejects?|assumptions?|terms?|entities|conflicts?|claims?|statements?|nodes?|categories)";
+  if (new RegExp(`\\b(?:inventory|count|total|list)\\s+(?:of\\s+)?(?:\\d+\\s+)?${inventoryNoun}\\b`, "i").test(normalized)) return false;
+  if (new RegExp(`\\b(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|several|many)\\s+(?:additional\\s+|preserved\\s+)?${inventoryNoun}\\b`, "i").test(normalized)) return false;
+  if (new RegExp(`^(?:the|these|those|all|some|many|several)?\\s*(?:assertions|rejections|rejects|assumptions|terms|entities|conflicts|statements|nodes|categories)\\b`, "i").test(normalized)) return false;
   if (/^\d+\s+(?:additional|preserved)\b/i.test(normalized) || /\b(?:additional|preserved)\s*\)?\.?$/i.test(normalized)) return false;
   const finiteVerb = /\b(?:is|are|was|were|has|have|had|does|do|did|can|could|may|might|must|shall|should|will|would|requires?|depends?|entails?|implies?|enables?|involves?|consists?|contains?|constitutes?|supports?|conflicts?|rejects?|explains?|predicts?|precedes?|follows?|transmits?|acquires?|articulates?|evaluates?|demonstrates?|remains?|becomes?|exists?|occurs?|arises?|appears?|means?|refers?|belongs?|differs?|allows?|prevents?|provides?|assumes?|asserts?|holds?|shows?|establishes?|proves?|fails?|succeeds?)\b/i;
   return finiteVerb.test(normalized);
@@ -218,6 +223,7 @@ export function mechanicalSixLevels(statements: unknown[]): { level: number; sta
 
 export type CanonicalSuperStatement = { number: string; text: string; sources: string[]; category: SuperClaimKind };
 export type CanonicalSuperHierarchy = { title: string; statements: CanonicalSuperStatement[] };
+export type CanonicalSuperOrganizationNode = { text: string; parentText: string | null };
 
 function statementDepth(number: string): number {
   const parts = number.split(".");
@@ -289,27 +295,63 @@ export function validateMechanicalSuperLevels(hierarchy: CanonicalSuperHierarchy
  * source-backed declarative claim; non-assertive metadata remains audit-only.
  */
 export function buildCanonicalSuperHierarchy(
-  title: string, preservation: Preservation, validSourceChunkIds: ReadonlySet<string>, perCategoryCap = 80,
+  title: string,
+  preservation: Preservation,
+  validSourceChunkIds: ReadonlySet<string>,
+  perCategoryCap = 80,
+  organization?: readonly CanonicalSuperOrganizationNode[],
 ): { hierarchy: CanonicalSuperHierarchy; displayCoverage: Record<string, { total: number; displayed: number }> } {
   if (!Number.isSafeInteger(perCategoryCap) || perCategoryCap < 1) throw new Error("invalid display cap");
   const statements: CanonicalSuperStatement[] = [];
   const displayCoverage: Record<string, { total: number; displayed: number }> = {};
   const seenText = new Set<string>();
+  const displayedClaims: PreservedSuperClaim[] = [];
   claimKinds.forEach(category => {
     const eligible = preservation.claims.filter(claim => claim.kind === category &&
       claim.sourceChunkIds.some(source => validSourceChunkIds.has(source)));
-    const displayedClaims = eligible.filter(claim => {
+    const categoryClaims = eligible.filter(claim => {
       const key = claim.text.toLocaleLowerCase();
       if (seenText.has(key)) return false;
       seenText.add(key);
       return true;
     }).slice(0, perCategoryCap);
-    displayCoverage[category] = { total: eligible.length, displayed: displayedClaims.length };
-    displayedClaims.forEach(claim => statements.push({
-      number: `${statements.length + 1}.0`, text: claim.text, category,
-      sources: claim.sourceChunkIds.filter(source => validSourceChunkIds.has(source)),
-    }));
+    displayCoverage[category] = { total: eligible.length, displayed: categoryClaims.length };
+    displayedClaims.push(...categoryClaims);
   });
+  const claimsByText = new Map(displayedClaims.map(claim => [claim.text, claim]));
+  const ordered = organization
+    ? organization.map(node => {
+      const claim = claimsByText.get(node.text);
+      if (!claim) throw new Error(`organization contains an unknown claim: ${node.text}`);
+      return { node, claim };
+    })
+    : displayedClaims.map(claim => ({ node: { text: claim.text, parentText: null }, claim }));
+  if (ordered.length !== displayedClaims.length || new Set(ordered.map(item => item.node.text)).size !== displayedClaims.length) {
+    throw new Error("organization must contain every displayed claim exactly once");
+  }
+  const numberByText = new Map<string, string>();
+  const childCount = new Map<string, number>();
+  let rootCount = 0;
+  for (const { node, claim } of ordered) {
+    let number: string;
+    if (node.parentText === null) {
+      number = `${++rootCount}.0`;
+    } else {
+      const parentNumber = numberByText.get(node.parentText);
+      if (!parentNumber) throw new Error(`organization parent must precede child: ${node.text}`);
+      if (statementDepth(parentNumber) >= 6) throw new Error(`organization exceeds six levels: ${node.text}`);
+      const nextChild = (childCount.get(node.parentText) || 0) + 1;
+      childCount.set(node.parentText, nextChild);
+      number = parentNumber.endsWith(".0")
+        ? `${parentNumber.slice(0, -2)}.${nextChild}`
+        : `${parentNumber}.${nextChild}`;
+    }
+    numberByText.set(node.text, number);
+    statements.push({
+      number, text: claim.text, category: claim.kind,
+      sources: claim.sourceChunkIds.filter(source => validSourceChunkIds.has(source)),
+    });
+  }
   displayCoverage.terms = { total: preservation.terms.length, displayed: 0 };
   displayCoverage.entities = { total: preservation.entities.length, displayed: 0 };
   const displayedSources = new Set(statements.flatMap(statement => statement.sources));
