@@ -29,7 +29,7 @@ export async function generateSimpleAudio(text: string, voiceName: string = 'en-
     throw new Error('No valid text to synthesize');
   }
 
-  console.log(`🎤 Generating audio for: ${cleanText.substring(0, 50)}...`);
+  console.log(`🎤 Generating audio for ${cleanText.length} characters`);
 
   const speechConfig = sdk.SpeechConfig.fromSubscription(speechKey, speechRegion);
   speechConfig.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Audio16Khz32KBitRateMonoMp3;
@@ -67,23 +67,17 @@ export async function generateSimpleAudio(text: string, voiceName: string = 'en-
 }
 
 export async function generateDialogueAudio(dialogue: string): Promise<Buffer> {
-  // Parse dialogue into speaker segments - handle multiple formats
   const lines = dialogue.split('\n').filter(line => line.trim());
-  const audioBuffers: Buffer[] = [];
-
   console.log(`📝 Parsing dialogue with ${lines.length} lines`);
-  console.log(`📝 First few lines:`, lines.slice(0, 8).map(l => `"${l}"`));
-
-  // Track speakers for author-dialogue mode (alternating voices)
   const speakerVoiceMap: { [key: string]: string } = {};
   let speakerCount = 0;
-  
+  const segments: { voice: string; text: string }[] = [];
+
   for (const line of lines) {
     let speakerNum = '';
     let text = '';
     let matched = false;
-    
-    // Check for HOST/GUEST format first
+
     if (line.match(/^HOST:/i)) {
       speakerNum = '1';
       text = line.replace(/^HOST:\s*/i, '').trim();
@@ -94,7 +88,6 @@ export async function generateDialogueAudio(dialogue: string): Promise<Buffer> {
       matched = true;
     }
     
-    // Try Speaker 1/2 patterns
     if (!matched) {
       const speakerPatterns = [
         /^\*?\*?Speaker\s+([12])(?:\s*\([^)]*\))?\s*:\*?\*?\s*(.+)$/i,
@@ -114,15 +107,12 @@ export async function generateDialogueAudio(dialogue: string): Promise<Buffer> {
       }
     }
     
-    // Generic speaker pattern: "Name:" or "Name (timestamp):" at start of line
-    // This handles author-dialogue format like "Text Input A (11:38:25 AM): ..."
     if (!matched) {
       const genericMatch = line.match(/^"?([A-Za-z][A-Za-z0-9\s]*(?:\s*\([^)]+\))?)\s*:\s*(.+)$/);
       if (genericMatch) {
         const speakerName = genericMatch[1].trim();
         text = genericMatch[2].trim();
         
-        // Assign voice based on speaker name (consistent per speaker)
         if (!speakerVoiceMap[speakerName]) {
           speakerCount++;
           speakerVoiceMap[speakerName] = speakerCount % 2 === 1 ? '1' : '2';
@@ -131,37 +121,42 @@ export async function generateDialogueAudio(dialogue: string): Promise<Buffer> {
         matched = true;
       }
     }
-    
+
     if (matched && text.length > 0) {
-      // Clean up the text - remove markdown, quotes, and extra punctuation
       text = text.replace(/\*\*/g, '').replace(/\*/g, '').replace(/^"|"$/g, '').trim();
-      
-      if (text.length > 0) {
-        const voice = speakerNum === '1' ? 'en-US-DavisNeural' : 'en-US-JennyNeural';
-        console.log(`🎙️ Processing Speaker ${speakerNum}: "${text.substring(0, 50)}..."`);
-        
-        try {
-          const audioBuffer = await generateSimpleAudio(text, voice);
-          audioBuffers.push(audioBuffer);
-          
-          // Add small pause between speakers
-          const silenceBuffer = Buffer.alloc(1500);
-          audioBuffers.push(silenceBuffer);
-        } catch (error) {
-          console.error(`❌ Failed to generate audio for Speaker ${speakerNum}:`, error);
-        }
-      }
+      if (text) segments.push({
+        voice: speakerNum === '1' ? 'en-US-DavisNeural' : 'en-US-JennyNeural',
+        text,
+      });
     }
   }
 
-  if (audioBuffers.length === 0) {
+  if (segments.length === 0) {
     console.error('❌ No speaker segments found in dialogue');
-    console.error('📝 Sample lines for debugging:', lines.slice(0, 10));
     throw new Error(`No valid speaker segments found. Please check dialogue format.`);
   }
 
-  const combinedBuffer = Buffer.concat(audioBuffers);
-  console.log(`🎵 Combined audio: ${combinedBuffer.length} bytes from ${Math.floor(audioBuffers.length/2)} speaker segments`);
-  
-  return combinedBuffer;
+  if (!speechKey || !speechRegion) throw new Error('Azure Speech credentials not configured');
+  const escapeXml = (value: string) => value
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US">${segments
+    .map(segment => `<voice name="${segment.voice}">${escapeXml(segment.text)}<break time="350ms"/></voice>`)
+    .join('')}</speak>`;
+  const speechConfig = sdk.SpeechConfig.fromSubscription(speechKey, speechRegion);
+  speechConfig.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Audio16Khz32KBitRateMonoMp3;
+  const audio = await new Promise<Buffer>((resolve, reject) => {
+    const synthesizer = new sdk.SpeechSynthesizer(speechConfig);
+    synthesizer.speakSsmlAsync(ssml, result => {
+      synthesizer.close();
+      if (result.errorDetails) return reject(new Error(`TTS failed: ${result.errorDetails}`));
+      if (!result.audioData) return reject(new Error('No audio data received'));
+      resolve(Buffer.from(result.audioData));
+    }, error => {
+      synthesizer.close();
+      reject(error);
+    });
+  });
+  console.log(`🎵 Generated ${audio.length} bytes for ${segments.length} dialogue turns`);
+  return audio;
 }

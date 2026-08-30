@@ -93,6 +93,8 @@ export function TwoDocumentPodcastModal({
 
     setIsGenerating(true);
     setCurrentStep('script');
+    if (audioUrl.startsWith('blob:')) URL.revokeObjectURL(audioUrl);
+    setAudioUrl('');
     
     try {
       const { textA, textB, titleA, titleB } = getConsolidatedContent();
@@ -132,7 +134,9 @@ export function TwoDocumentPodcastModal({
       setCurrentStep('audio');
       
       if (data.audioUrl) {
-        setAudioUrl(data.audioUrl);
+        const audioResponse = await apiRequest('GET', data.audioUrl);
+        const audioBlob = await audioResponse.blob();
+        setAudioUrl(URL.createObjectURL(audioBlob));
         setCurrentStep('complete');
       } else {
         throw new Error('No audio URL returned from podcast generation');
@@ -176,6 +180,7 @@ export function TwoDocumentPodcastModal({
     setMode('normal-dialogue');
     setCustomInstructions('');
     setPodcastScript('');
+    if (audioUrl.startsWith('blob:')) URL.revokeObjectURL(audioUrl);
     setAudioUrl('');
     setIsPlaying(false);
     setCurrentStep('script');

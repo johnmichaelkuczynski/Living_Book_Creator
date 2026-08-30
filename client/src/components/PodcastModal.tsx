@@ -1,11 +1,11 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Play, Pause, Volume2, Users, User, Settings, Loader2, Download, Copy, Check } from 'lucide-react';
+import { Volume2, Users, User, Settings, Loader2, Download, Copy, Check } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest } from '@/lib/queryClient';
 
@@ -17,29 +17,42 @@ interface PodcastModalProps {
 }
 
 type PodcastMode = 'normal-single' | 'normal-dialogue' | 'custom-single' | 'custom-dialogue';
+type PodcastEpisode = {
+  index: number;
+  wordCount: number;
+  script: string;
+  audioUrl: string | null;
+  filename: string | null;
+  audioError?: string;
+};
 
 export default function PodcastModal({ isOpen, onClose, document, selectedText }: PodcastModalProps) {
   const [mode, setMode] = useState<PodcastMode>('normal-single');
   const [customInstructions, setCustomInstructions] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
-  const [podcastScript, setPodcastScript] = useState('');
-  const [audioUrl, setAudioUrl] = useState('');
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [episodes, setEpisodes] = useState<PodcastEpisode[]>([]);
   const [currentStep, setCurrentStep] = useState<'script' | 'audio' | 'complete'>('script');
-  const [scriptCopied, setScriptCopied] = useState(false);
-  
-  const audioRef = useRef<HTMLAudioElement>(null);
+  const [copiedEpisode, setCopiedEpisode] = useState<number | null>(null);
   const { toast } = useToast();
+  const sourceContent = selectedText || document?.content || '';
+  const sourceWordCount = (sourceContent.match(/\S+/g) || []).length;
+  const expectedEpisodes = Math.max(1, Math.ceil(sourceWordCount / 2500));
 
-  const handleCopyScript = async () => {
+  const releaseEpisodeAudio = (items: PodcastEpisode[]) => {
+    items.forEach((episode) => {
+      if (episode.audioUrl?.startsWith('blob:')) URL.revokeObjectURL(episode.audioUrl);
+    });
+  };
+
+  const handleCopyScript = async (episode: PodcastEpisode) => {
     try {
-      await navigator.clipboard.writeText(podcastScript);
-      setScriptCopied(true);
+      await navigator.clipboard.writeText(episode.script);
+      setCopiedEpisode(episode.index);
       toast({
         title: "Copied!",
         description: "Script copied to clipboard",
       });
-      setTimeout(() => setScriptCopied(false), 2000);
+      setTimeout(() => setCopiedEpisode(null), 2000);
     } catch (err) {
       toast({
         title: "Failed to copy",
@@ -61,6 +74,8 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
 
     setIsGenerating(true);
     setCurrentStep('script');
+    releaseEpisodeAudio(episodes);
+    setEpisodes([]);
     
     try {
       // Generate podcast with single API call
@@ -76,23 +91,32 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
         throw new Error(`Server error: ${response.status} - ${errorText}`);
       }
       
-      const contentType = response.headers.get('content-type');
-      
-      // JSON response with audioUrl and script
       const data = await response.json();
-      setPodcastScript(data.script || 'Script generated successfully');
-      setCurrentStep('audio');
-      
-      if (data.audioUrl) {
-        setAudioUrl(data.audioUrl);
-        setCurrentStep('complete');
-      } else {
-        throw new Error('No audio URL returned from podcast generation');
+      if (!Array.isArray(data.episodes) || !data.episodes.length) {
+        throw new Error('No Podcast episodes were returned');
       }
+      const playableEpisodes: PodcastEpisode[] = await Promise.all(
+        data.episodes.map(async (episode: PodcastEpisode) => {
+          if (!episode.audioUrl) return episode;
+          try {
+            const audioResponse = await apiRequest('GET', episode.audioUrl);
+            const audioBlob = await audioResponse.blob();
+            return { ...episode, audioUrl: URL.createObjectURL(audioBlob) };
+          } catch (error) {
+            return {
+              ...episode,
+              audioUrl: null,
+              audioError: error instanceof Error ? error.message : 'Could not load episode audio',
+            };
+          }
+        }),
+      );
+      setEpisodes(playableEpisodes);
+      setCurrentStep('complete');
       
       toast({
-        title: "Podcast generated successfully",
-        description: "Your podcast is ready to play!",
+        title: "Podcast series generated",
+        description: `${data.episodes.length} episode${data.episodes.length === 1 ? '' : 's'} ready`,
       });
       
     } catch (error) {
@@ -115,25 +139,11 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
     }
   };
 
-  const handlePlayPause = () => {
-    if (!audioRef.current) return;
-    
-    if (isPlaying) {
-      audioRef.current.pause();
-    } else {
-      audioRef.current.play();
-    }
-    setIsPlaying(!isPlaying);
-  };
-
-
-
   const resetModal = () => {
     setMode('normal-single');
     setCustomInstructions('');
-    setPodcastScript('');
-    setAudioUrl('');
-    setIsPlaying(false);
+    releaseEpisodeAudio(episodes);
+    setEpisodes([]);
     setCurrentStep('script');
   };
 
@@ -164,6 +174,9 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
                   ? `Selected text: "${selectedText.substring(0, 100)}..."` 
                   : `Full document: ${document?.originalName || 'Untitled'}`
                 }
+              </p>
+              <p className="mt-2 text-sm font-medium text-gray-800">
+                {sourceWordCount.toLocaleString()} words · {expectedEpisodes} Podcast episode{expectedEpisodes === 1 ? '' : 's'}
               </p>
             </CardContent>
           </Card>
@@ -262,11 +275,11 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
                   <Loader2 className="w-5 h-5 animate-spin text-primary" />
                   <div>
                     <p className="font-medium">
-                      {currentStep === 'script' && 'Generating podcast script...'}
+                      {currentStep === 'script' && `Generating ${expectedEpisodes}-episode Podcast series...`}
                       {currentStep === 'audio' && 'Converting to audio...'}
                     </p>
                     <p className="text-sm text-gray-600">
-                      {currentStep === 'script' && 'Creating engaging content from your text'}
+                      {currentStep === 'script' && 'Creating one episode for every 2,500 source words'}
                       {currentStep === 'audio' && 'Using Azure Speech Services to generate audio'}
                     </p>
                   </div>
@@ -275,81 +288,62 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
             </Card>
           )}
 
-          {/* Generated Script */}
-          {podcastScript && (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle className="text-sm">Generated Script</CardTitle>
-                <Button
-                  onClick={handleCopyScript}
-                  variant="outline"
-                  size="sm"
-                  className="flex items-center gap-2"
-                  data-testid="button-copy-script"
-                >
-                  {scriptCopied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
-                  {scriptCopied ? 'Copied!' : 'Copy Script'}
-                </Button>
-              </CardHeader>
-              <CardContent>
-                <div className="max-h-40 overflow-y-auto bg-gray-50 p-3 rounded text-sm whitespace-pre-wrap">
-                  {podcastScript}
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Audio Player */}
-          {audioUrl && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm text-green-700 bg-green-50 p-2 rounded">
-                  ✅ Podcast Generated Successfully - High Quality Alloy Voice
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-4">
-                  <Button
-                    onClick={handlePlayPause}
-                    variant="default"
-                    size="default"
-                    className="flex items-center gap-2 bg-green-600 hover:bg-green-700"
-                  >
-                    {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    {isPlaying ? 'Pause' : 'Play'}
-                  </Button>
-                  
-                  <Button
-                    onClick={() => {
-                      if (typeof window === 'undefined') return;
-                      const link = window.document.createElement('a');
-                      link.href = audioUrl;
-                      link.download = `podcast-${Date.now()}.mp3`;
-                      window.document.body.appendChild(link);
-                      link.click();
-                      window.document.body.removeChild(link);
-                    }}
-                    variant="outline"
-                    size="default"
-                    className="flex items-center gap-2"
-                    data-testid="button-download-podcast"
-                  >
-                    <Download className="w-4 h-4" />
-                    Download
-                  </Button>
-                </div>
-                
-                <audio
-                  ref={audioRef}
-                  src={audioUrl}
-                  onEnded={() => setIsPlaying(false)}
-                  onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
-                  className="w-full mt-4"
-                  controls
-                />
-              </CardContent>
-            </Card>
+          {episodes.length > 0 && (
+            <div className="space-y-4">
+              <div className="rounded-md bg-green-50 p-3 text-sm font-medium text-green-800">
+                Podcast Series: {episodes.length} episode{episodes.length === 1 ? '' : 's'}, with up to 2,500 source words per episode
+              </div>
+              {episodes.map((episode) => (
+                <Card key={episode.index}>
+                  <CardHeader className="flex flex-row items-center justify-between gap-3">
+                    <div>
+                      <CardTitle className="text-base">Episode {episode.index + 1} of {episodes.length}</CardTitle>
+                      <p className="mt-1 text-xs text-gray-500">{episode.wordCount.toLocaleString()} source words</p>
+                    </div>
+                    <Button
+                      onClick={() => handleCopyScript(episode)}
+                      variant="outline"
+                      size="sm"
+                      className="flex items-center gap-2"
+                      data-testid={`button-copy-podcast-episode-${episode.index + 1}`}
+                    >
+                      {copiedEpisode === episode.index ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                      {copiedEpisode === episode.index ? 'Copied!' : 'Copy Script'}
+                    </Button>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="max-h-48 overflow-y-auto rounded bg-gray-50 p-3 text-sm whitespace-pre-wrap">
+                      {episode.script}
+                    </div>
+                    {episode.audioUrl ? (
+                      <>
+                        <audio src={episode.audioUrl} className="w-full" controls preload="metadata" />
+                        <Button
+                          onClick={() => {
+                            const link = window.document.createElement('a');
+                            link.href = episode.audioUrl!;
+                            link.download = episode.filename || `podcast-episode-${episode.index + 1}.mp3`;
+                            window.document.body.appendChild(link);
+                            link.click();
+                            window.document.body.removeChild(link);
+                          }}
+                          variant="outline"
+                          className="flex items-center gap-2"
+                          data-testid={`button-download-podcast-episode-${episode.index + 1}`}
+                        >
+                          <Download className="w-4 h-4" />
+                          Download Episode {episode.index + 1}
+                        </Button>
+                      </>
+                    ) : (
+                      <p className="rounded bg-red-50 p-3 text-sm text-red-700">
+                        Audio generation failed for this episode: {episode.audioError || 'Unknown error'}
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
           )}
 
           {/* Action Buttons - Always visible at bottom */}
@@ -367,7 +361,7 @@ export default function PodcastModal({ isOpen, onClose, document, selectedText }
               ) : (
                 <Volume2 className="w-4 h-4" />
               )}
-              {isGenerating ? 'Generating...' : 'Generate Podcast'}
+              {isGenerating ? 'Generating Series...' : 'Generate Podcast Series'}
             </Button>
           </div>
         </div>

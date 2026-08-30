@@ -5,3 +5,5 @@
 - [Controlled immutable cleanup](controlled-immutable-cleanup.md) — immutable analysis records allow deletion only inside the document-delete transaction, which locks jobs against worker claims.
 - [Mixed-version worker queues](mixed-version-worker-queues.md) — new job kinds need queue states that older deployed workers cannot claim while worker versions overlap.
 - [Progressive result checkpoints](progressive-result-checkpoints.md) — commit each durable work unit atomically with its monotonic partial result under an unexpired per-claim lease.
+- [Podcast series boundaries](podcast-series-boundaries.md) — derive independent episodes from one canonical selected-word stream in exact 2,500-word blocks; never combine them into one long recording.
+- [Long-job pacing](long-job-pacing.md) — Tractatus and Study Guide workers take durable lease-free breaks every 10 completed source sections.

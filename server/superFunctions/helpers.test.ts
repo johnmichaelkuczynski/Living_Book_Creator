@@ -10,7 +10,8 @@ import {
   validateChunkCoverage,
   validateMechanicalSuperLevels,
 } from "./helpers";
-import { estimateSuperModelCalls, isValidSuperWorkspaceToken } from "./tractatus";
+import { estimateSuperModelCalls, isValidSuperWorkspaceToken, sectionCooldownSeconds, selectedPodcastText } from "./tractatus";
+import { partitionPodcastEpisodes } from "../services/podcastService";
 
 assert.equal(isValidSuperWorkspaceToken("a".repeat(64)), true);
 assert.equal(isValidSuperWorkspaceToken("a".repeat(63)), false);
@@ -35,6 +36,30 @@ assert.throws(
   () => canonicalSuperChunkSelection(["chunk-1", "chunk-2"], [{ id: "chunk-1", ordinal: 1, wordCount: 100 }]),
   /Selected sections are invalid/,
 );
+
+const podcastWords = Array.from({ length: 5001 }, (_, index) => `word-${index + 1}`);
+const podcastEpisodes = partitionPodcastEpisodes(podcastWords.join("\n "));
+assert.deepEqual(podcastEpisodes.map(episode => episode.wordCount), [2500, 2500, 1]);
+assert.equal(podcastEpisodes[0].text.split(/\s+/).at(-1), "word-2500");
+assert.equal(podcastEpisodes[1].text.split(/\s+/)[0], "word-2501");
+assert.equal(podcastEpisodes.flatMap(episode => episode.text.split(/\s+/)).join(" "), podcastWords.join(" "));
+assert.deepEqual(partitionPodcastEpisodes(podcastWords.slice(0, 2500).join(" ")).map(episode => episode.wordCount), [2500]);
+
+const overlappedWords = Array.from({ length: 4000 }, (_, index) => `source-${index + 1}`);
+const overlappedSource = overlappedWords.join(" ");
+const secondStart = overlappedSource.indexOf("source-1901");
+const selectedPodcastSource = selectedPodcastText(overlappedSource, [
+  { start_offset: 0, end_offset: overlappedSource.indexOf("source-2001") - 1 },
+  { start_offset: secondStart, end_offset: overlappedSource.length },
+]);
+assert.deepEqual(
+  partitionPodcastEpisodes(selectedPodcastSource).map(episode => episode.wordCount),
+  [2500, 1500],
+);
+assert.equal(sectionCooldownSeconds(9), 0);
+assert.equal(sectionCooldownSeconds(10), 30);
+assert.equal(sectionCooldownSeconds(20), 60);
+assert.equal(sectionCooldownSeconds(30), 30);
 
 function verifyScale(token: string, repeats: number) {
   const text = `${token} `.repeat(repeats).trim();

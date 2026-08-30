@@ -4,6 +4,7 @@ import {
   AlertCircle, CheckCircle2, ChevronRight, Clipboard,
   CloudUpload, Copy, Download, FileText, GitBranch, History, Loader2,
   Info, Pause, Play, RefreshCw, RotateCcw, Settings, ShieldAlert, Square, Trash2,
+  User, Users, Volume2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -50,8 +51,10 @@ type Job = {
   totalChunkCount?: number;
   totalWordCount?: number;
   completedSectionCount?: number;
-  functionType?: "tractatus" | "study-guide";
+  functionType?: "tractatus" | "study-guide" | "podcast";
+  functionOptions?: { mode?: PodcastMode; customInstructions?: string };
 };
+type PodcastMode = "normal-single" | "normal-dialogue" | "custom-single" | "custom-dialogue";
 type Statement = { number: string; text: string; sources?: string[] };
 type Tree = { title: string; levels: { level: number; statements: Statement[] }[] };
 type EventRecord = { timestamp?: string; createdAt?: string; type?: string; phase?: string; message?: string; details?: unknown };
@@ -76,6 +79,13 @@ type Detail = Job & {
     resultStatus?: "partial" | "final";
     completedSectionCount?: number;
   };
+  podcast?: {
+    formattedScript?: string;
+    pipelineVersion?: string;
+    resultStatus?: "partial" | "final";
+    completedSectionCount?: number;
+    segments?: { ordinal: number; sourceWordCount: number; audioSize: number; audioHash: string; audioUrl: string; createdAt?: string }[];
+  };
   auditRecord?: {
     pipeline_version?: string;
     source_hash?: string;
@@ -92,10 +102,11 @@ const SECTION_PAGE_SIZE = 120;
 const WORKSPACE_TOKEN_KEY = "superFunctionsWorkspaceToken";
 let inMemoryWorkspaceToken: string | undefined;
 let workspaceTokenPromise: Promise<string> | undefined;
-const phases = ["extracting", "mapping", "synthesizing", "auditing", "finalizing", "completed"];
+const phases = ["extracting", "mapping", "producing", "synthesizing", "finalizing", "completed"];
 const phaseLabels: Record<string, string> = {
   queued: "Queued", extracting: "Reading document", mapping: "Mapping propositions",
   synthesizing: "Building hierarchy", auditing: "Auditing fidelity",
+  producing: "Producing Podcast",
   finalizing: "Finalizing result", paused: "Paused", cancelled: "Cancelled",
   failed: "Failed", completed: "Complete",
 };
@@ -170,6 +181,10 @@ function readable(value: unknown): string {
   return JSON.stringify(value);
 }
 
+function functionLabel(type?: Job["functionType"]) {
+  return type === "study-guide" ? "Study Guide" : type === "podcast" ? "Podcast Series" : "Tractatus Tree";
+}
+
 function sourceDto(value: Record<string, unknown>): Source {
   return {
     id: String(value.id || ""),
@@ -216,7 +231,9 @@ export default function SuperFunctionsPage() {
   const [chunksLoading, setChunksLoading] = useState(false);
   const [sectionPage, setSectionPage] = useState(0);
   const [sectionRange, setSectionRange] = useState("");
-  const [functionType, setFunctionType] = useState<"tractatus" | "study-guide">("tractatus");
+  const [functionType, setFunctionType] = useState<"tractatus" | "study-guide" | "podcast">("tractatus");
+  const [podcastMode, setPodcastMode] = useState<PodcastMode>("normal-single");
+  const [podcastInstructions, setPodcastInstructions] = useState("");
 
   const startFresh = () => {
     openSourceRequestRef.current += 1;
@@ -233,6 +250,8 @@ export default function SuperFunctionsPage() {
     setTextTitle("");
     setSourceMode("file");
     setFunctionType("tractatus");
+    setPodcastMode("normal-single");
+    setPodcastInstructions("");
     setDragging(false);
     setUploadProgress(0);
     setError("");
@@ -252,6 +271,13 @@ export default function SuperFunctionsPage() {
           pipeline_version?: string;
           result_status?: "partial" | "final";
           completed_section_count?: number;
+        };
+        podcast?: {
+          formatted_script?: string;
+          pipeline_version?: string;
+          result_status?: "partial" | "final";
+          completed_section_count?: number;
+          segments?: { ordinal: number; source_word_count: number; audio_size: number; audio_hash: string; audio_url: string; created_at?: string }[];
         };
         events?: (EventRecord & { event_type?: string; created_at?: string; detail?: Record<string, unknown> })[];
       }>(`/jobs/${id}`);
@@ -282,6 +308,20 @@ export default function SuperFunctionsPage() {
           pipelineVersion: raw.studyGuide.pipeline_version,
           resultStatus: raw.studyGuide.result_status,
           completedSectionCount: Number(raw.studyGuide.completed_section_count || 0),
+        } : undefined,
+        podcast: raw.podcast ? {
+          formattedScript: raw.podcast.formatted_script,
+          pipelineVersion: raw.podcast.pipeline_version,
+          resultStatus: raw.podcast.result_status,
+          completedSectionCount: Number(raw.podcast.completed_section_count || 0),
+          segments: (raw.podcast.segments || []).map(segment => ({
+            ordinal: Number(segment.ordinal),
+            sourceWordCount: Number(segment.source_word_count || 0),
+            audioSize: Number(segment.audio_size || 0),
+            audioHash: segment.audio_hash,
+            audioUrl: segment.audio_url,
+            createdAt: segment.created_at,
+          })),
         } : undefined,
         auditRecord: raw.audit,
       };
@@ -419,6 +459,10 @@ export default function SuperFunctionsPage() {
 
   const start = async (sourceId: string) => {
     if (selectedChunkIds.size === 0 || sourceId !== openSourceId) return;
+    if (functionType === "podcast" && podcastMode.startsWith("custom-") && !podcastInstructions.trim()) {
+      setError("Enter custom Podcast instructions before starting.");
+      return;
+    }
     setWorking(true);
     setError("");
     try {
@@ -428,13 +472,17 @@ export default function SuperFunctionsPage() {
           sourceId,
           chunkIds: chunks.filter((chunk) => selectedChunkIds.has(chunk.id)).map((chunk) => chunk.id),
           functionType,
+          functionOptions: functionType === "podcast" ? {
+            mode: podcastMode,
+            customInstructions: podcastInstructions.trim(),
+          } : undefined,
         }),
       });
       setJobs((current) => [result.job, ...current.filter((job) => job.id !== result.job.id)]);
       setLevel(1);
       await selectJob(result.job.id);
       toast({
-        title: `${functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"} queued`,
+        title: `${functionLabel(functionType)} queued`,
         description: `${selectedChunkIds.size.toLocaleString()} selected sections will be processed.`,
       });
     } catch (cause) {
@@ -489,6 +537,7 @@ export default function SuperFunctionsPage() {
 
   const tree = detail?.result?.tree;
   const studyGuideText = detail?.studyGuide?.formattedText;
+  const podcastScript = detail?.podcast?.formattedScript;
   const activeLevel = tree?.levels.find((item) => item.level === level);
   const progress = Math.max(0, Math.min(100, detail?.progressPercent ??
     (detail?.progressTotal ? (detail.progressCompleted || 0) / detail.progressTotal * 100 : 0)));
@@ -528,22 +577,31 @@ export default function SuperFunctionsPage() {
     toast({ title: `Sections ${start.toLocaleString()}-${end.toLocaleString()} selected` });
   };
   const copy = async () => {
-    const output = studyGuideText || (tree ? formatTree(tree) : "");
+    const output = podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
     if (!output) return;
     await navigator.clipboard.writeText(output);
-    toast({ title: studyGuideText ? "Study Guide copied" : "Tree copied" });
+    toast({ title: podcastScript ? "Podcast script copied" : studyGuideText ? "Study Guide copied" : "Tree copied" });
   };
   const download = () => {
-    const output = studyGuideText || (tree ? formatTree(tree) : "");
+    const output = podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
     if (!output) return;
     const url = URL.createObjectURL(new Blob([output], { type: "text/plain;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = studyGuideText
+    anchor.download = podcastScript
+      ? `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-podcast-script.txt`
+      : studyGuideText
       ? `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-study-guide.txt`
       : `${(tree?.title || "super-tractatus-tree").replace(/\W+/g, "-").toLowerCase()}.txt`;
     anchor.click();
     URL.revokeObjectURL(url);
+  };
+  const downloadPodcastAudio = (audioUrl?: string, ordinal = 0) => {
+    if (!audioUrl) return;
+    const anchor = document.createElement("a");
+    anchor.href = audioUrl;
+    anchor.download = `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-podcast-episode-${ordinal + 1}.mp3`;
+    anchor.click();
   };
 
   return (
@@ -620,7 +678,7 @@ export default function SuperFunctionsPage() {
                 <>{chunks.length === 0 ? <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No sections were found in this document.</p> : <div className="space-y-2">
                   <div className="mb-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
                     <p className="text-sm font-semibold text-cyan-100">Choose a BIG DOC function</p>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
                       <button type="button" onClick={() => setFunctionType("tractatus")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "tractatus" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
                         <span className="block font-semibold">Tractatus Tree</span>
                         <span className="mt-1 block text-xs opacity-75">Build a six-level assertion hierarchy.</span>
@@ -629,7 +687,29 @@ export default function SuperFunctionsPage() {
                         <span className="block font-semibold">Study Guide</span>
                         <span className="mt-1 block text-xs opacity-75">Create an overview, concepts, questions, and examples.</span>
                       </button>
+                      <button type="button" onClick={() => setFunctionType("podcast")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "podcast" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
+                        <span className="flex items-center gap-2 font-semibold"><Volume2 className="h-4 w-4" />Podcast Series</span>
+                        <span className="mt-1 block text-xs opacity-75">Create one saved episode for every 2,500 selected words.</span>
+                      </button>
                     </div>
+                    {functionType === "podcast" && <div className="mt-4 rounded-lg border border-purple-300/30 bg-purple-300/10 p-4">
+                      <p className="text-sm font-semibold text-purple-100">Podcast series mode</p>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        {([
+                          ["normal-single", "Normal Mode (One Host)", "Single narrator discussing the content", User],
+                          ["normal-dialogue", "Normal Mode (Two Hosts)", "Two hosts having a conversation", Users],
+                          ["custom-single", "Custom (One Host)", "Single host with custom instructions", User],
+                          ["custom-dialogue", "Custom (Two Hosts)", "Two hosts with custom instructions", Users],
+                        ] as const).map(([mode, title, description, Icon]) => <button key={mode} type="button" onClick={() => setPodcastMode(mode)} className={`rounded-md border p-3 text-left transition-colors ${podcastMode === mode ? "border-purple-300 bg-purple-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
+                          <span className="flex items-center gap-2 text-sm font-semibold"><Icon className="h-4 w-4" />{title}</span>
+                          <span className="mt-1 block text-xs opacity-75">{description}</span>
+                        </button>)}
+                      </div>
+                      {podcastMode.startsWith("custom-") && <div className="mt-4">
+                        <label htmlFor="big-doc-podcast-instructions" className="text-sm font-semibold text-purple-100">Your custom instructions</label>
+                        <Textarea id="big-doc-podcast-instructions" value={podcastInstructions} onChange={event => setPodcastInstructions(event.target.value)} placeholder="Tell the hosts what tone to use, what to emphasize, or how to explain the material." className="mt-2 min-h-28 border-purple-300/30 bg-slate-950 text-white" />
+                      </div>}
+                    </div>}
                   </div>
                   <form onSubmit={(event) => { event.preventDefault(); selectSectionRange(); }} className="mb-4 rounded-lg border border-slate-700 bg-slate-950/60 p-4">
                     <label htmlFor="section-number-range" className="block text-sm font-semibold text-slate-200">Select sections by number</label>
@@ -657,7 +737,7 @@ export default function SuperFunctionsPage() {
                     <Button variant="outline" disabled={sectionPage >= sectionPageCount - 1} onClick={() => setSectionPage(page => Math.min(sectionPageCount - 1, page + 1))} className="border-slate-600 bg-transparent text-slate-300">Next sections</Button>
                   </div>}
                </div>}
-                <div className="mt-5 flex flex-col gap-4 rounded-xl border border-cyan-300/30 bg-cyan-300/10 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-lg font-bold text-cyan-100">Selected {selectedChunkIds.size.toLocaleString()} of {chunks.length.toLocaleString()} sections</p><p className="mt-1 text-xs text-slate-400">{selectedWords.toLocaleString()} selected words · {functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"}</p></div><Button onClick={() => openSourceId && start(openSourceId)} disabled={working || chunksLoading || selectedChunkIds.size === 0} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-2 h-4 w-4" />Create {functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"}</Button></div></>}
+                 <div className="mt-5 flex flex-col gap-4 rounded-xl border border-cyan-300/30 bg-cyan-300/10 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-lg font-bold text-cyan-100">Selected {selectedChunkIds.size.toLocaleString()} of {chunks.length.toLocaleString()} sections</p><p className="mt-1 text-xs text-slate-400">{selectedWords.toLocaleString()} selected words · {functionLabel(functionType)}</p></div><Button onClick={() => openSourceId && start(openSourceId)} disabled={working || chunksLoading || selectedChunkIds.size === 0 || (functionType === "podcast" && podcastMode.startsWith("custom-") && !podcastInstructions.trim())} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-2 h-4 w-4" />Create {functionLabel(functionType)}</Button></div></>}
            </CardContent>
          </Card>}
 
@@ -665,7 +745,7 @@ export default function SuperFunctionsPage() {
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-lg"><History className="h-5 w-5 text-cyan-300" />Runs</CardTitle><button aria-label="Refresh lists" onClick={() => loadWorkspace().catch((cause) => setError(cause instanceof Error ? cause.message : "Refresh failed."))}><RefreshCw className="h-4 w-4 text-slate-400 hover:text-cyan-300" /></button></CardHeader>
             <CardContent className="max-h-[650px] space-y-2 overflow-y-auto">
-               {!jobs.length ? <p className="text-sm text-slate-500">No runs yet.</p> : jobs.map((job) => <button key={job.id} onClick={() => selectJob(job.id)} className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left ${detail?.id === job.id ? "border-cyan-300 bg-cyan-300/10" : "border-slate-700 bg-slate-950/60 hover:border-slate-500"}`}><span className={`h-2.5 w-2.5 rounded-full ${job.status === "completed" ? "bg-emerald-400" : job.status === "failed" ? "bg-rose-400" : job.status === "paused" ? "bg-amber-300" : job.status === "cancelled" ? "bg-slate-500" : "bg-cyan-300"}`} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{sourceName(job)}</p><p className="mt-1 text-xs capitalize text-slate-500">{job.functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"} · {job.status} · {phaseLabels[job.phase || ""] || job.phase || "waiting"}</p></div><ChevronRight className="h-4 w-4 text-slate-600" /></button>)}
+               {!jobs.length ? <p className="text-sm text-slate-500">No runs yet.</p> : jobs.map((job) => <button key={job.id} onClick={() => selectJob(job.id)} className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left ${detail?.id === job.id ? "border-cyan-300 bg-cyan-300/10" : "border-slate-700 bg-slate-950/60 hover:border-slate-500"}`}><span className={`h-2.5 w-2.5 rounded-full ${job.status === "completed" ? "bg-emerald-400" : job.status === "failed" ? "bg-rose-400" : job.status === "paused" ? "bg-amber-300" : job.status === "cancelled" ? "bg-slate-500" : "bg-cyan-300"}`} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{sourceName(job)}</p><p className="mt-1 text-xs capitalize text-slate-500">{functionLabel(job.functionType)} · {job.status} · {phaseLabels[job.phase || ""] || job.phase || "waiting"}</p></div><ChevronRight className="h-4 w-4 text-slate-600" /></button>)}
             </CardContent>
           </Card>
 
@@ -681,7 +761,7 @@ export default function SuperFunctionsPage() {
             </CardHeader>
             <CardContent className="p-5">
               {!detail ? <div className="flex min-h-[500px] flex-col items-center justify-center text-center text-slate-500"><GitBranch className="mb-4 h-9 w-9 text-slate-700" /><p>Select a run or process a document.</p></div> : <>
-                 <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold text-white">{detail.document?.title || detail.source?.title || sourceName(detail)}</h2><p className="mt-1 text-xs uppercase tracking-[.18em] text-slate-500">{detail.functionType === "study-guide" ? "Study Guide" : "Tractatus Tree"} · {detail.status}</p></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">{phaseLabels[detail.phase || detail.status] || detail.phase || detail.status}</span></div>
+                 <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold text-white">{detail.document?.title || detail.source?.title || sourceName(detail)}</h2><p className="mt-1 text-xs uppercase tracking-[.18em] text-slate-500">{functionLabel(detail.functionType)} · {detail.status}</p></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">{phaseLabels[detail.phase || detail.status] || detail.phase || detail.status}</span></div>
                  {(detail.selectedChunkCount !== undefined || detail.selectedWordCount !== undefined) && <div className="mb-5 flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-4 py-3 text-sm"><span><strong className="text-cyan-200">{(detail.selectedChunkCount || 0).toLocaleString()}</strong> selected sections</span><span><strong className="text-cyan-200">{(detail.selectedWordCount || 0).toLocaleString()}</strong> selected words</span>{detail.totalChunkCount !== undefined && <span className="text-slate-500">{detail.totalChunkCount.toLocaleString()} sections in document</span>}</div>}
                 <div className="mb-5 rounded-lg border border-slate-700 bg-slate-950/70 p-4"><div className="mb-2 flex justify-between gap-4 text-sm"><span className="truncate text-slate-300">{detail.currentItem || (detail.status === "paused" ? "Checkpoint saved" : "Waiting for the next item…")}</span><span className="font-mono text-cyan-300">{Math.round(progress)}%</span></div><Progress value={progress} className="h-2 bg-slate-800" /><div className="mt-3 grid grid-cols-6 gap-1 text-center text-[9px] uppercase tracking-wide text-slate-600">{phases.map((phase) => <span key={phase} className={detail.phase === phase ? "font-bold text-cyan-300" : ""}>{phase.slice(0, 5)}</span>)}</div>{detail.progressTotal !== undefined && <p className="mt-2 text-xs text-slate-500">{detail.progressCompleted || 0} of {detail.progressTotal} items</p>}</div>
 
@@ -699,7 +779,20 @@ export default function SuperFunctionsPage() {
                    </div>
                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy {detail.studyGuide?.resultStatus === "final" ? "all" : "partial"}</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download {detail.studyGuide?.resultStatus === "final" ? "TXT" : "partial TXT"}</Button></div><span className="text-xs text-slate-500">BIG DOC Study Guide</span></div>
                    <article className="max-h-[520px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-950/60 p-5 text-[15px] leading-7 text-slate-200">{studyGuideText}</article>
-                 </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}{detail.functionType === "study-guide" ? "Building the first section… Partial output will appear as soon as one section is complete." : "The six-level tree will appear here when available."}</div>}
+                  </> : podcastScript ? <>
+                    <div className={`mb-4 rounded-lg border p-4 ${detail.podcast?.resultStatus === "final" ? "border-emerald-400/30 bg-emerald-400/10" : "border-amber-300/40 bg-amber-300/10"}`}>
+                      <p className={`font-bold ${detail.podcast?.resultStatus === "final" ? "text-emerald-200" : "text-amber-100"}`}>{detail.podcast?.resultStatus === "final" ? "Complete Podcast Series" : "Partial Podcast Series available now"}</p>
+                      <p className="mt-1 text-sm text-slate-300">{(detail.podcast?.completedSectionCount || detail.completedSectionCount || 0).toLocaleString()} of {(detail.progressTotal || 0).toLocaleString()} episodes completed{detail.podcast?.resultStatus === "final" ? "." : ". Completed episodes remain saved if processing stops."}</p>
+                    </div>
+                    {!!detail.podcast?.segments?.length && <div className="mb-4 space-y-3">
+                      {detail.podcast.segments.map((segment, index) => <div key={segment.audioHash || segment.ordinal} className="rounded-lg border border-purple-300/30 bg-purple-300/10 p-4">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><p className="flex items-center gap-2 font-semibold text-purple-100"><Volume2 className="h-4 w-4" />Episode {index + 1} of {detail.podcast?.segments?.length}</p><p className="mt-1 text-xs text-slate-400">{segment.sourceWordCount.toLocaleString()} source words</p></div><Button size="sm" variant="outline" onClick={() => downloadPodcastAudio(segment.audioUrl, segment.ordinal)} className="border-purple-300/50 bg-transparent text-purple-100"><Download className="mr-1 h-3.5 w-3.5" />Download episode</Button></div>
+                        <audio controls preload="metadata" src={segment.audioUrl} className="w-full" />
+                      </div>)}
+                    </div>}
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy {detail.podcast?.resultStatus === "final" ? "series scripts" : "partial scripts"}</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download scripts</Button></div><span className="text-xs text-slate-500">{detail.podcast?.segments?.length || 0} saved episodes</span></div>
+                    <article className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-950/60 p-5 text-[15px] leading-7 text-slate-200">{podcastScript}</article>
+                  </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}{detail.functionType === "study-guide" ? "Building the first section… Partial output will appear as soon as one section is complete." : detail.functionType === "podcast" ? "Producing the first 2,500-word Podcast episode… It will appear as soon as it is saved." : "The six-level tree will appear here when available."}</div>}
 
                  {(detail.result?.audit || detail.auditRecord) && <div className="mt-5 rounded-lg border border-emerald-400/20 bg-emerald-400/5 p-4"><p className="mb-3 flex items-center gap-2 font-semibold text-emerald-300"><CheckCircle2 className="h-4 w-4" />Audit</p>{detail.auditRecord ? <><div className="grid gap-3 sm:grid-cols-3"><div><p className="truncate font-mono text-sm" title={detail.auditRecord.source_hash}>{detail.auditRecord.source_hash || "—"}</p><p className="text-xs text-slate-500">document hash</p></div><div><p className="truncate font-mono text-sm" title={detail.auditRecord.root_hash}>{detail.auditRecord.root_hash || "—"}</p><p className="text-xs text-slate-500">tree hash</p></div><div><p className="font-mono text-sm">{detail.auditRecord.pipeline_version || "—"}</p><p className="text-xs text-slate-500">pipeline</p></div></div><div className="mt-3 flex flex-wrap gap-2">{Object.entries(detail.auditRecord.invariants || {}).map(([name, passed]) => <span key={name} className={`rounded-full px-2 py-1 text-[11px] ${passed ? "bg-emerald-400/10 text-emerald-300" : "bg-rose-400/10 text-rose-300"}`}>{name}: {String(passed)}</span>)}</div></> : <div className="grid gap-3 sm:grid-cols-4"><div><p className="font-mono text-xl">{detail.result?.audit?.coverage ?? "—"}{detail.result?.audit?.coverage !== undefined ? "%" : ""}</p><p className="text-xs text-slate-500">coverage</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.conflicts?.length ?? "—"}</p><p className="text-xs text-slate-500">conflicts</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.gaps?.length ?? "—"}</p><p className="text-xs text-slate-500">gaps</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.repairedBranches ?? "—"}</p><p className="text-xs text-slate-500">repairs</p></div></div>}</div>}
                 <div className="mt-5"><p className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-400">Event log</p>{detail.events?.length ? <ol className="max-h-52 space-y-2 overflow-y-auto border-l border-slate-700 pl-4">{detail.events.map((event, index) => <li key={`${event.timestamp || event.createdAt || ""}-${index}`} className="text-sm"><div className="flex flex-wrap items-baseline gap-2"><span className="font-semibold text-slate-300">{event.message || event.type || event.phase || "Run event"}</span>{(event.timestamp || event.createdAt) && <time className="text-[11px] text-slate-600">{new Date(event.timestamp || event.createdAt || "").toLocaleString()}</time>}</div>{event.details != null && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-500">{readable(event.details)}</p>}</li>)}</ol> : <p className="text-sm text-slate-600">No events reported yet.</p>}</div>

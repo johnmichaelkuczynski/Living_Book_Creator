@@ -20,7 +20,7 @@ import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionS
 import { generateStrictOutline, StrictOutline } from "./services/strictOutlineService";
 import { generateFullDocument } from "./services/fullDocumentService";
 import { rewriteText } from "./services/rewriteService";
-import { generatePodcast } from "./services/podcastService";
+import { generatePodcastEpisode, partitionPodcastEpisodes } from "./services/podcastService";
 import { generateStudyGuide } from "./services/studyGuideService";
 import { generatePositions } from "./services/positionsService";
 import { generatePositionsWithQuotes } from "./services/positionsQuotesService";
@@ -45,6 +45,59 @@ import { registerSuperFunctionsTractatusRoutes, startSuperFunctionsTractatusWork
 // Helper function to generate secure session token
 function generateSessionToken(): string {
   return crypto.randomBytes(32).toString('hex');
+}
+
+const MAX_SMALL_PODCAST_EPISODES = 40;
+const MAX_SMALL_PODCAST_EPISODE_BYTES = 8 * 1024 * 1024;
+const MAX_SMALL_PODCAST_REQUEST_BYTES = 128 * 1024 * 1024;
+const MAX_SMALL_PODCAST_SESSION_BYTES = 300 * 1024 * 1024;
+const MAX_ACTIVE_SMALL_PODCAST_REQUESTS = 2;
+let activeSmallPodcastRequests = 0;
+const smallPodcastDownloads = new Map<string, {
+  ownerUserId: number;
+  filePath: string;
+  downloadName: string;
+  size: number;
+}>();
+
+async function smallPodcastOwnerUserId(req: any): Promise<number> {
+  const token = String(req.headers?.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!token) throw new Error("A valid anonymous workspace is required");
+  const session = await storage.getUserSession(token);
+  if (!session) throw new Error("A valid anonymous workspace is required");
+  return session.userId;
+}
+
+async function saveSmallPodcastAudio(
+  req: any,
+  audioBuffer: Buffer,
+  episodeNumber: number,
+): Promise<{ filename: string; audioUrl: string }> {
+  if (audioBuffer.length > MAX_SMALL_PODCAST_EPISODE_BYTES) {
+    throw new Error("Podcast episode audio exceeds the 8 MB limit");
+  }
+  const ownerUserId = await smallPodcastOwnerUserId(req);
+  const sessionBytes = Array.from(smallPodcastDownloads.values())
+    .filter(record => record.ownerUserId === ownerUserId)
+    .reduce((sum, record) => sum + record.size, 0);
+  if (sessionBytes + audioBuffer.length > MAX_SMALL_PODCAST_SESSION_BYTES) {
+    throw new Error("This session reached its temporary Podcast audio limit");
+  }
+  const filename = `podcast-episode-${crypto.randomUUID()}.mp3`;
+  const filePath = path.join(process.cwd(), "downloads", filename);
+  await fs.writeFile(filePath, audioBuffer);
+  smallPodcastDownloads.set(filename, {
+    ownerUserId,
+    filePath,
+    downloadName: `podcast-episode-${episodeNumber}.mp3`,
+    size: audioBuffer.length,
+  });
+  const cleanup = setTimeout(async () => {
+    smallPodcastDownloads.delete(filename);
+    try { await fs.unlink(filePath); } catch {}
+  }, 60 * 60 * 1000);
+  cleanup.unref?.();
+  return { filename, audioUrl: `/api/download-podcast/${filename}` };
 }
 
 // Helper function to clean markup symbols and metadata from AI responses
@@ -1123,7 +1176,79 @@ Please rewrite the text according to the instructions. Return only the rewritten
       }
 
       // Check if this is a two-document podcast (contains DOCUMENT A: and DOCUMENT B: markers)
-      const isTwoDocument = selectedText.includes('DOCUMENT A:') && selectedText.includes('DOCUMENT B:');
+      const isTwoDocument = Boolean(
+        (req.body?.isTwoDocument === true || (titleA && titleB)) &&
+        selectedText.includes('DOCUMENT A:') &&
+        selectedText.includes('DOCUMENT B:'),
+      );
+
+      if (!isTwoDocument) {
+        const mode: 'single' | 'two' = type.includes('dialogue') ? 'two' : 'single';
+        const inputs = partitionPodcastEpisodes(selectedText);
+        if (inputs.length > MAX_SMALL_PODCAST_EPISODES) {
+          return res.status(413).json({
+            error: `SMALL DOC Podcast Series supports up to ${MAX_SMALL_PODCAST_EPISODES} episodes. Use BIG DOC for a larger source.`,
+          });
+        }
+        if (activeSmallPodcastRequests >= MAX_ACTIVE_SMALL_PODCAST_REQUESTS) {
+          return res.status(429).json({ error: "Podcast generation is busy. Please try again shortly." });
+        }
+        activeSmallPodcastRequests += 1;
+        const azureTTSSimple = await import('./services/azureTTSSimple');
+        const episodes: Array<{
+          index: number;
+          wordCount: number;
+          script: string;
+          audioUrl: string | null;
+          filename: string | null;
+          audioError?: string;
+        }> = [];
+        let requestAudioBytes = 0;
+        try {
+          for (const input of inputs) {
+            const script = await generatePodcastEpisode(
+              input.text,
+              input.index,
+              inputs.length,
+              mode,
+              prompt || '',
+            );
+            let audioUrl: string | null = null;
+            let filename: string | null = null;
+            let audioError: string | undefined;
+            try {
+              const audioBuffer = mode === 'two'
+                ? await azureTTSSimple.generateDialogueAudio(script)
+                : await azureTTSSimple.generateSimpleAudio(script.replace(/^Narrator:\s*/gim, ''));
+              if (requestAudioBytes + audioBuffer.length > MAX_SMALL_PODCAST_REQUEST_BYTES) {
+                throw new Error("This Podcast Series reached its temporary audio limit");
+              }
+              requestAudioBytes += audioBuffer.length;
+              const saved = await saveSmallPodcastAudio(req, audioBuffer, input.index + 1);
+              filename = saved.filename;
+              audioUrl = saved.audioUrl;
+            } catch (error) {
+              audioError = error instanceof Error ? error.message : 'Audio generation failed';
+            }
+            episodes.push({
+              index: input.index,
+              wordCount: input.wordCount,
+              script,
+              audioUrl,
+              filename,
+              ...(audioError ? { audioError } : {}),
+            });
+          }
+          return res.json({
+            episodes,
+            totalEpisodes: inputs.length,
+            completedEpisodes: episodes.length,
+            episodeWordLimit: 2500,
+          });
+        } finally {
+          activeSmallPodcastRequests -= 1;
+        }
+      }
       
       let dialogue: string;
       
@@ -1155,10 +1280,7 @@ Please rewrite the text according to the instructions. Return only the rewritten
           prompt || ''
         );
       } else {
-        // Single document podcast - use existing service
-        const mode: 'single' | 'two' = type.includes('dialogue') ? 'two' : 'single';
-        console.log(`🎙️ GENERATING SINGLE-DOC PODCAST - Mode: ${mode}, Custom instructions: ${prompt ? 'Yes' : 'No'}`);
-        dialogue = await generatePodcast(selectedText, mode, prompt || '');
+        throw new Error('Single-document Podcast series routing failed');
       }
       console.log(`✅ PODCAST DIALOGUE GENERATED - Type: ${type}, Length: ${dialogue.length} chars`);
 
@@ -1173,28 +1295,13 @@ Please rewrite the text according to the instructions. Return only the rewritten
         console.log(`🎵 REAL PODCAST AUDIO GENERATED - Size: ${audioBuffer.length} bytes`);
 
         // Save to temporary file for download
-        const timestamp = Date.now();
-        const filename = `podcast-${type}-${timestamp}.mp3`;
-        const filePath = path.join(process.cwd(), 'downloads', filename);
-        
-        await fs.writeFile(filePath, audioBuffer);
-        console.log(`💾 Audio saved to: ${filePath}`);
-
-        // Schedule file cleanup after 1 hour
-        setTimeout(async () => {
-          try {
-            await fs.unlink(filePath);
-            console.log(`🗑️ Cleaned up file: ${filePath}`);
-          } catch (err) {
-            console.log(`⚠️ Failed to cleanup file: ${filePath}`, err);
-          }
-        }, 60 * 60 * 1000); // 1 hour
+        const saved = await saveSmallPodcastAudio(req, audioBuffer, 1);
 
         // Return JSON response with download URL
         res.json({
           script: dialogue,
-          audioUrl: `/api/download-podcast/${filename}`,
-          filename: filename
+          audioUrl: saved.audioUrl,
+          filename: saved.filename
         });
         return; // Important: return here to prevent fallback
         
@@ -1222,15 +1329,18 @@ Please rewrite the text according to the instructions. Return only the rewritten
       const { filename } = req.params;
       
       // Validate filename to prevent directory traversal
-      if (!filename || !filename.match(/^podcast-[a-zA-Z0-9-]+\.[a-zA-Z0-9]+$/)) {
+      if (!filename || !filename.match(/^podcast-episode-[0-9a-f-]{36}\.mp3$/i)) {
         return res.status(400).json({ error: "Invalid filename" });
       }
-      
-      const filePath = path.join(process.cwd(), 'downloads', filename);
+      const record = smallPodcastDownloads.get(filename);
+      const ownerUserId = await smallPodcastOwnerUserId(req).catch(() => null);
+      if (!record || ownerUserId === null || record.ownerUserId !== ownerUserId) {
+        return res.status(404).json({ error: "File not found" });
+      }
       
       // Check if file exists
       try {
-        await fs.access(filePath);
+        await fs.access(record.filePath);
       } catch (err) {
         return res.status(404).json({ error: "File not found" });
       }
@@ -1238,12 +1348,12 @@ Please rewrite the text according to the instructions. Return only the rewritten
       // Set headers for download
       res.set({
         'Content-Type': 'audio/mpeg',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-        'Cache-Control': 'no-cache'
+        'Content-Disposition': `attachment; filename="${record.downloadName}"`,
+        'Cache-Control': 'private, no-store'
       });
       
       // Stream the file
-      const fileStream = createReadStream(filePath);
+      const fileStream = createReadStream(record.filePath);
       fileStream.pipe(res);
       
       console.log(`📥 File downloaded: ${filename}`);
