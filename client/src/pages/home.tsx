@@ -713,12 +713,7 @@ Speaker 2: [dialogue]
 Speaker 1: [dialogue]
 ...`;
 
-      const response = await fetch('/api/generate-podcast', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      const response = await apiRequest('POST', '/api/generate-podcast', {
           selectedText: textToUse,
           documentTitle: currentDocument?.originalName || 'Document',
           provider: selectedProvider,
@@ -728,7 +723,6 @@ Speaker 1: [dialogue]
             speaker1: 'en-US-DavisNeural',
             speaker2: 'en-US-JennyNeural'
           }
-        }),
       });
 
       if (!response.ok) {

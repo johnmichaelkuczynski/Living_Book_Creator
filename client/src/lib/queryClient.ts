@@ -7,25 +7,52 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
+let workspaceInitialization: Promise<string> | null = null;
+
+async function ensureAnonymousWorkspace(forceNew = false): Promise<string> {
+  if (workspaceInitialization) return workspaceInitialization;
+  workspaceInitialization = (async () => {
+    const existingToken = forceNew ? null : localStorage.getItem("sessionToken");
+    const response = await fetch("/api/session", {
+      method: "POST",
+      headers: existingToken ? { Authorization: `Bearer ${existingToken}` } : undefined,
+      credentials: "include",
+    });
+    await throwIfResNotOk(response);
+    const data = await response.json();
+    if (!data?.sessionToken) throw new Error("Anonymous workspace initialization returned no token");
+    localStorage.setItem("sessionToken", data.sessionToken);
+    return String(data.sessionToken);
+  })().finally(() => {
+    workspaceInitialization = null;
+  });
+  return workspaceInitialization;
+}
+
 export async function apiRequest(
   method: string,
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
-  const headers: Record<string, string> = data ? { "Content-Type": "application/json" } : {};
-  
-  // Attach the transparent visitor workspace token when available.
-  const sessionToken = localStorage.getItem('sessionToken');
-  if (sessionToken) {
-    headers['Authorization'] = `Bearer ${sessionToken}`;
-  }
-  
-  const res = await fetch(url, {
+  let sessionToken = localStorage.getItem("sessionToken");
+  if (!sessionToken && url !== "/api/session") sessionToken = await ensureAnonymousWorkspace();
+
+  const request = (token: string | null) => fetch(url, {
     method,
-    headers,
+    headers: {
+      ...(data ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: data ? JSON.stringify(data) : undefined,
     credentials: "include",
   });
+
+  let res = await request(sessionToken);
+  if (res.status === 401 && url !== "/api/session") {
+    localStorage.removeItem("sessionToken");
+    sessionToken = await ensureAnonymousWorkspace(true);
+    res = await request(sessionToken);
+  }
 
   await throwIfResNotOk(res);
   return res;

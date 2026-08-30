@@ -5825,7 +5825,8 @@ CREATE TABLE IF NOT EXISTS super_jobs (
      audio_call_count INTEGER NOT NULL DEFAULT 0,
       audio_call_bound INTEGER NOT NULL DEFAULT 0,
       cooldown_until TIMESTAMPTZ,
-      cooldown_applied_count INTEGER NOT NULL DEFAULT 0
+      cooldown_applied_count INTEGER NOT NULL DEFAULT 0,
+      legacy_podcast_retry_migrated BOOLEAN NOT NULL DEFAULT false
 );
 CREATE TABLE IF NOT EXISTS super_tier0_maps (
  id UUID PRIMARY KEY, job_id UUID NOT NULL REFERENCES super_jobs(id) ON DELETE CASCADE,
@@ -5918,6 +5919,7 @@ ALTER TABLE super_jobs ADD COLUMN IF NOT EXISTS audio_call_count INTEGER;
 ALTER TABLE super_jobs ADD COLUMN IF NOT EXISTS audio_call_bound INTEGER;
 ALTER TABLE super_jobs ADD COLUMN IF NOT EXISTS cooldown_until TIMESTAMPTZ;
 ALTER TABLE super_jobs ADD COLUMN IF NOT EXISTS cooldown_applied_count INTEGER;
+ALTER TABLE super_jobs ADD COLUMN IF NOT EXISTS legacy_podcast_retry_migrated BOOLEAN;
 UPDATE super_sources SET original_hash=source_hash WHERE original_hash IS NULL;
 UPDATE super_sources SET owner_hash='legacy-unowned',source_hash='legacy:'||source_hash WHERE owner_hash IS NULL;
 UPDATE super_jobs j SET owner_hash=s.owner_hash FROM super_sources s WHERE j.source_id=s.id AND j.owner_hash IS NULL;
@@ -5938,14 +5940,20 @@ ALTER TABLE super_jobs ALTER COLUMN function_options SET NOT NULL;
 UPDATE super_jobs SET audio_call_count=0 WHERE audio_call_count IS NULL;
 UPDATE super_jobs SET audio_call_bound=0 WHERE audio_call_bound IS NULL;
 UPDATE super_jobs SET cooldown_applied_count=0 WHERE cooldown_applied_count IS NULL;
+UPDATE super_jobs SET legacy_podcast_retry_migrated=false WHERE legacy_podcast_retry_migrated IS NULL;
 ALTER TABLE super_jobs ALTER COLUMN audio_call_count SET DEFAULT 0;
 ALTER TABLE super_jobs ALTER COLUMN audio_call_count SET NOT NULL;
 ALTER TABLE super_jobs ALTER COLUMN audio_call_bound SET DEFAULT 0;
 ALTER TABLE super_jobs ALTER COLUMN audio_call_bound SET NOT NULL;
 ALTER TABLE super_jobs ALTER COLUMN cooldown_applied_count SET DEFAULT 0;
 ALTER TABLE super_jobs ALTER COLUMN cooldown_applied_count SET NOT NULL;
+ALTER TABLE super_jobs ALTER COLUMN legacy_podcast_retry_migrated SET DEFAULT false;
+ALTER TABLE super_jobs ALTER COLUMN legacy_podcast_retry_migrated SET NOT NULL;
 UPDATE super_jobs SET function_state=status,status='paused'
- WHERE function_type='podcast' AND status IN ('podcast_v1_queued','podcast_v1_running');
+ WHERE function_type='podcast' AND status IN ('podcast_v1_queued','podcast_v1_running','podcast_v2_queued','podcast_v2_running');
+UPDATE super_jobs SET function_state='podcast_v2_queued',status='paused',
+ lease_owner=null,lease_until=null,updated_at=now()
+WHERE function_type='podcast' AND function_state='podcast_v1_queued';
 ALTER TABLE super_jobs DROP CONSTRAINT IF EXISTS super_jobs_status_check;
 ALTER TABLE super_jobs ADD CONSTRAINT super_jobs_status_check CHECK(status IN (
  'queued','running','study_queued','study_running','study_v2_queued','study_v2_running',
@@ -6024,16 +6032,16 @@ BEGIN
    RETURN NULL;
  END IF;
  was_active := TG_OP='UPDATE' AND coalesce((
-   OLD.status IN ('running','study_running','study_v2_running') OR OLD.function_state='podcast_v1_running'
+   OLD.status IN ('running','study_running','study_v2_running') OR OLD.function_state IN ('podcast_v1_running','podcast_v2_running')
  ),false);
  will_be_active := coalesce((
-   NEW.status IN ('running','study_running','study_v2_running') OR NEW.function_state='podcast_v1_running'
+   NEW.status IN ('running','study_running','study_v2_running') OR NEW.function_state IN ('podcast_v1_running','podcast_v2_running')
  ),false);
  IF will_be_active AND NOT was_active THEN
   PERFORM pg_advisory_xact_lock(hashtext('super-running-transition'));
   SELECT count(*) INTO active_count FROM super_jobs
    WHERE id<>NEW.id AND (
-    status IN ('running','study_running','study_v2_running') OR function_state='podcast_v1_running'
+     status IN ('running','study_running','study_v2_running') OR function_state IN ('podcast_v1_running','podcast_v2_running')
    );
   IF active_count >= 2 THEN RETURN NULL; END IF;
  END IF;
@@ -6050,6 +6058,12 @@ CREATE INDEX IF NOT EXISTS super_jobs_status_idx ON super_jobs(status,created_at
 CREATE INDEX IF NOT EXISTS super_sources_owner_idx ON super_sources(owner_hash,created_at);
 CREATE INDEX IF NOT EXISTS super_jobs_owner_idx ON super_jobs(owner_hash,created_at);
 CREATE INDEX IF NOT EXISTS super_events_job_idx ON super_events(job_id,created_at);
+UPDATE super_jobs SET status='paused',function_state='podcast_v2_queued',phase='retrying',
+ error_message=null,completed_at=null,lease_owner=null,lease_until=null,
+ legacy_podcast_retry_migrated=true,updated_at=now()
+WHERE function_type='podcast' AND status='failed'
+ AND error_message='Podcast script format was invalid'
+ AND legacy_podcast_retry_migrated=false;
 `).then(() => void 0).catch((error) => {
     schemaPromise = void 0;
     throw error;
@@ -6404,11 +6418,54 @@ function formatPodcastSegments(rows) {
 --------------------
 ${row.script.trim()}`).join("\n\n");
 }
-async function modelPodcastScript(jobId, leaseOwner, episode, episodeNumber, episodeCount, options) {
+var MAX_PODCAST_STAGE_ATTEMPTS = 5;
+function podcastRetryDelaySeconds(failedAttempt) {
+  return [5, 15, 30, 60][Math.max(0, Math.min(3, failedAttempt - 1))];
+}
+function isRetryablePodcastError(error) {
+  const message = safe2(error).toLowerCase();
+  return ![
+    "cancelled",
+    "paused",
+    "budget exhausted",
+    "worker lease lost",
+    "storage limit",
+    "saved-audio limit",
+    "workspace reached"
+  ].some((text2) => message.includes(text2));
+}
+async function waitForPodcastRetry(jobId, leaseOwner, failedAttempt, item) {
+  const seconds = podcastRetryDelaySeconds(failedAttempt);
+  await heartbeat(jobId, leaseOwner, "retrying", `${item}; retrying in ${seconds} seconds`, 0);
+  for (let elapsed = 0; elapsed < seconds; elapsed++) {
+    await new Promise((resolve) => setTimeout(resolve, 1e3));
+    await control(jobId);
+    if ((elapsed + 1) % 10 === 0) {
+      await heartbeat(jobId, leaseOwner, "retrying", `${item}; retrying soon`, 0);
+    }
+  }
+}
+async function retryPodcastStage(jobId, leaseOwner, episodeNumber, stage, operation) {
+  for (let attempt = 1; attempt <= MAX_PODCAST_STAGE_ATTEMPTS; attempt++) {
+    await control(jobId);
+    try {
+      return await operation(attempt);
+    } catch (error) {
+      await control(jobId);
+      if (!isRetryablePodcastError(error) || attempt === MAX_PODCAST_STAGE_ATTEMPTS) {
+        throw new Error(`Podcast episode ${episodeNumber} ${stage} failed after ${attempt} attempt${attempt === 1 ? "" : "s"}: ${safe2(error)}`);
+      }
+      await emit(jobId, "episode_retry", { episodeNumber, stage, failedAttempt: attempt, message: safe2(error) });
+      await waitForPodcastRetry(jobId, leaseOwner, attempt, `Podcast episode ${episodeNumber} ${stage} attempt ${attempt} failed`);
+    }
+  }
+  throw new Error(`Podcast episode ${episodeNumber} ${stage} retry limit was reached`);
+}
+async function modelPodcastScript(jobId, leaseOwner, episode, episodeNumber, episodeCount, options, retryAttempt = 1) {
   const reserved = await database().query(
     `UPDATE super_jobs SET model_call_count=model_call_count+1,
        lease_until=now()+($3::text||' minutes')::interval,updated_at=now()
-     WHERE id=$1 AND status='paused' AND function_state='podcast_v1_running'
+     WHERE id=$1 AND status='paused' AND function_state='podcast_v2_running'
        AND lease_owner=$2 AND lease_until>now()
        AND cancel_requested=false AND pause_requested=false
        AND model_call_count<model_call_bound RETURNING id`,
@@ -6433,7 +6490,8 @@ ${custom}
 
 Create one self-contained episode that connects naturally to the larger series. Cover this entire source block from beginning to end without claiming to cover material outside it.
 ${dialogue ? "Write exactly 6 concise but substantive exchanges of 1-2 sentences per speaker turn. Format every line strictly as HOST: ... or GUEST: ... and alternate speakers." : "Write exactly 6 concise but substantive spoken paragraphs of 2-3 sentences each. Format every paragraph on its own line as Narrator: ..."}
-Do not include headings, stage directions, markdown, or commentary outside the script.`,
+Do not include headings, stage directions, markdown, or commentary outside the script.
+${retryAttempt > 1 ? `A previous response failed strict script validation. This is correction attempt ${retryAttempt}. Return only the required labeled script lines, with no preface or trailing commentary.` : ""}`,
     { temperature: 0.65, max_tokens: 2200 }
   );
   const script = raw.trim();
@@ -6444,7 +6502,7 @@ async function reservePodcastAudioCall(jobId, leaseOwner) {
   const reserved = await database().query(
     `UPDATE super_jobs SET audio_call_count=audio_call_count+1,
        lease_until=now()+($3::text||' minutes')::interval,updated_at=now()
-     WHERE id=$1 AND status='paused' AND function_state='podcast_v1_running'
+     WHERE id=$1 AND status='paused' AND function_state='podcast_v2_running'
        AND lease_owner=$2 AND lease_until>now()
        AND cancel_requested=false AND pause_requested=false
        AND audio_call_count<audio_call_bound RETURNING id`,
@@ -6538,6 +6596,14 @@ async function runPodcastJob(job) {
     if (!source) throw new Error("The Podcast source is missing");
     const episodes = partitionPodcastEpisodes(selectedPodcastText(source.normalized_text, chunks));
     if (!episodes.length) throw new Error("The selected sections contain no Podcast source words");
+    await database().query(
+      `UPDATE super_jobs SET
+         model_call_bound=greatest(model_call_bound,least($3,$2*$4)),
+         audio_call_bound=greatest(audio_call_bound,$2*$4),updated_at=now()
+       WHERE id=$1 AND status='paused' AND function_state='podcast_v2_running'
+         AND lease_owner=$5 AND lease_until>now()`,
+      [job.id, episodes.length, MAX_MODEL_CALLS, MAX_PODCAST_STAGE_ATTEMPTS, leaseOwner]
+    );
     for (let index = 0; index < episodes.length; index++) {
       await control(job.id);
       const episode = episodes[index];
@@ -6551,9 +6617,17 @@ async function runPodcastJob(job) {
       }
       const existing = existingAtIndex?.input_hash === inputHash ? existingAtIndex : null;
       if (!existing) {
-        const script = await modelPodcastScript(job.id, leaseOwner, episode, index + 1, episodes.length, options);
-        await reservePodcastAudioCall(job.id, leaseOwner);
-        const audio = options.mode.endsWith("dialogue") ? await generateDialogueAudio(script) : await generateSimpleAudio(script.replace(/^Narrator:\s*/gim, ""));
+        const script = await retryPodcastStage(
+          job.id,
+          leaseOwner,
+          index + 1,
+          "script",
+          (attempt) => modelPodcastScript(job.id, leaseOwner, episode, index + 1, episodes.length, options, attempt)
+        );
+        const audio = await retryPodcastStage(job.id, leaseOwner, index + 1, "audio", async () => {
+          await reservePodcastAudioCall(job.id, leaseOwner);
+          return options.mode.endsWith("dialogue") ? generateDialogueAudio(script) : generateSimpleAudio(script.replace(/^Narrator:\s*/gim, ""));
+        });
         await control(job.id);
         await persistPodcastSegment(
           job.id,
@@ -6585,7 +6659,7 @@ async function runPodcastJob(job) {
         `UPDATE super_jobs SET status='completed',function_state='completed',phase='completed',progress_completed=progress_total,
           current_item=null,lease_owner=null,lease_until=null,completed_at=now(),updated_at=now()
          WHERE id=$1 AND lease_owner=$2 AND lease_until>now()
-           AND status='paused' AND function_state='podcast_v1_running'
+           AND status='paused' AND function_state='podcast_v2_running'
            AND cancel_requested=false AND pause_requested=false RETURNING id`,
         [job.id, leaseOwner]
       );
@@ -6601,15 +6675,29 @@ async function runPodcastJob(job) {
     await emit(job.id, "completed", { phase: "completed", functionType: "podcast" });
   } catch (error) {
     const message = safe2(error);
-    const status = message === "cancelled" ? "cancelled" : message === "paused" ? "paused" : "failed";
     const updated = await database().query(
-      `UPDATE super_jobs SET status=$2,function_state=$2,phase=$2,error_message=CASE WHEN $2='failed' THEN $3 ELSE null END,
-       lease_owner=null,lease_until=null,completed_at=CASE WHEN $2 IN ('failed','cancelled') THEN now() ELSE null END,updated_at=now()
-       WHERE id=$1 AND lease_owner=$4 AND lease_until>now()
-         AND status='paused' AND function_state='podcast_v1_running' RETURNING id`,
-      [job.id, status, message, leaseOwner]
+      `UPDATE super_jobs SET
+       status=CASE WHEN cancel_requested OR $2='cancelled' THEN 'cancelled'
+                   WHEN pause_requested OR $2='paused' THEN 'paused' ELSE 'failed' END,
+       function_state=CASE WHEN cancel_requested OR $2='cancelled' THEN 'cancelled'
+                           WHEN pause_requested OR $2='paused' THEN 'paused' ELSE 'failed' END,
+       phase=CASE WHEN cancel_requested OR $2='cancelled' THEN 'cancelled'
+                  WHEN pause_requested OR $2='paused' THEN 'paused' ELSE 'failed' END,
+       error_message=CASE WHEN NOT cancel_requested AND NOT pause_requested
+                              AND $2 NOT IN ('cancelled','paused') THEN $2 ELSE null END,
+       lease_owner=null,lease_until=null,
+       completed_at=CASE WHEN cancel_requested OR $2='cancelled'
+                              OR (NOT pause_requested AND $2<>'paused') THEN now() ELSE null END,
+       updated_at=now()
+       WHERE id=$1 AND lease_owner=$3 AND lease_until>now()
+         AND status='paused' AND function_state='podcast_v2_running'
+       RETURNING id,status,phase`,
+      [job.id, message, leaseOwner]
     );
-    if (updated.rowCount) await emit(job.id, status, { phase: status, message });
+    if (updated.rowCount) {
+      const finalStatus = updated.rows[0].status;
+      await emit(job.id, finalStatus, { phase: updated.rows[0].phase, message });
+    }
   }
 }
 async function runStudyGuideJob(job) {
@@ -6768,7 +6856,7 @@ async function heartbeat(jobId, leaseOwner, phase, item, increment = 1) {
 lease_until=now()+($5::text||' minutes')::interval,updated_at=now()
  WHERE id=$1 AND (
    status IN ('running','study_running','study_v2_running') OR
-   (status='paused' AND function_state='podcast_v1_running')
+   (status='paused' AND function_state='podcast_v2_running')
  ) AND lease_owner=$6 AND lease_until>now() RETURNING id`,
     [jobId, phase, item, increment, LEASE_MINUTES, leaseOwner]
   );
@@ -6810,7 +6898,7 @@ async function lockActiveWorker(client, jobId, leaseOwner, expectedStatus) {
     "SELECT status,function_state,lease_owner,lease_until,cancel_requested,pause_requested FROM super_jobs WHERE id=$1 FOR UPDATE",
     [jobId]
   )).rows[0];
-  const statusMatches = expectedStatus === "study_running" ? row?.status === "study_running" || row?.status === "study_v2_running" : expectedStatus === "podcast_running" ? row?.status === "paused" && row?.function_state === "podcast_v1_running" : row?.status === expectedStatus;
+  const statusMatches = expectedStatus === "study_running" ? row?.status === "study_running" || row?.status === "study_v2_running" : expectedStatus === "podcast_running" ? row?.status === "paused" && row?.function_state === "podcast_v2_running" : row?.status === expectedStatus;
   if (!row || row.lease_owner !== leaseOwner || !statusMatches || !row.lease_until || new Date(row.lease_until).getTime() <= Date.now()) throw new Error("worker lease lost");
   if (row.cancel_requested) throw new Error("cancelled");
   if (row.pause_requested) throw new Error("paused");
@@ -7148,7 +7236,7 @@ async function claimJobs() {
     await client.query("SELECT set_config('app.super_paced_worker','true',true)");
     await client.query("SELECT pg_advisory_xact_lock(hashtext('super-worker-claim'))");
     const running = Number((await client.query(
-      "SELECT count(*)::int count FROM super_jobs WHERE status IN ('running','study_running','study_v2_running') OR function_state='podcast_v1_running'"
+      "SELECT count(*)::int count FROM super_jobs WHERE status IN ('running','study_running','study_v2_running') OR function_state IN ('podcast_v1_running','podcast_v2_running')"
     )).rows[0]?.count || 0);
     const slots = Math.max(0, Math.min(CLAIM_BATCH, MAX_GLOBAL_RUNNING - running));
     if (!slots) {
@@ -7164,13 +7252,13 @@ WITH candidates AS (
          AND pause_requested=false AND cancel_requested=false)
      OR (status='paused' AND function_state IN ('tractatus_cooldown','study_v2_cooldown')
          AND cooldown_until<=now() AND pause_requested=false AND cancel_requested=false)
-    OR (function_type='podcast' AND status='paused' AND function_state='podcast_v1_queued'
+    OR (function_type='podcast' AND status='paused' AND function_state='podcast_v2_queued'
         AND pause_requested=false AND cancel_requested=false)
  ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1
 )
 UPDATE super_jobs j SET
   status=CASE WHEN j.function_type='podcast' THEN 'paused' WHEN j.function_state IN ('paced_v1_study_queued','study_v2_cooldown') OR j.status='study_v2_queued' THEN 'study_v2_running' WHEN j.status='study_queued' THEN 'study_running' ELSE 'running' END,
-  function_state=CASE WHEN j.function_type='podcast' THEN 'podcast_v1_running' WHEN j.function_type='study-guide' THEN 'paced_v1_study_running' ELSE 'paced_v1_tractatus_running' END,
+  function_state=CASE WHEN j.function_type='podcast' THEN 'podcast_v2_running' WHEN j.function_type='study-guide' THEN 'paced_v1_study_running' ELSE 'paced_v1_tractatus_running' END,
   phase=CASE WHEN phase IN ('queued','cooldown') THEN 'tier-0' ELSE phase END,
   cooldown_until=null,
  lease_owner=$2,lease_until=now()+($3::text||' minutes')::interval,updated_at=now()
@@ -7196,7 +7284,7 @@ function startSuperFunctionsTractatusWorker() {
 status=CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused'
  WHEN function_type='podcast' THEN 'paused' WHEN function_type='study-guide' THEN 'study_v2_queued' ELSE 'queued' END,
 function_state=CASE WHEN function_type='podcast' THEN
-  CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused' ELSE 'podcast_v1_queued' END
+  CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused' ELSE 'podcast_v2_queued' END
  WHEN function_state LIKE 'paced_v1_%' THEN
   CASE WHEN cancel_requested OR pause_requested THEN null
    WHEN function_type='study-guide' THEN 'paced_v1_study_queued'
@@ -7205,7 +7293,7 @@ function_state=CASE WHEN function_type='podcast' THEN
 phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused' ELSE phase END,
 progress_completed=CASE WHEN cancel_requested OR pause_requested THEN progress_completed ELSE 0 END,
 lease_owner=null,lease_until=null,updated_at=now()
-WHERE (status IN ('running','study_running','study_v2_running') OR function_state='podcast_v1_running')
+WHERE (status IN ('running','study_running','study_v2_running') OR function_state IN ('podcast_v1_running','podcast_v2_running'))
   AND lease_until<now() RETURNING id,status,function_state`);
       for (const row of recovered.rows) await emit(row.id, "lease_recovered", { phase: row.status });
       const jobs = await claimJobs();
@@ -7234,7 +7322,7 @@ var upload2 = multer2({
 });
 function jobDto2(row) {
   const internalStatus = row.function_state && (row.function_type === "podcast" || row.function_state.startsWith("paced_v1_") || ["tractatus_cooldown", "study_v2_cooldown"].includes(row.function_state)) ? row.function_state : row.status;
-  const publicStatus = ["study_queued", "study_v2_queued", "podcast_v1_queued", "paced_v1_tractatus_queued", "paced_v1_study_queued", "tractatus_cooldown", "study_v2_cooldown"].includes(internalStatus) ? "queued" : ["study_running", "study_v2_running", "podcast_v1_running", "paced_v1_tractatus_running", "paced_v1_study_running"].includes(internalStatus) ? "running" : internalStatus;
+  const publicStatus = ["study_queued", "study_v2_queued", "podcast_v1_queued", "podcast_v2_queued", "paced_v1_tractatus_queued", "paced_v1_study_queued", "tractatus_cooldown", "study_v2_cooldown"].includes(internalStatus) ? "queued" : ["study_running", "study_v2_running", "podcast_v1_running", "podcast_v2_running", "paced_v1_tractatus_running", "paced_v1_study_running"].includes(internalStatus) ? "running" : internalStatus;
   return {
     id: row.id,
     sourceId: row.source_id,
@@ -7441,7 +7529,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
           "SELECT status,function_state FROM super_jobs WHERE source_id=$1 FOR UPDATE",
           [source.id]
         )).rows;
-        const active2 = jobs.some((job) => ["queued", "running", "study_queued", "study_running", "study_v2_queued", "study_v2_running", "paused"].includes(job.status) || ["podcast_v1_queued", "podcast_v1_running", "paused"].includes(job.function_state));
+        const active2 = jobs.some((job) => ["queued", "running", "study_queued", "study_running", "study_v2_queued", "study_v2_running", "paused"].includes(job.status) || ["podcast_v1_queued", "podcast_v1_running", "podcast_v2_queued", "podcast_v2_running", "paused"].includes(job.function_state));
         if (active2) {
           await client.query("ROLLBACK");
           return res.status(409).json({ error: "Source has an active job" });
@@ -7502,7 +7590,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
           throw new Error(`Choose a selection producing no more than ${MAX_PODCAST_EPISODES} Podcast episodes`);
         }
         const modelCalls = functionType === "podcast" ? podcastEpisodeCount : estimateSuperModelCalls(selectedIds.length);
-        const modelCallBound = functionType === "podcast" ? Math.min(MAX_MODEL_CALLS, modelCalls + Math.max(4, Math.ceil(modelCalls * 0.1))) : estimateSuperModelCallBound(selectedIds.length);
+        const modelCallBound = functionType === "podcast" ? Math.min(MAX_MODEL_CALLS, modelCalls * MAX_PODCAST_STAGE_ATTEMPTS) : estimateSuperModelCallBound(selectedIds.length);
         if (modelCalls > MAX_MODEL_CALLS) throw new Error("Selected sections exceed the bounded analysis budget");
         job = (await client.query(
           "INSERT INTO super_jobs(id,owner_hash,source_id,status,selected_chunk_ids,progress_total,model_call_bound,function_type,function_options,function_state,audio_call_bound) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *",
@@ -7516,7 +7604,7 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
             modelCallBound,
             functionType,
             JSON.stringify(functionOptions),
-            functionType === "podcast" ? "podcast_v1_queued" : functionType === "study-guide" ? "paced_v1_study_queued" : "paced_v1_tractatus_queued",
+            functionType === "podcast" ? "podcast_v2_queued" : functionType === "study-guide" ? "paced_v1_study_queued" : "paced_v1_tractatus_queued",
             functionType === "podcast" ? modelCallBound : 0
           ]
         )).rows[0];
@@ -7633,14 +7721,14 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
           }
           const query = requested === "resume" ? `UPDATE super_jobs SET
                  status='paused',
-                 function_state=CASE WHEN function_type='podcast' THEN 'podcast_v1_queued' WHEN function_type='study-guide' THEN 'paced_v1_study_queued' ELSE 'paced_v1_tractatus_queued' END,
+                 function_state=CASE WHEN function_type='podcast' THEN 'podcast_v2_queued' WHEN function_type='study-guide' THEN 'paced_v1_study_queued' ELSE 'paced_v1_tractatus_queued' END,
                 phase='resuming',progress_completed=0,pause_requested=false,lease_owner=null,lease_until=null,updated_at=now()
                WHERE id=$1 AND owner_hash=$2 AND (
                  (function_type='podcast' AND function_state='paused') OR
                  (function_type<>'podcast' AND status='paused')
                ) RETURNING *` : `UPDATE super_jobs SET
                  status='paused',
-                 function_state=CASE WHEN function_type='podcast' THEN 'podcast_v1_queued' WHEN function_type='study-guide' THEN 'paced_v1_study_queued' ELSE 'paced_v1_tractatus_queued' END,
+                 function_state=CASE WHEN function_type='podcast' THEN 'podcast_v2_queued' WHEN function_type='study-guide' THEN 'paced_v1_study_queued' ELSE 'paced_v1_tractatus_queued' END,
                 phase='resuming',progress_completed=0,cancel_requested=false,pause_requested=false,error_message=null,
                 lease_owner=null,lease_until=null,completed_at=null,attempt=attempt+1,updated_at=now()
                WHERE id=$1 AND owner_hash=$2 AND status IN ('failed','cancelled') AND attempt<3 RETURNING *`;
@@ -7661,32 +7749,32 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
         const query = requested === "pause" ? `UPDATE super_jobs SET pause_requested=true,
                status=CASE WHEN function_type='podcast' THEN 'paused'
                  WHEN status IN ('queued','study_queued','study_v2_queued') THEN 'paused' ELSE status END,
-               function_state=CASE WHEN function_type='podcast' AND function_state='podcast_v1_queued'
+               function_state=CASE WHEN function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v2_queued')
                   THEN 'paused' WHEN function_state IN ('tractatus_cooldown','study_v2_cooldown','paced_v1_tractatus_queued','paced_v1_study_queued') THEN null ELSE function_state END,
-               phase=CASE WHEN (function_type='podcast' AND function_state='podcast_v1_queued')
+               phase=CASE WHEN (function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v2_queued'))
                   OR status IN ('queued','study_queued','study_v2_queued')
                   OR function_state IN ('tractatus_cooldown','study_v2_cooldown','paced_v1_tractatus_queued','paced_v1_study_queued') THEN 'paused' ELSE phase END,
                 cooldown_until=CASE WHEN function_state IN ('tractatus_cooldown','study_v2_cooldown') THEN null ELSE cooldown_until END,updated_at=now()
              WHERE id=$1 AND owner_hash=$2 AND (
-               (function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v1_running')) OR
+               (function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v1_running','podcast_v2_queued','podcast_v2_running')) OR
                 (function_type<>'podcast' AND (status IN ('queued','running','study_queued','study_running','study_v2_queued','study_v2_running')
                   OR function_state IN ('tractatus_cooldown','study_v2_cooldown','paced_v1_tractatus_queued','paced_v1_study_queued')))
              ) RETURNING *` : `UPDATE super_jobs SET cancel_requested=true,
-               status=CASE WHEN function_type='podcast' AND function_state IN ('podcast_v1_queued','paused') THEN 'cancelled'
+               status=CASE WHEN function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v2_queued','paused') THEN 'cancelled'
                  WHEN function_type<>'podcast' AND status IN ('queued','study_queued','study_v2_queued','paused') THEN 'cancelled'
                  ELSE status END,
-               function_state=CASE WHEN function_type='podcast' AND function_state IN ('podcast_v1_queued','paused')
+               function_state=CASE WHEN function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v2_queued','paused')
                   THEN 'cancelled' WHEN function_state IN (
                     'tractatus_cooldown','study_v2_cooldown',
                     'paced_v1_tractatus_queued','paced_v1_study_queued'
                   ) THEN null ELSE function_state END,
-               phase=CASE WHEN (function_type='podcast' AND function_state IN ('podcast_v1_queued','paused'))
+               phase=CASE WHEN (function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v2_queued','paused'))
                  OR (function_type<>'podcast' AND status IN ('queued','study_queued','study_v2_queued','paused')) THEN 'cancelled' ELSE phase END,
-               completed_at=CASE WHEN (function_type='podcast' AND function_state IN ('podcast_v1_queued','paused'))
+               completed_at=CASE WHEN (function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v2_queued','paused'))
                  OR (function_type<>'podcast' AND status IN ('queued','study_queued','study_v2_queued','paused')) THEN now() ELSE completed_at END,
                updated_at=now()
              WHERE id=$1 AND owner_hash=$2 AND (
-               (function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v1_running','paused')) OR
+               (function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v1_running','podcast_v2_queued','podcast_v2_running','paused')) OR
                (function_type<>'podcast' AND status IN ('queued','running','study_queued','study_running','study_v2_queued','study_v2_running','paused'))
              ) RETURNING *`;
         row = (await database().query(query, [req.params.jobId, ownerHash])).rows[0];
@@ -7720,11 +7808,10 @@ async function smallPodcastOwnerUserId(req) {
   if (!session) throw new Error("A valid anonymous workspace is required");
   return session.userId;
 }
-async function saveSmallPodcastAudio(req, audioBuffer, episodeNumber) {
+async function saveSmallPodcastAudio(ownerUserId, audioBuffer, episodeNumber) {
   if (audioBuffer.length > MAX_SMALL_PODCAST_EPISODE_BYTES) {
     throw new Error("Podcast episode audio exceeds the 8 MB limit");
   }
-  const ownerUserId = await smallPodcastOwnerUserId(req);
   const sessionBytes = Array.from(smallPodcastDownloads.values()).filter((record) => record.ownerUserId === ownerUserId).reduce((sum, record) => sum + record.size, 0);
   if (sessionBytes + audioBuffer.length > MAX_SMALL_PODCAST_SESSION_BYTES) {
     throw new Error("This session reached its temporary Podcast audio limit");
@@ -8615,6 +8702,12 @@ Please rewrite the text according to the instructions. Return only the rewritten
   });
   app2.post("/api/generate-podcast", async (req, res) => {
     try {
+      let ownerUserId;
+      try {
+        ownerUserId = await smallPodcastOwnerUserId(req);
+      } catch {
+        return res.status(401).json({ error: "A valid anonymous workspace is required" });
+      }
       const { selectedText, type = "single", prompt, titleA, titleB } = req.body;
       if (!selectedText?.trim()) {
         return res.status(400).json({ error: "Selected text is required" });
@@ -8655,7 +8748,7 @@ Please rewrite the text according to the instructions. Return only the rewritten
                 throw new Error("This Podcast Series reached its temporary audio limit");
               }
               requestAudioBytes += audioBuffer.length;
-              const saved = await saveSmallPodcastAudio(req, audioBuffer, input.index + 1);
+              const saved = await saveSmallPodcastAudio(ownerUserId, audioBuffer, input.index + 1);
               filename = saved.filename;
               audioUrl = saved.audioUrl;
             } catch (error) {
@@ -8711,7 +8804,7 @@ Please rewrite the text according to the instructions. Return only the rewritten
         console.log("\u{1F4E6} Azure TTS module imported successfully");
         const audioBuffer = await azureTTSSimple.generateDialogueAudio(dialogue);
         console.log(`\u{1F3B5} REAL PODCAST AUDIO GENERATED - Size: ${audioBuffer.length} bytes`);
-        const saved = await saveSmallPodcastAudio(req, audioBuffer, 1);
+        const saved = await saveSmallPodcastAudio(ownerUserId, audioBuffer, 1);
         res.json({
           script: dialogue,
           audioUrl: saved.audioUrl,

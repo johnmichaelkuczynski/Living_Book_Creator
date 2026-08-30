@@ -10,7 +10,7 @@ import {
   validateChunkCoverage,
   validateMechanicalSuperLevels,
 } from "./helpers";
-import { estimateSuperModelCalls, isValidSuperWorkspaceToken, sectionCooldownSeconds, selectedPodcastText } from "./tractatus";
+import { estimateSuperModelCalls, isValidSuperWorkspaceToken, podcastRetryDelaySeconds, sectionCooldownSeconds, selectedPodcastText } from "./tractatus";
 import { partitionPodcastEpisodes } from "../services/podcastService";
 
 assert.equal(isValidSuperWorkspaceToken("a".repeat(64)), true);
@@ -60,6 +60,7 @@ assert.equal(sectionCooldownSeconds(9), 0);
 assert.equal(sectionCooldownSeconds(10), 30);
 assert.equal(sectionCooldownSeconds(20), 60);
 assert.equal(sectionCooldownSeconds(30), 30);
+assert.deepEqual([1, 2, 3, 4, 5].map(podcastRetryDelaySeconds), [5, 15, 30, 60, 60]);
 
 function verifyScale(token: string, repeats: number) {
   const text = `${token} `.repeat(repeats).trim();

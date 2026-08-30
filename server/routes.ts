@@ -69,14 +69,13 @@ async function smallPodcastOwnerUserId(req: any): Promise<number> {
 }
 
 async function saveSmallPodcastAudio(
-  req: any,
+  ownerUserId: number,
   audioBuffer: Buffer,
   episodeNumber: number,
 ): Promise<{ filename: string; audioUrl: string }> {
   if (audioBuffer.length > MAX_SMALL_PODCAST_EPISODE_BYTES) {
     throw new Error("Podcast episode audio exceeds the 8 MB limit");
   }
-  const ownerUserId = await smallPodcastOwnerUserId(req);
   const sessionBytes = Array.from(smallPodcastDownloads.values())
     .filter(record => record.ownerUserId === ownerUserId)
     .reduce((sum, record) => sum + record.size, 0);
@@ -1169,6 +1168,12 @@ Please rewrite the text according to the instructions. Return only the rewritten
   // Complete podcast generation endpoint - generates dialogue AND audio in one call
   app.post("/api/generate-podcast", async (req, res) => {
     try {
+      let ownerUserId: number;
+      try {
+        ownerUserId = await smallPodcastOwnerUserId(req);
+      } catch {
+        return res.status(401).json({ error: "A valid anonymous workspace is required" });
+      }
       const { selectedText, type = 'single', prompt, titleA, titleB } = req.body;
 
       if (!selectedText?.trim()) {
@@ -1224,7 +1229,7 @@ Please rewrite the text according to the instructions. Return only the rewritten
                 throw new Error("This Podcast Series reached its temporary audio limit");
               }
               requestAudioBytes += audioBuffer.length;
-              const saved = await saveSmallPodcastAudio(req, audioBuffer, input.index + 1);
+              const saved = await saveSmallPodcastAudio(ownerUserId, audioBuffer, input.index + 1);
               filename = saved.filename;
               audioUrl = saved.audioUrl;
             } catch (error) {
@@ -1295,7 +1300,7 @@ Please rewrite the text according to the instructions. Return only the rewritten
         console.log(`🎵 REAL PODCAST AUDIO GENERATED - Size: ${audioBuffer.length} bytes`);
 
         // Save to temporary file for download
-        const saved = await saveSmallPodcastAudio(req, audioBuffer, 1);
+        const saved = await saveSmallPodcastAudio(ownerUserId, audioBuffer, 1);
 
         // Return JSON response with download URL
         res.json({
