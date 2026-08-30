@@ -5515,10 +5515,15 @@ var claimKinds = ["assertions", "rejects", "assumptions", "conflicts"];
 function isCompleteSuperAssertion(text2) {
   const normalized = text2.trim();
   if (normalized.length < 16 || normalized.split(/\s+/).length < 4 || !/[.!]$/.test(normalized) || /[?]$/.test(normalized)) return false;
-  if (/^(?:it|this|that|these|those|they|he|she|we|i)\b/i.test(normalized)) return false;
   if (/\b(?:summary|overview|introduction|following topics?|following concepts?)\b/i.test(normalized)) return false;
   if (/^(assertions|rejections|assumptions|terms|entities|conflicts|overview|summary|introduction|section|chapter)\s*(?:\(|:|$)/i.test(normalized)) return false;
-  if (/^(?:this|the|a|an)?\s*(?:document|source|text|passage|excerpt|material|work|book|article|paper|manuscript|essay|report|argument|discussion|chapter|section|volume|page|overview|summary|introduction|analysis|author|writer)\b/i.test(normalized)) return false;
+  if (/^(?:this|the|a|an)?\s*(?:document|source|text|passage|excerpt|material|work|book|article|paper|manuscript|essay|report|discussion|chapter|section|volume|page|overview|summary|introduction|analysis|author|writer)\b/i.test(normalized)) return false;
+  if (/^(?:this|the|an?)\s+argument\s+(?:contains?|summari[sz]es?|presents?|lists?)\s+(?:several|many|the|these|those)?\s*(?:claims?|arguments?|topics?|concepts?)/i.test(normalized)) return false;
+  if (/^(?:there (?:is|are|were)|(?:this|the|an?)\s+(?:source|document|text|analysis)\s+(?:contains?|has|includes?|preserves?|lists?))\b.*\b(?:assertions?|rejections?|rejects?|assumptions?|terms?|entities|conflicts?|claims?|statements?|nodes?|categories)\b/i.test(normalized)) return false;
+  const inventoryNoun = "(?:assertions?|rejections?|rejects?|assumptions?|terms?|entities|conflicts?|claims?|statements?|nodes?|categories)";
+  if (new RegExp(`\\b(?:inventory|count|total|list)\\s+(?:of\\s+)?(?:\\d+\\s+)?${inventoryNoun}\\b`, "i").test(normalized)) return false;
+  if (new RegExp(`\\b(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|several|many)\\s+(?:additional\\s+|preserved\\s+)?${inventoryNoun}\\b`, "i").test(normalized)) return false;
+  if (new RegExp(`^(?:the|these|those|all|some|many|several)?\\s*(?:assertions|rejections|rejects|assumptions|terms|entities|conflicts|statements|nodes|categories)\\b`, "i").test(normalized)) return false;
   if (/^\d+\s+(?:additional|preserved)\b/i.test(normalized) || /\b(?:additional|preserved)\s*\)?\.?$/i.test(normalized)) return false;
   const finiteVerb = /\b(?:is|are|was|were|has|have|had|does|do|did|can|could|may|might|must|shall|should|will|would|requires?|depends?|entails?|implies?|enables?|involves?|consists?|contains?|constitutes?|supports?|conflicts?|rejects?|explains?|predicts?|precedes?|follows?|transmits?|acquires?|articulates?|evaluates?|demonstrates?|remains?|becomes?|exists?|occurs?|arises?|appears?|means?|refers?|belongs?|differs?|allows?|prevents?|provides?|assumes?|asserts?|holds?|shows?|establishes?|proves?|fails?|succeeds?)\b/i;
   return finiteVerb.test(normalized);
@@ -5652,27 +5657,55 @@ function validateMechanicalSuperLevels(hierarchy, levels) {
   }
   return true;
 }
-function buildCanonicalSuperHierarchy(title, preservation, validSourceChunkIds, perCategoryCap = 80) {
+function buildCanonicalSuperHierarchy(title, preservation, validSourceChunkIds, perCategoryCap = 80, organization) {
   if (!Number.isSafeInteger(perCategoryCap) || perCategoryCap < 1) throw new Error("invalid display cap");
   const statements = [];
   const displayCoverage = {};
   const seenText = /* @__PURE__ */ new Set();
+  const displayedClaims = [];
   claimKinds.forEach((category) => {
     const eligible = preservation.claims.filter((claim) => claim.kind === category && claim.sourceChunkIds.some((source) => validSourceChunkIds.has(source)));
-    const displayedClaims = eligible.filter((claim) => {
+    const categoryClaims = eligible.filter((claim) => {
       const key = claim.text.toLocaleLowerCase();
       if (seenText.has(key)) return false;
       seenText.add(key);
       return true;
     }).slice(0, perCategoryCap);
-    displayCoverage[category] = { total: eligible.length, displayed: displayedClaims.length };
-    displayedClaims.forEach((claim) => statements.push({
-      number: `${statements.length + 1}.0`,
-      text: claim.text,
-      category,
-      sources: claim.sourceChunkIds.filter((source) => validSourceChunkIds.has(source))
-    }));
+    displayCoverage[category] = { total: eligible.length, displayed: categoryClaims.length };
+    displayedClaims.push(...categoryClaims);
   });
+  const claimsByText = new Map(displayedClaims.map((claim) => [claim.text, claim]));
+  const ordered = organization ? organization.map((node) => {
+    const claim = claimsByText.get(node.text);
+    if (!claim) throw new Error(`organization contains an unknown claim: ${node.text}`);
+    return { node, claim };
+  }) : displayedClaims.map((claim) => ({ node: { text: claim.text, parentText: null }, claim }));
+  if (ordered.length !== displayedClaims.length || new Set(ordered.map((item) => item.node.text)).size !== displayedClaims.length) {
+    throw new Error("organization must contain every displayed claim exactly once");
+  }
+  const numberByText = /* @__PURE__ */ new Map();
+  const childCount = /* @__PURE__ */ new Map();
+  let rootCount = 0;
+  for (const { node, claim } of ordered) {
+    let number;
+    if (node.parentText === null) {
+      number = `${++rootCount}.0`;
+    } else {
+      const parentNumber = numberByText.get(node.parentText);
+      if (!parentNumber) throw new Error(`organization parent must precede child: ${node.text}`);
+      if (statementDepth(parentNumber) >= 6) throw new Error(`organization exceeds six levels: ${node.text}`);
+      const nextChild = (childCount.get(node.parentText) || 0) + 1;
+      childCount.set(node.parentText, nextChild);
+      number = parentNumber.endsWith(".0") ? `${parentNumber.slice(0, -2)}.${nextChild}` : `${parentNumber}.${nextChild}`;
+    }
+    numberByText.set(node.text, number);
+    statements.push({
+      number,
+      text: claim.text,
+      category: claim.kind,
+      sources: claim.sourceChunkIds.filter((source) => validSourceChunkIds.has(source))
+    });
+  }
   displayCoverage.terms = { total: preservation.terms.length, displayed: 0 };
   displayCoverage.entities = { total: preservation.entities.length, displayed: 0 };
   const displayedSources = new Set(statements.flatMap((statement) => statement.sources));
@@ -5684,7 +5717,7 @@ function buildCanonicalSuperHierarchy(title, preservation, validSourceChunkIds, 
 // server/superFunctions/tractatus.ts
 var pool3 = process.env.NEON_DATABASE_URL ? new Pool3({ connectionString: process.env.NEON_DATABASE_URL }) : null;
 var workerId2 = `super-${process.pid}-${crypto4.randomUUID()}`;
-var PIPELINE_VERSION2 = "super-tractatus-assertions-v3";
+var PIPELINE_VERSION2 = "super-tractatus-hierarchy-v4";
 var STUDY_GUIDE_PIPELINE_VERSION = "super-study-guide-v1";
 var PODCAST_PIPELINE_VERSION = "super-podcast-series-v2";
 var EXTRACTION_VERSION = "super-extraction-v1";
@@ -5756,7 +5789,7 @@ function estimateSuperModelCalls(chunkCount) {
 function estimateSuperModelCallBound(chunkCount) {
   const ideal = estimateSuperModelCalls(chunkCount);
   const recoveryAllowance = Math.max(4, Math.ceil(ideal * 0.1));
-  return Math.min(MAX_MODEL_CALLS, ideal + recoveryAllowance);
+  return Math.min(MAX_MODEL_CALLS, ideal + recoveryAllowance + 1);
 }
 async function ensureSchema2() {
   if (!schemaPromise) schemaPromise = database().query(`
@@ -6132,6 +6165,56 @@ async function modelMap(jobId, leaseOwner, prompt, sourceIds) {
     { temperature: 0.1, max_tokens: 6e3 }
   );
   return normalizeMap(parseJson(raw), sourceIds);
+}
+async function modelHierarchyOrganization(jobId, leaseOwner, statements) {
+  const claims = statements.map((statement, index) => ({
+    id: index + 1,
+    claim: statement.text,
+    kind: statement.category
+  }));
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const reserved = await database().query(
+      "UPDATE super_jobs SET model_call_count=model_call_count+1,updated_at=now() WHERE id=$1 AND status='running' AND lease_owner=$2 AND lease_until>now() AND model_call_count<model_call_bound RETURNING id",
+      [jobId, leaseOwner]
+    );
+    if (!reserved.rowCount) throw new Error("Model-call budget exhausted or worker lease lost");
+    try {
+      const raw = await chat(
+        "Organize source-backed claims into one semantic Tractatus hierarchy. Return JSON only with a nodes array in parent-before-child semantic order. Each node must have the supplied integer id and parentId (the id of an earlier node in your returned nodes array, or null). Include every supplied id exactly once; you may reorder ids. Use null for genuinely disconnected governing topics. Put rejected claims, counterclaims, examples, qualifications, and consequences beneath the assertion they directly explain when semantically appropriate. Build meaningful descendants up to six levels; do not group merely by claim kind. Never rewrite or invent claims.",
+        `Claims:
+${JSON.stringify(claims)}
+
+Return {"nodes":[{"id":1,"parentId":null},...]}.`,
+        { temperature: 0.1, max_tokens: 6e3 }
+      );
+      const parsed = parseJson(raw);
+      if (!Array.isArray(parsed.nodes) || parsed.nodes.length !== statements.length) {
+        throw new Error("Hierarchy organization omitted claims");
+      }
+      const seen = /* @__PURE__ */ new Set();
+      const depthById = /* @__PURE__ */ new Map();
+      return parsed.nodes.map((value) => {
+        const node = value && typeof value === "object" ? value : {};
+        const id2 = node.id;
+        const parentId = node.parentId;
+        if (!Number.isSafeInteger(id2) || id2 < 1 || id2 > statements.length || seen.has(id2) || !(parentId === null || Number.isSafeInteger(parentId) && seen.has(parentId))) {
+          throw new Error("Hierarchy organization has invalid ordering");
+        }
+        const depth2 = parentId === null ? 1 : (depthById.get(parentId) || 6) + 1;
+        if (depth2 > 6) throw new Error("Hierarchy organization exceeds six levels");
+        seen.add(id2);
+        depthById.set(id2, depth2);
+        return {
+          text: statements[id2 - 1].text,
+          parentText: parentId === null ? null : statements[parentId - 1].text
+        };
+      });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Hierarchy organization failed");
 }
 function studyItems(value, left, right, max) {
   if (!Array.isArray(value)) return [];
@@ -6879,7 +6962,15 @@ JSON keys: summary, assertions, rejects, assumptions, terms, entities, conflicts
     const preservation = preservationClosure([root.memory]);
     const sourceInfo = (await database().query("SELECT filename,source_hash FROM super_sources WHERE id=$1", [job.source_id])).rows[0];
     const validChunkIds = new Set(chunks.map((chunk) => String(chunk.id)));
-    const built = buildCanonicalSuperHierarchy(String(sourceInfo?.filename || "Tractatus"), preservation, validChunkIds, 80);
+    const initial = buildCanonicalSuperHierarchy(String(sourceInfo?.filename || "Tractatus"), preservation, validChunkIds, 80);
+    const organization = await modelHierarchyOrganization(job.id, leaseOwner, initial.hierarchy.statements);
+    const built = buildCanonicalSuperHierarchy(
+      String(sourceInfo?.filename || "Tractatus"),
+      preservation,
+      validChunkIds,
+      80,
+      organization
+    );
     const hierarchy = validateCanonicalSuperHierarchy(built.hierarchy, validChunkIds, preservation.claims);
     const levels = mechanicalSixLevels(hierarchy.statements);
     validateMechanicalSuperLevels(hierarchy, levels);
@@ -6997,6 +7088,10 @@ status=CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'pa
  WHEN function_type='podcast' THEN 'paused' WHEN function_type='study-guide' THEN 'study_v2_queued' ELSE 'queued' END,
 function_state=CASE WHEN function_type='podcast' THEN
   CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused' ELSE 'podcast_v1_queued' END
+ WHEN function_state LIKE 'paced_v1_%' THEN
+  CASE WHEN cancel_requested OR pause_requested THEN null
+   WHEN function_type='study-guide' THEN 'paced_v1_study_queued'
+   ELSE 'paced_v1_tractatus_queued' END
  ELSE function_state END,
 phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN pause_requested THEN 'paused' ELSE phase END,
 progress_completed=CASE WHEN cancel_requested OR pause_requested THEN progress_completed ELSE 0 END,
@@ -7456,21 +7551,24 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
                status=CASE WHEN function_type='podcast' THEN 'paused'
                  WHEN status IN ('queued','study_queued','study_v2_queued') THEN 'paused' ELSE status END,
                function_state=CASE WHEN function_type='podcast' AND function_state='podcast_v1_queued'
-                  THEN 'paused' WHEN function_state IN ('tractatus_cooldown','study_v2_cooldown') THEN null ELSE function_state END,
+                  THEN 'paused' WHEN function_state IN ('tractatus_cooldown','study_v2_cooldown','paced_v1_tractatus_queued','paced_v1_study_queued') THEN null ELSE function_state END,
                phase=CASE WHEN (function_type='podcast' AND function_state='podcast_v1_queued')
                   OR status IN ('queued','study_queued','study_v2_queued')
-                  OR function_state IN ('tractatus_cooldown','study_v2_cooldown') THEN 'paused' ELSE phase END,
+                  OR function_state IN ('tractatus_cooldown','study_v2_cooldown','paced_v1_tractatus_queued','paced_v1_study_queued') THEN 'paused' ELSE phase END,
                 cooldown_until=CASE WHEN function_state IN ('tractatus_cooldown','study_v2_cooldown') THEN null ELSE cooldown_until END,updated_at=now()
              WHERE id=$1 AND owner_hash=$2 AND (
                (function_type='podcast' AND function_state IN ('podcast_v1_queued','podcast_v1_running')) OR
                 (function_type<>'podcast' AND (status IN ('queued','running','study_queued','study_running','study_v2_queued','study_v2_running')
-                  OR function_state IN ('tractatus_cooldown','study_v2_cooldown')))
+                  OR function_state IN ('tractatus_cooldown','study_v2_cooldown','paced_v1_tractatus_queued','paced_v1_study_queued')))
              ) RETURNING *` : `UPDATE super_jobs SET cancel_requested=true,
                status=CASE WHEN function_type='podcast' AND function_state IN ('podcast_v1_queued','paused') THEN 'cancelled'
                  WHEN function_type<>'podcast' AND status IN ('queued','study_queued','study_v2_queued','paused') THEN 'cancelled'
                  ELSE status END,
                function_state=CASE WHEN function_type='podcast' AND function_state IN ('podcast_v1_queued','paused')
-                  THEN 'cancelled' WHEN function_state IN ('tractatus_cooldown','study_v2_cooldown') THEN null ELSE function_state END,
+                  THEN 'cancelled' WHEN function_state IN (
+                    'tractatus_cooldown','study_v2_cooldown',
+                    'paced_v1_tractatus_queued','paced_v1_study_queued'
+                  ) THEN null ELSE function_state END,
                phase=CASE WHEN (function_type='podcast' AND function_state IN ('podcast_v1_queued','paused'))
                  OR (function_type<>'podcast' AND status IN ('queued','study_queued','study_v2_queued','paused')) THEN 'cancelled' ELSE phase END,
                completed_at=CASE WHEN (function_type='podcast' AND function_state IN ('podcast_v1_queued','paused'))
