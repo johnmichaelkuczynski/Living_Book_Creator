@@ -43,7 +43,7 @@ const workerB = "rewrite-test-worker-b";
 
 async function setWorker(owner: string) {
   await db.query(
-    `UPDATE super_jobs SET status='running',function_state='rewrite_v1_running',
+    `UPDATE super_jobs SET status='running',function_state='rewrite_v2_running',
       lease_owner=$2,lease_until=now()+interval '10 minutes',
       pause_requested=false,cancel_requested=false WHERE id=$1`,
     [jobId, owner],
@@ -88,8 +88,8 @@ try {
   assert.equal(create.status, 201);
   const created = await create.json() as any;
   assert.equal(created.job.functionType, "rewrite");
-  assert.equal(created.job.functionState, "rewrite_v1_queued");
-  assert.equal(created.job.modelCallBound, 6);
+  assert.equal(created.job.functionState, "rewrite_v2_queued");
+  assert.equal(created.job.modelCallBound, 9);
   assert.deepEqual(created.job.functionOptions, { customInstructions });
   assert.deepEqual(created.job.selectedChunkIds, [chunks[0].id, chunks[1].id]);
   jobId = created.job.id;

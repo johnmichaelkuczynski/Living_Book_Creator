@@ -8,3 +8,4 @@
 - [Podcast series boundaries](podcast-series-boundaries.md) — derive independent episodes from one canonical selected-word stream in exact 2,500-word blocks; never combine them into one long recording.
 - [Long-job pacing](long-job-pacing.md) — Tractatus, Study Guide, and Rewrite workers take durable lease-free breaks every 10 completed source sections.
 - [Podcast episode recovery](podcast-episode-recovery.md) — retry only the failed episode with bounded backoff; completed episodes remain authoritative checkpoints.
+- [BIG DOC Rewrite coherence](big-doc-rewrite-coherence.md) — create one durable global plan, then give each section that plan plus the preceding rewritten ending.

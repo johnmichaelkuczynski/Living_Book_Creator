@@ -12,6 +12,7 @@ import {
 } from "./helpers";
 import {
   DEFAULT_REWRITE_INSTRUCTIONS,
+  buildRewriteCoherenceMap,
   estimateSuperModelCalls,
   formatRewriteSections,
   hasDanglingVisualReference,
@@ -90,6 +91,13 @@ assert.equal(rewriteLengthRatio("Improve clarity without shortening it."), null)
 assert.equal(hasDanglingVisualReference("As shown in Figure 2, the effect increases."), true);
 assert.equal(hasDanglingVisualReference("Consult the diagram below for the causal sequence."), true);
 assert.equal(hasDanglingVisualReference("The effect increases because pressure raises the reaction rate."), false);
+const coherenceMap = buildRewriteCoherenceMap([
+  { ordinal: 0, content: "The opening establishes the central claim and terminology." },
+  { ordinal: 1, content: "The conclusion returns to the claim and states its consequence." },
+], 160);
+assert.match(coherenceMap, /Section 1/);
+assert.match(coherenceMap, /Section 2/);
+assert.ok(coherenceMap.length <= 160);
 assert.equal(
   sanitizeRewriteMarkdown("```markdown\n# Heading\n\nCareful **prose** remains.\n```"),
   "# Heading\n\nCareful **prose** remains.",
