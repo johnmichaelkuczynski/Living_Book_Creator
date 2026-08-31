@@ -234,6 +234,8 @@ export default function SuperFunctionsPage() {
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const openSourceRequestRef = useRef(0);
+  const selectJobRequestRef = useRef(0);
+  const workspaceRequestRef = useRef(0);
   const [sources, setSources] = useState<Source[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -283,6 +285,7 @@ export default function SuperFunctionsPage() {
   };
 
   const selectJob = useCallback(async (id: string) => {
+    const requestId = ++selectJobRequestRef.current;
     try {
       const raw = await api<{
         job: Job;
@@ -380,9 +383,11 @@ export default function SuperFunctionsPage() {
         } : undefined,
         auditRecord: raw.audit,
       };
+      if (requestId !== selectJobRequestRef.current) return;
       setDetail(next);
       setError("");
     } catch (cause) {
+      if (requestId !== selectJobRequestRef.current) return;
       setError(cause instanceof Error ? cause.message : "Could not open this run.");
     }
   }, []);
@@ -418,10 +423,12 @@ export default function SuperFunctionsPage() {
   }, []);
 
   const loadWorkspace = useCallback(async () => {
+    const requestId = ++workspaceRequestRef.current;
     const [sourceData, jobData] = await Promise.all([
       api<{ documents?: Source[]; sources?: Source[] }>("/sources"),
       api<{ jobs?: Job[] }>("/jobs"),
     ]);
+    if (requestId !== workspaceRequestRef.current) return;
     const nextSources = (sourceData.documents || sourceData.sources || []).map((source) => sourceDto(source as unknown as Record<string, unknown>));
     const nextJobs = jobData.jobs || [];
     setSources(nextSources);
@@ -558,12 +565,20 @@ export default function SuperFunctionsPage() {
     if (!window.confirm(`Delete “${source.title}”? This cannot be undone.`)) return;
     try {
       await api<{ success: true }>(`/sources/${encodeURIComponent(source.id)}`, { method: "DELETE" });
+      workspaceRequestRef.current++;
+      selectJobRequestRef.current++;
       setSources((current) => current.filter((item) => item.id !== source.id));
+      setJobs((current) => current.filter((job) => (job.sourceId || job.documentId) !== source.id));
+      setDetail((current) => {
+        const detailSourceId = current?.sourceId || current?.documentId || current?.source?.id || current?.document?.id;
+        return detailSourceId === source.id ? null : current;
+      });
       if (openSourceId === source.id) {
         openSourceRequestRef.current++;
         setOpenSourceId(null);
         setChunks([]);
         setSelectedChunkIds(new Set());
+        setChunksLoading(false);
       }
       toast({ title: "Document deleted" });
     } catch (cause) {
