@@ -85,9 +85,10 @@ async function expireWhileResultBlocked(operation: () => Promise<unknown>) {
     await blocker.query("BEGIN");
     await blocker.query("SELECT job_id FROM super_results WHERE job_id=$1 FOR UPDATE", [ids.job]);
     const attemptedWrite = operation();
+    const rejectedWrite = assert.rejects(attemptedWrite, /worker lease lost/);
     await new Promise(resolve => setTimeout(resolve, 2_500));
     await blocker.query("COMMIT");
-    await assert.rejects(attemptedWrite, /worker lease lost/);
+    await rejectedWrite;
   } catch (error) {
     await blocker.query("ROLLBACK").catch(() => {});
     throw error;

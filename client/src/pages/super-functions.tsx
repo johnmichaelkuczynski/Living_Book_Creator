@@ -51,7 +51,7 @@ type Job = {
   totalChunkCount?: number;
   totalWordCount?: number;
   completedSectionCount?: number;
-  functionType?: "tractatus" | "study-guide" | "podcast";
+  functionType?: "tractatus" | "study-guide" | "podcast" | "rewrite";
   functionOptions?: { mode?: PodcastMode; customInstructions?: string };
 };
 type PodcastMode = "normal-single" | "normal-dialogue" | "custom-single" | "custom-dialogue";
@@ -97,6 +97,13 @@ type Detail = Job & {
     completedSectionCount?: number;
     segments?: { ordinal: number; sourceWordCount: number; audioSize: number; audioHash: string; audioUrl: string; createdAt?: string }[];
   };
+  rewrite?: {
+    formattedText?: string;
+    pipelineVersion?: string;
+    resultStatus?: "partial" | "final";
+    completedSectionCount?: number;
+    sections?: { ordinal: number; sourceChunkId: string; text: string }[];
+  };
   auditRecord?: {
     pipeline_version?: string;
     source_hash?: string;
@@ -117,7 +124,7 @@ const phases = ["extracting", "mapping", "producing", "synthesizing", "finalizin
 const phaseLabels: Record<string, string> = {
   queued: "Queued", extracting: "Reading document", mapping: "Mapping propositions",
   synthesizing: "Building hierarchy", auditing: "Auditing fidelity",
-  producing: "Producing Podcast",
+  producing: "Producing Podcast", rewriting: "Rewriting selected sections",
   finalizing: "Finalizing result", paused: "Paused", cancelled: "Cancelled",
   failed: "Failed", completed: "Complete",
 };
@@ -193,7 +200,7 @@ function readable(value: unknown): string {
 }
 
 function functionLabel(type?: Job["functionType"]) {
-  return type === "study-guide" ? "Study Guide" : type === "podcast" ? "Podcast Series" : "Tractatus Tree";
+  return type === "study-guide" ? "Study Guide" : type === "podcast" ? "Podcast Series" : type === "rewrite" ? "Rewrite" : "Tractatus Tree";
 }
 
 function sourceDto(value: Record<string, unknown>): Source {
@@ -246,9 +253,10 @@ export default function SuperFunctionsPage() {
   const [chunksLoading, setChunksLoading] = useState(false);
   const [sectionPage, setSectionPage] = useState(0);
   const [sectionRange, setSectionRange] = useState("");
-  const [functionType, setFunctionType] = useState<"tractatus" | "study-guide" | "podcast">("tractatus");
+  const [functionType, setFunctionType] = useState<"tractatus" | "study-guide" | "podcast" | "rewrite">("tractatus");
   const [podcastMode, setPodcastMode] = useState<PodcastMode>("normal-single");
   const [podcastInstructions, setPodcastInstructions] = useState("");
+  const [rewriteInstructions, setRewriteInstructions] = useState("");
 
   const startFresh = () => {
     openSourceRequestRef.current += 1;
@@ -267,6 +275,7 @@ export default function SuperFunctionsPage() {
     setFunctionType("tractatus");
     setPodcastMode("normal-single");
     setPodcastInstructions("");
+    setRewriteInstructions("");
     setDragging(false);
     setUploadProgress(0);
     setError("");
@@ -301,6 +310,13 @@ export default function SuperFunctionsPage() {
           result_status?: "partial" | "final";
           completed_section_count?: number;
           segments?: { ordinal: number; source_word_count: number; audio_size: number; audio_hash: string; audio_url: string; created_at?: string }[];
+        };
+        rewrite?: {
+          formatted_text?: string;
+          pipeline_version?: string;
+          result_status?: "partial" | "final";
+          completed_section_count?: number;
+          sections?: { ordinal: number; source_chunk_id: string; text: string }[];
         };
         events?: (EventRecord & { event_type?: string; created_at?: string; detail?: Record<string, unknown> })[];
       }>(`/jobs/${id}`);
@@ -349,6 +365,17 @@ export default function SuperFunctionsPage() {
             audioHash: segment.audio_hash,
             audioUrl: segment.audio_url,
             createdAt: segment.created_at,
+          })),
+        } : undefined,
+        rewrite: raw.rewrite ? {
+          formattedText: raw.rewrite.formatted_text,
+          pipelineVersion: raw.rewrite.pipeline_version,
+          resultStatus: raw.rewrite.result_status,
+          completedSectionCount: Number(raw.rewrite.completed_section_count || 0),
+          sections: (raw.rewrite.sections || []).map(section => ({
+            ordinal: Number(section.ordinal),
+            sourceChunkId: section.source_chunk_id,
+            text: section.text,
           })),
         } : undefined,
         auditRecord: raw.audit,
@@ -503,6 +530,8 @@ export default function SuperFunctionsPage() {
           functionOptions: functionType === "podcast" ? {
             mode: podcastMode,
             customInstructions: podcastInstructions.trim(),
+          } : functionType === "rewrite" ? {
+            customInstructions: rewriteInstructions.trim(),
           } : undefined,
         }),
       });
@@ -567,6 +596,7 @@ export default function SuperFunctionsPage() {
   const treeIsPartial = tree?.resultStatus === "partial";
   const studyGuideText = detail?.studyGuide?.formattedText;
   const podcastScript = detail?.podcast?.formattedScript;
+  const rewriteText = detail?.rewrite?.formattedText;
   const activeLevel = tree?.levels.find((item) => item.level === level);
   const progress = Math.max(0, Math.min(100, detail?.progressPercent ??
     (detail?.progressTotal ? (detail.progressCompleted || 0) / detail.progressTotal * 100 : 0)));
@@ -606,18 +636,20 @@ export default function SuperFunctionsPage() {
     toast({ title: `Sections ${start.toLocaleString()}-${end.toLocaleString()} selected` });
   };
   const copy = async () => {
-    const output = podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
+    const output = rewriteText || podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
     if (!output) return;
     await navigator.clipboard.writeText(output);
-    toast({ title: podcastScript ? "Podcast script copied" : studyGuideText ? "Study Guide copied" : treeIsPartial ? "Partial tree copied" : "Final tree copied" });
+    toast({ title: rewriteText ? "Rewrite copied" : podcastScript ? "Podcast script copied" : studyGuideText ? "Study Guide copied" : treeIsPartial ? "Partial tree copied" : "Final tree copied" });
   };
   const download = () => {
-    const output = podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
+    const output = rewriteText || podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
     if (!output) return;
     const url = URL.createObjectURL(new Blob([output], { type: "text/plain;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = podcastScript
+    anchor.download = rewriteText
+      ? `${(detail?.source?.filename || detail?.source?.title || "big-doc").replace(/\.[^.]+$/, "").replace(/\W+/g, "-").toLowerCase()}-rewrite.txt`
+      : podcastScript
       ? `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-podcast-script.txt`
       : studyGuideText
       ? `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-study-guide.txt`
@@ -707,7 +739,7 @@ export default function SuperFunctionsPage() {
                 <>{chunks.length === 0 ? <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No sections were found in this document.</p> : <div className="space-y-2">
                   <div className="mb-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
                     <p className="text-sm font-semibold text-cyan-100">Choose a BIG DOC function</p>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                       <button type="button" onClick={() => setFunctionType("tractatus")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "tractatus" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
                         <span className="block font-semibold">Tractatus Tree</span>
                         <span className="mt-1 block text-xs opacity-75">Build a six-level assertion hierarchy.</span>
@@ -720,7 +752,16 @@ export default function SuperFunctionsPage() {
                         <span className="flex items-center gap-2 font-semibold"><Volume2 className="h-4 w-4" />Podcast Series</span>
                         <span className="mt-1 block text-xs opacity-75">Create one saved episode for every 2,500 selected words.</span>
                       </button>
+                      <button type="button" onClick={() => setFunctionType("rewrite")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "rewrite" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
+                        <span className="block font-semibold">Rewrite</span>
+                        <span className="mt-1 block text-xs opacity-75">Rewrite or summarize the selected sections.</span>
+                      </button>
                     </div>
+                    {functionType === "rewrite" && <div className="mt-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
+                      <label htmlFor="big-doc-rewrite-instructions" className="text-sm font-semibold text-cyan-100">Rewrite instructions (optional)</label>
+                      <p className="mt-1 text-xs leading-5 text-slate-400">Leave blank for a thorough, section-by-section academic summary that preserves key arguments, examples, and logical flow.</p>
+                      <Textarea id="big-doc-rewrite-instructions" value={rewriteInstructions} onChange={event => setRewriteInstructions(event.target.value)} placeholder="For example: Make it concise and academic; rewrite in simple language; or convert it to bullet points." className="mt-3 min-h-24 border-slate-600 bg-slate-950/60 text-white placeholder:text-slate-500" />
+                    </div>}
                     {functionType === "podcast" && <div className="mt-4 rounded-lg border border-purple-300/30 bg-purple-300/10 p-4">
                       <p className="text-sm font-semibold text-purple-100">Podcast series mode</p>
                       <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -797,7 +838,14 @@ export default function SuperFunctionsPage() {
                 {(detail.status === "failed" || detail.error || detail.failureDetails) && <div role="alert" className="mb-5 rounded-lg border border-rose-400/40 bg-rose-400/10 p-4"><p className="mb-1 flex items-center gap-2 font-semibold text-rose-200"><AlertCircle className="h-4 w-4" />Failure details</p><p className="whitespace-pre-wrap text-sm text-rose-200/80">{detail.failureDetails || detail.error || "The run did not finish."}</p></div>}
                 {warnings.length > 0 && <div className="mb-5 rounded-lg border border-amber-300/40 bg-amber-300/10 p-4"><p className="mb-2 flex items-center gap-2 font-semibold text-amber-200"><ShieldAlert className="h-4 w-4" />Drift warnings ({warnings.length})</p><ul className="space-y-1 text-sm text-amber-100/80">{warnings.map((warning, index) => <li key={index}>• {readable(warning)}</li>)}</ul></div>}
 
-                {tree ? <>
+                {rewriteText ? <>
+                   <div className={`mb-4 rounded-lg border p-4 ${detail.rewrite?.resultStatus === "final" ? "border-emerald-400/30 bg-emerald-400/10" : "border-amber-300/40 bg-amber-300/10"}`}>
+                     <p className={`font-bold ${detail.rewrite?.resultStatus === "final" ? "text-emerald-200" : "text-amber-100"}`}>{detail.rewrite?.resultStatus === "final" ? "Complete Rewrite" : "Partial Rewrite available now"}</p>
+                     <p className="mt-1 text-sm text-slate-300">{(detail.rewrite?.completedSectionCount || detail.completedSectionCount || 0).toLocaleString()} of {(detail.selectedChunkCount || detail.selectedChunkIds?.length || 0).toLocaleString()} selected sections completed{detail.rewrite?.resultStatus === "final" ? "." : ". This saved output remains available if processing stops."}</p>
+                   </div>
+                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy {detail.rewrite?.resultStatus === "final" ? "all" : "partial"}</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download {detail.rewrite?.resultStatus === "final" ? "TXT" : "partial TXT"}</Button></div><span className="text-xs text-slate-500">BIG DOC Rewrite</span></div>
+                   <article className="max-h-[520px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-950/60 p-5 text-[15px] leading-7 text-slate-200">{rewriteText}</article>
+                  </> : tree ? <>
                   <div className={`mb-4 rounded-lg border p-4 ${treeIsPartial ? "border-amber-300/40 bg-amber-300/10" : "border-emerald-400/30 bg-emerald-400/10"}`}>
                     <p className={`font-bold ${treeIsPartial ? "text-amber-100" : "text-emerald-200"}`}>{treeIsPartial ? "Partial Tractatus Tree available now" : "Complete Tractatus Tree"}</p>
                     <p className="mt-1 text-sm text-slate-300">{(tree.completedSectionCount || detail.completedSectionCount || 0).toLocaleString()} of {(detail.selectedChunkCount || 0).toLocaleString()} selected sections completed{treeIsPartial ? ". This saved output remains available if processing stops." : "."}</p>
@@ -825,7 +873,7 @@ export default function SuperFunctionsPage() {
                     </div>}
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy {detail.podcast?.resultStatus === "final" ? "series scripts" : "partial scripts"}</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download scripts</Button></div><span className="text-xs text-slate-500">{detail.podcast?.segments?.length || 0} saved episodes</span></div>
                     <article className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-950/60 p-5 text-[15px] leading-7 text-slate-200">{podcastScript}</article>
-                  </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}{detail.functionType === "study-guide" ? "Building the first section… Partial output will appear as soon as one section is complete." : detail.functionType === "podcast" ? "Producing the first 2,500-word Podcast episode… It will appear as soon as it is saved." : "Building the first section… A partial tree will appear as soon as one section is complete."}</div>}
+                  </> : !["failed", "cancelled"].includes(detail.status) && <div className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">{["running", "queued"].includes(detail.status) && <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-cyan-300" />}{detail.functionType === "study-guide" ? "Building the first section… Partial output will appear as soon as one section is complete." : detail.functionType === "podcast" ? "Producing the first 2,500-word Podcast episode… It will appear as soon as it is saved." : detail.functionType === "rewrite" ? "Rewriting the first selected section… Partial output will appear as soon as one section is complete." : "Building the first section… A partial tree will appear as soon as one section is complete."}</div>}
 
                  {(detail.result?.audit || detail.auditRecord) && <div className="mt-5 rounded-lg border border-emerald-400/20 bg-emerald-400/5 p-4"><p className="mb-3 flex items-center gap-2 font-semibold text-emerald-300"><CheckCircle2 className="h-4 w-4" />Audit</p>{detail.auditRecord ? <><div className="grid gap-3 sm:grid-cols-3"><div><p className="truncate font-mono text-sm" title={detail.auditRecord.source_hash}>{detail.auditRecord.source_hash || "—"}</p><p className="text-xs text-slate-500">document hash</p></div><div><p className="truncate font-mono text-sm" title={detail.auditRecord.root_hash}>{detail.auditRecord.root_hash || "—"}</p><p className="text-xs text-slate-500">tree hash</p></div><div><p className="font-mono text-sm">{detail.auditRecord.pipeline_version || "—"}</p><p className="text-xs text-slate-500">pipeline</p></div></div><div className="mt-3 flex flex-wrap gap-2">{Object.entries(detail.auditRecord.invariants || {}).map(([name, passed]) => <span key={name} className={`rounded-full px-2 py-1 text-[11px] ${passed ? "bg-emerald-400/10 text-emerald-300" : "bg-rose-400/10 text-rose-300"}`}>{name}: {String(passed)}</span>)}</div></> : <div className="grid gap-3 sm:grid-cols-4"><div><p className="font-mono text-xl">{detail.result?.audit?.coverage ?? "—"}{detail.result?.audit?.coverage !== undefined ? "%" : ""}</p><p className="text-xs text-slate-500">coverage</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.conflicts?.length ?? "—"}</p><p className="text-xs text-slate-500">conflicts</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.gaps?.length ?? "—"}</p><p className="text-xs text-slate-500">gaps</p></div><div><p className="font-mono text-xl">{detail.result?.audit?.repairedBranches ?? "—"}</p><p className="text-xs text-slate-500">repairs</p></div></div>}</div>}
                 <div className="mt-5"><p className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-400">Event log</p>{detail.events?.length ? <ol className="max-h-52 space-y-2 overflow-y-auto border-l border-slate-700 pl-4">{detail.events.map((event, index) => <li key={`${event.timestamp || event.createdAt || ""}-${index}`} className="text-sm"><div className="flex flex-wrap items-baseline gap-2"><span className="font-semibold text-slate-300">{event.message || event.type || event.phase || "Run event"}</span>{(event.timestamp || event.createdAt) && <time className="text-[11px] text-slate-600">{new Date(event.timestamp || event.createdAt || "").toLocaleString()}</time>}</div>{event.details != null && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-500">{readable(event.details)}</p>}</li>)}</ol> : <p className="text-sm text-slate-600">No events reported yet.</p>}</div>
