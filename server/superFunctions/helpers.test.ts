@@ -14,8 +14,10 @@ import {
   DEFAULT_REWRITE_INSTRUCTIONS,
   estimateSuperModelCalls,
   formatRewriteSections,
+  hasDanglingVisualReference,
   isValidSuperWorkspaceToken,
   normalizeRewriteInstructions,
+  rewriteLengthRatio,
   podcastRetryDelaySeconds,
   rewriteCheckpointHash,
   sanitizeRewriteMarkdown,
@@ -81,6 +83,13 @@ assert.equal(
   "blank instructions must hash as the exact default intent",
 );
 assert.notEqual(rewriteCheckpointHash("content-hash", "A"), rewriteCheckpointHash("content-hash", "B"));
+assert.equal(rewriteLengthRatio("Rewrite the paper making it one third the length."), 1 / 3);
+assert.equal(rewriteLengthRatio("Condense this to 1/3 of the original length."), 1 / 3);
+assert.equal(rewriteLengthRatio("Make it 50 percent of the original length."), 0.5);
+assert.equal(rewriteLengthRatio("Improve clarity without shortening it."), null);
+assert.equal(hasDanglingVisualReference("As shown in Figure 2, the effect increases."), true);
+assert.equal(hasDanglingVisualReference("Consult the diagram below for the causal sequence."), true);
+assert.equal(hasDanglingVisualReference("The effect increases because pressure raises the reaction rate."), false);
 assert.equal(
   sanitizeRewriteMarkdown("```markdown\n# Heading\n\nCareful **prose** remains.\n```"),
   "# Heading\n\nCareful **prose** remains.",
