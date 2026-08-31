@@ -4,13 +4,14 @@ import {
   AlertCircle, CheckCircle2, ChevronRight, Clipboard,
   CloudUpload, Copy, Download, FileText, GitBranch, History, Loader2,
   Info, Pause, Play, RefreshCw, RotateCcw, Settings, ShieldAlert, Square, Trash2,
-  User, Users, Volume2,
+  FileEdit, User, Users, Volume2, Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 
 type Source = {
@@ -259,6 +260,7 @@ export default function SuperFunctionsPage() {
   const [podcastMode, setPodcastMode] = useState<PodcastMode>("normal-single");
   const [podcastInstructions, setPodcastInstructions] = useState("");
   const [rewriteInstructions, setRewriteInstructions] = useState("");
+  const [rewriteDialogOpen, setRewriteDialogOpen] = useState(false);
 
   const startFresh = () => {
     openSourceRequestRef.current += 1;
@@ -278,6 +280,7 @@ export default function SuperFunctionsPage() {
     setPodcastMode("normal-single");
     setPodcastInstructions("");
     setRewriteInstructions("");
+    setRewriteDialogOpen(false);
     setDragging(false);
     setUploadProgress(0);
     setError("");
@@ -769,15 +772,14 @@ export default function SuperFunctionsPage() {
                         <span className="flex items-center gap-2 font-semibold"><Volume2 className="h-4 w-4" />Podcast Series</span>
                         <span className="mt-1 block text-xs opacity-75">Create one saved episode for every 2,500 selected words.</span>
                       </button>
-                      <button type="button" onClick={() => setFunctionType("rewrite")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "rewrite" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
+                       <button type="button" onClick={() => { setFunctionType("rewrite"); setRewriteDialogOpen(true); }} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "rewrite" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
                         <span className="block font-semibold">Rewrite</span>
                         <span className="mt-1 block text-xs opacity-75">Rewrite or summarize the selected sections.</span>
                       </button>
                     </div>
-                    {functionType === "rewrite" && <div className="mt-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
-                      <label htmlFor="big-doc-rewrite-instructions" className="text-sm font-semibold text-cyan-100">Rewrite instructions (optional)</label>
-                      <p className="mt-1 text-xs leading-5 text-slate-400">Leave blank for a thorough, section-by-section academic summary that preserves key arguments, examples, and logical flow.</p>
-                      <Textarea id="big-doc-rewrite-instructions" value={rewriteInstructions} onChange={event => setRewriteInstructions(event.target.value)} placeholder="For example: Make it concise and academic; rewrite in simple language; or convert it to bullet points." className="mt-3 min-h-24 border-slate-600 bg-slate-950/60 text-white placeholder:text-slate-500" />
+                     {functionType === "rewrite" && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
+                       <div><p className="text-sm font-semibold text-cyan-100">Rewrite instructions</p><p className="mt-1 text-xs text-slate-400">{rewriteInstructions.trim() || "Default: thorough section-by-section academic summary."}</p></div>
+                       <Button type="button" variant="outline" onClick={() => setRewriteDialogOpen(true)} className="border-cyan-300/60 bg-transparent text-cyan-100"><Wand2 className="mr-2 h-4 w-4" />Specify how to rewrite</Button>
                     </div>}
                     {functionType === "podcast" && <div className="mt-4 rounded-lg border border-purple-300/30 bg-purple-300/10 p-4">
                       <p className="text-sm font-semibold text-purple-100">Podcast series mode</p>
@@ -899,6 +901,54 @@ export default function SuperFunctionsPage() {
           </Card>
         </section>
       </div>
+
+      <Dialog open={rewriteDialogOpen} onOpenChange={setRewriteDialogOpen}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto bg-white text-gray-900">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-xl">
+              <FileEdit className="h-5 w-5" />
+              Rewrite Content
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="rounded-lg border border-gray-200 p-5">
+              <p className="flex items-center gap-2 text-sm font-semibold"><Wand2 className="h-4 w-4" />Content Source</p>
+              <div className="mt-3 rounded-md bg-gray-50 p-3">
+                <p className="text-sm font-medium">{selectedChunkIds.size.toLocaleString()} selected section{selectedChunkIds.size === 1 ? "" : "s"} · {selectedWords.toLocaleString()} words</p>
+                <p className="mt-1 text-xs text-gray-500">{openDocument?.title || "BIG DOC"}</p>
+              </div>
+            </div>
+            <div className="rounded-lg border border-gray-200 p-5">
+              <label htmlFor="big-doc-rewrite-instructions" className="text-sm font-semibold">Rewrite Instructions</label>
+              <Textarea
+                id="big-doc-rewrite-instructions"
+                autoFocus
+                value={rewriteInstructions}
+                onChange={(event) => setRewriteInstructions(event.target.value)}
+                placeholder="Describe how you want the selected sections rewritten. Example: “Make this more concise and academic,” “Rewrite in simple language for beginners,” or “Convert to bullet points.”"
+                className="mt-3 min-h-32 resize-y border-gray-300 bg-white text-gray-900 placeholder:text-gray-500"
+              />
+              <p className="mt-3 text-xs text-gray-500">Leave blank for a thorough section-by-section academic summary that preserves key arguments, examples, and logical flow.</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
+              <Button type="button" variant="outline" onClick={() => setRewriteDialogOpen(false)}>Close</Button>
+              <Button
+                type="button"
+                disabled={working || selectedChunkIds.size === 0 || !openSourceId}
+                onClick={() => {
+                  if (!openSourceId) return;
+                  setRewriteDialogOpen(false);
+                  void start(openSourceId);
+                }}
+                className="bg-blue-600 text-white hover:bg-blue-700"
+              >
+                {working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wand2 className="mr-2 h-4 w-4" />}
+                Start Rewrite
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }
