@@ -399,6 +399,7 @@ export default function SuperFunctionsPage() {
     setChunks([]);
     setSelectedChunkIds(new Set());
     setSectionPage(0);
+    setSectionRange("");
     try {
       const result = await api<{ source?: Record<string, unknown>; chunks: Chunk[] }>(`/sources/${encodeURIComponent(sourceId)}/chunks`);
       if (requestId !== openSourceRequestRef.current) return;
@@ -413,6 +414,7 @@ export default function SuperFunctionsPage() {
       }));
       setChunks(nextChunks);
       setSelectedChunkIds(new Set(nextChunks.map((chunk) => chunk.id)));
+      setSectionRange(nextChunks.length > 0 ? `1-${nextChunks.length}` : "");
     } catch (cause) {
       if (requestId !== openSourceRequestRef.current) return;
       setOpenSourceId(null);
