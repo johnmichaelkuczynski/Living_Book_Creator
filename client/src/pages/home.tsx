@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Settings, Info, Send, FileText, RotateCcw, Upload, Mic, Volume2, FileEdit, GraduationCap, ClipboardCheck, Network, Quote, List, MessageSquare, Scale, HelpCircle, BookOpen, ListTree, FileOutput, X, Loader2, Edit3, GitBranch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -10,6 +10,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
+import {
+  activeSmallDocumentId,
+  clearSharedDocumentSelection,
+  mirrorSmallFileToSuper,
+  mirrorSmallTextToSuper,
+  rememberSmallDocument,
+} from '@/lib/cross-document';
 import { useToast } from '@/hooks/use-toast';
 import FileUpload from '@/components/FileUpload';
 import SmartDocumentViewer from '@/components/SmartDocumentViewer';
@@ -142,6 +149,7 @@ export default function Home() {
 
   const handleFileUploaded = (document: any) => {
     setCurrentDocument(document);
+    rememberSmallDocument(document?.id);
     
     // Prepare chunks ONLY for rewrite functionality (not for display)
     if (document && document.content) {
@@ -155,6 +163,24 @@ export default function Home() {
       }
     }
   };
+
+  useEffect(() => {
+    const documentId = activeSmallDocumentId();
+    if (!documentId) return;
+    let cancelled = false;
+    fetch(`/api/documents/${documentId}`)
+      .then(async response => {
+        if (!response.ok) throw new Error("The shared document is no longer available.");
+        return response.json();
+      })
+      .then(document => {
+        if (!cancelled) handleFileUploaded(document);
+      })
+      .catch(() => {
+        // Keep the normal empty state if the remembered SMALL DOC copy was removed.
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   const handleFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -193,6 +219,15 @@ export default function Home() {
       
       const result = await response.json();
       handleFileUploaded(result);
+      try {
+        await mirrorSmallTextToSuper(result.originalName || result.filename || "Pasted text", result.content || textInput.trim());
+      } catch (bridgeError) {
+        toast({
+          title: "Ready in SMALL DOC only",
+          description: bridgeError instanceof Error ? bridgeError.message : "Could not prepare this text for BIG DOC.",
+          variant: "destructive",
+        });
+      }
       setTextInput('');
       
       toast({
@@ -251,6 +286,15 @@ export default function Home() {
       
       const result = await response.json();
       handleFileUploaded(result);
+      try {
+        await mirrorSmallFileToSuper(file);
+      } catch (bridgeError) {
+        toast({
+          title: "Ready in SMALL DOC only",
+          description: bridgeError instanceof Error ? bridgeError.message : "Could not prepare this document for BIG DOC.",
+          variant: "destructive",
+        });
+      }
       
     } catch (error) {
       console.error('Upload error:', error);
@@ -375,6 +419,7 @@ export default function Home() {
   };
 
   const handleStartFresh = () => {
+    clearSharedDocumentSelection();
     setCurrentDocument(null);
     setDocumentChunks(null);
     setMessage('');

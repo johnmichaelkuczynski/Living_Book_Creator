@@ -13,6 +13,13 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import {
+  activeSuperSourceId,
+  clearSharedDocumentSelection,
+  mirrorSuperFileToSmall,
+  mirrorSuperTextToSmall,
+  rememberSuperSource,
+} from "@/lib/cross-document";
 
 type Source = {
   id: string;
@@ -263,6 +270,7 @@ export default function SuperFunctionsPage() {
   const [rewriteDialogOpen, setRewriteDialogOpen] = useState(false);
 
   const startFresh = () => {
+    clearSharedDocumentSelection();
     openSourceRequestRef.current += 1;
     setOpenSourceId(null);
     setChunks([]);
@@ -438,10 +446,14 @@ export default function SuperFunctionsPage() {
     const nextJobs = jobData.jobs || [];
     setSources(nextSources);
     setJobs(nextJobs);
+    const preferredSourceId = activeSuperSourceId();
+    if (preferredSourceId && nextSources.some(source => source.id === preferredSourceId)) {
+      await openSource(preferredSourceId);
+    }
     const latest = [...nextJobs].sort((a, b) =>
       new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime())[0];
     if (latest) await selectJob(latest.id);
-  }, [selectJob]);
+  }, [openSource, selectJob]);
 
   useEffect(() => {
     loadWorkspace().catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load the anonymous workspace."));
@@ -487,11 +499,21 @@ export default function SuperFunctionsPage() {
       const rawSource = result.document || result.source;
       if (!rawSource) throw new Error("The server did not return the saved document.");
       const source = sourceDto(rawSource as unknown as Record<string, unknown>);
+      rememberSuperSource(source.id);
       setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
       setFile(null);
       setUploadProgress(100);
-       await openSource(source.id);
-       toast({ title: "Document uploaded", description: "Choose the sections you want to process." });
+      await openSource(source.id);
+      try {
+        await mirrorSuperFileToSmall(selectedFile);
+        toast({ title: "Document uploaded", description: "It is ready in both SMALL DOC and BIG DOC." });
+      } catch (bridgeError) {
+        toast({
+          title: "Ready in BIG DOC only",
+          description: bridgeError instanceof Error ? bridgeError.message : "Could not prepare this document for SMALL DOC.",
+          variant: "destructive",
+        });
+      }
     } catch (cause) {
       setFile(null);
       setError(cause instanceof Error ? cause.message : "Upload failed.");
@@ -512,11 +534,21 @@ export default function SuperFunctionsPage() {
       const rawSource = result.document || result.source;
       if (!rawSource) throw new Error("The server did not return the saved document.");
       const source = sourceDto(rawSource as unknown as Record<string, unknown>);
+      rememberSuperSource(source.id);
       setSources((current) => [source, ...current.filter((item) => item.id !== source.id)]);
       setText("");
       setTextTitle("");
-       await openSource(source.id);
-       toast({ title: "Text uploaded", description: "Choose the sections you want to process." });
+      await openSource(source.id);
+      try {
+        await mirrorSuperTextToSmall(source.title, text);
+        toast({ title: "Text uploaded", description: "It is ready in both SMALL DOC and BIG DOC." });
+      } catch (bridgeError) {
+        toast({
+          title: "Ready in BIG DOC only",
+          description: bridgeError instanceof Error ? bridgeError.message : "Could not prepare this text for SMALL DOC.",
+          variant: "destructive",
+        });
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save pasted text.");
     } finally {
