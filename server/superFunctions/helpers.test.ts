@@ -18,6 +18,9 @@ import {
   hasDanglingVisualReference,
   isValidSuperWorkspaceToken,
   normalizeRewriteInstructions,
+  normalizePositionsOutput,
+  formatPositionsSections,
+  positionsCheckpointHash,
   rewriteLengthRatio,
   podcastRetryDelaySeconds,
   rewriteCheckpointHash,
@@ -107,6 +110,19 @@ assert.equal(formatRewriteSections([
   { rewritten_text: "Second ordinal in query output" },
   { rewritten_text: "Third paragraph\ncontinues" },
 ]), "Second ordinal in query output\n\nThird paragraph\ncontinues");
+assert.equal(normalizePositionsOutput(
+  "```text\n# Positions\n1. Arendt | Power arises when people act together. | political power\n- Hobbes | “covenants, without the sword, are but words” | sovereignty\ninvalid | extra | pipe | field\n```",
+), "Arendt | Power arises when people act together. | political power\nHobbes | “covenants, without the sword, are but words” | sovereignty");
+assert.equal(formatPositionsSections([
+  { positions_text: "" },
+  { positions_text: "A | First claim. | opening\nA | Shared claim. | topic" },
+  { positions_text: "A | Shared claim. | topic\nB | Later claim. | conclusion" },
+]), "1. A | First claim. | opening\n2. A | Shared claim. | topic\n3. B | Later claim. | conclusion");
+assert.equal(normalizePositionsOutput("NO POSITIONS"), "");
+assert.equal(formatPositionsSections([{ positions_text: "" }]), "No positions found in the selected sections.");
+assert.throws(() => normalizePositionsOutput("# Positions\nNo pipes here"), /no valid positions/);
+assert.equal(positionsCheckpointHash("same"), positionsCheckpointHash("same"));
+assert.notEqual(positionsCheckpointHash("same"), positionsCheckpointHash("different"));
 
 function verifyScale(token: string, repeats: number) {
   const text = `${token} `.repeat(repeats).trim();
@@ -265,5 +281,6 @@ assert.ok(longToken.characters > 50_000_000, "long-token fixture must guard the 
 
 await import("./partialTree.integration.test");
 await import("./rewrite.integration.test");
+await import("./positions.integration.test");
 
 console.log(JSON.stringify({ paragraphChunks: paragraphChunks.length, standard, longToken, levels: levels.map(level => level.statements.length) }));
