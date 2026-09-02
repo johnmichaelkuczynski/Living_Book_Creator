@@ -23,6 +23,7 @@ import {
   positionsCheckpointHash,
   rewriteLengthRatio,
   podcastRetryDelaySeconds,
+  parseRewriteStyleProfile,
   rewriteCheckpointHash,
   sanitizeRewriteMarkdown,
   sectionCooldownSeconds,
@@ -49,6 +50,14 @@ assert.throws(
   () => canonicalSuperChunkSelection(["chunk-1", "chunk-1"], [{ id: "chunk-1", ordinal: 1, wordCount: 100 }]),
   /Selected sections are invalid/,
 );
+assert.deepEqual(parseRewriteStyleProfile(JSON.stringify({
+  diction: "formal", syntax: "short-direct", rhythm: "measured", tone: "analytical",
+  paragraphStructure: "compact", rhetoricalTendencies: ["qualification", "contrast"],
+})).tone, "analytical");
+assert.throws(() => parseRewriteStyleProfile(JSON.stringify({
+  diction: "quote \"this\"", syntax: "short-direct", rhythm: "measured", tone: "analytical",
+  paragraphStructure: "compact", rhetoricalTendencies: [],
+})), /disallowed/);
 assert.throws(
   () => canonicalSuperChunkSelection(["chunk-1", "chunk-2"], [{ id: "chunk-1", ordinal: 1, wordCount: 100 }]),
   /Selected sections are invalid/,
@@ -87,6 +96,24 @@ assert.equal(
   "blank instructions must hash as the exact default intent",
 );
 assert.notEqual(rewriteCheckpointHash("content-hash", "A"), rewriteCheckpointHash("content-hash", "B"));
+assert.notEqual(
+  rewriteCheckpointHash("content-hash", "A"),
+  rewriteCheckpointHash("content-hash", "A", "b".repeat(64), "super-rewrite-style-v1", "d".repeat(64)),
+  "adding a style snapshot must change the checkpoint identity",
+);
+assert.notEqual(
+  rewriteCheckpointHash("content-hash", "A", "b".repeat(64), "super-rewrite-style-v1", "d".repeat(64)),
+  rewriteCheckpointHash("content-hash", "A", "c".repeat(64), "super-rewrite-style-v1", "d".repeat(64)),
+  "different style samples must have different checkpoint identities",
+);
+assert.throws(
+  () => rewriteCheckpointHash("content-hash", "A", "not-a-hash", "super-rewrite-style-v1", "d".repeat(64)),
+  /style hash or version is invalid/,
+);
+assert.throws(
+  () => rewriteCheckpointHash("content-hash", "A", "b".repeat(64), "stale-style-version", "d".repeat(64)),
+  /style hash or version is invalid/,
+);
 assert.equal(rewriteLengthRatio("Rewrite the paper making it one third the length."), 1 / 3);
 assert.equal(rewriteLengthRatio("Condense this to 1/3 of the original length."), 1 / 3);
 assert.equal(rewriteLengthRatio("Make it 50 percent of the original length."), 0.5);

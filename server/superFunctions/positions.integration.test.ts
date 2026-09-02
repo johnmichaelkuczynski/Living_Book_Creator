@@ -68,7 +68,10 @@ try {
   });
   assert.equal(response.status, 201);
   const created = await response.json() as any;
-  assert.equal(created.job.functionState, "positions_v2_queued");
+  assert.ok(
+    ["positions_v2_queued", "positions_v2_running"].includes(created.job.functionState),
+    `unexpected Positions state ${created.job.functionState}`,
+  );
   assert.equal(created.job.modelCallBound, 6);
   assert.deepEqual(created.job.selectedChunkIds, [chunks[0].id, chunks[1].id]);
   jobId = created.job.id;

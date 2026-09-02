@@ -31,6 +31,7 @@ const apiBase = `http://127.0.0.1:${address.port}/api/super-functions/tractatus`
 
 const sourceId = crypto.randomUUID();
 let jobId = "";
+let styledJobId = "";
 const token = "a".repeat(64);
 const ownerHash = superSha256(token);
 const customInstructions = "Summarize rigorously while retaining all examples.";
@@ -126,6 +127,112 @@ try {
   result = (await db.query("SELECT * FROM super_rewrite_results WHERE job_id=$1", [jobId])).rows[0];
   assert.equal(result.result_status, "final");
   assert.equal(result.formatted_text, "First rewrite.\n\nSecond rewrite.");
+
+  const styleBody = new FormData();
+  styleBody.append("file", new Blob([
+    "Short declarative sentences establish the point. Each paragraph advances one careful claim. The language remains exact and restrained.",
+  ], { type: "text/plain" }), "owned-style.txt");
+  const styleUpload = await fetch(`${apiBase}/rewrite-style-samples`, {
+    method: "POST", headers: { authorization: `Bearer ${token}` }, body: styleBody,
+  });
+  assert.equal(styleUpload.status, 201);
+  const styleSample = (await styleUpload.json() as any).styleSample;
+  assert.match(styleSample.canonicalHash, /^[a-f0-9]{64}$/);
+  const foreignStyleDelete = await fetch(`${apiBase}/rewrite-style-samples/${styleSample.id}`, {
+    method: "DELETE", headers: { authorization: `Bearer ${"b".repeat(64)}` },
+  });
+  assert.equal(foreignStyleDelete.status, 404);
+
+  const foreignCreate = await fetch(`${apiBase}/jobs`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${"b".repeat(64)}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      sourceId, chunkIds: [chunks[0].id], functionType: "rewrite",
+      functionOptions: { customInstructions, styleSampleId: styleSample.id },
+    }),
+  });
+  assert.notEqual(foreignCreate.status, 201, "another workspace must not bind an owned style sample");
+
+  const styledCreate = await fetch(`${apiBase}/jobs`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      sourceId, chunkIds: [chunks[0].id], functionType: "rewrite",
+      functionOptions: { customInstructions, styleSampleId: styleSample.id },
+    }),
+  });
+  assert.equal(styledCreate.status, 201);
+  const styled = await styledCreate.json() as any;
+  styledJobId = styled.job.id;
+  assert.equal(styled.job.functionState, "rewrite_v3_queued");
+  assert.equal(styled.job.rewriteStyleSample.canonicalHash, styleSample.canonicalHash);
+  assert.equal(JSON.stringify(styled.job).includes("Short declarative sentences establish"), false);
+  const styledDetail = await fetch(`${apiBase}/jobs/${styledJobId}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(styledDetail.status, 200);
+  assert.equal((await styledDetail.text()).includes("Short declarative sentences establish"), false);
+  const snapshotBefore = (await db.query(
+    "SELECT rewrite_style_snapshot FROM super_jobs WHERE id=$1", [styledJobId],
+  )).rows[0].rewrite_style_snapshot;
+
+  const deletedStyle = await fetch(`${apiBase}/rewrite-style-samples/${styleSample.id}`, {
+    method: "DELETE", headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(deletedStyle.status, 200);
+  const pauseStyled = await fetch(`${apiBase}/jobs/${styledJobId}/pause`, {
+    method: "POST", headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(pauseStyled.status, 200);
+  const resumeStyled = await fetch(`${apiBase}/jobs/${styledJobId}/resume`, {
+    method: "POST", headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(resumeStyled.status, 200);
+  const snapshotAfter = (await db.query(
+    "SELECT rewrite_style_snapshot,function_state FROM super_jobs WHERE id=$1", [styledJobId],
+  )).rows[0];
+  assert.deepEqual(snapshotAfter.rewrite_style_snapshot, snapshotBefore);
+  assert.equal(snapshotAfter.function_state, "rewrite_v3_queued");
+
+  const styledWorker = "rewrite-test-style-worker";
+  await db.query(
+    `UPDATE super_jobs SET status='running',function_state='rewrite_v3_running',
+      lease_owner=$2,lease_until=now()+interval '10 minutes',
+      pause_requested=false,cancel_requested=false WHERE id=$1`,
+    [styledJobId, styledWorker],
+  );
+  const styleProfile = {
+    diction: "formal", syntax: "short-direct", rhythm: "measured", tone: "analytical",
+    paragraphStructure: "compact", rhetoricalTendencies: ["qualification", "contrast"],
+  };
+  const profileHash = superSha256(`super-rewrite-style-v1:${JSON.stringify(styleProfile)}`);
+  await db.query(
+    `INSERT INTO super_job_nodes(id,job_id,node_key,input_hash,payload)
+     VALUES($1,$2,'rewrite:style-profile-v1',$3,$4)`,
+    [crypto.randomUUID(), styledJobId, superSha256(`super-rewrite-style-v1:analysis:${styleSample.version}:${styleSample.canonicalHash}`),
+      JSON.stringify({ profile: styleProfile, profileHash })],
+  );
+  const styledInputHash = rewriteCheckpointHash(
+    chunks[0].hash, customInstructions, styleSample.canonicalHash, styleSample.version, profileHash,
+  );
+  await assert.rejects(persistRewriteCheckpoint(styledJobId, styledWorker, {
+    chunkId: chunks[0].id, ordinal: chunks[0].ordinal,
+    inputHash: rewriteCheckpointHash(chunks[0].hash, customInstructions),
+    sourceContentHash: chunks[0].hash, instructionsHash: superSha256(customInstructions),
+    rewrittenText: "Wrong style hash.",
+  }), /canonical selected source section/);
+  await persistRewriteCheckpoint(styledJobId, styledWorker, {
+    chunkId: chunks[0].id, ordinal: chunks[0].ordinal, inputHash: styledInputHash,
+    sourceContentHash: chunks[0].hash, instructionsHash: superSha256(customInstructions),
+    rewrittenText: "Styled rewrite.",
+  });
+  const styledCheckpoint = (await db.query(
+    "SELECT input_hash,pipeline_version,provenance FROM super_rewrite_checkpoints WHERE job_id=$1",
+    [styledJobId],
+  )).rows[0];
+  assert.equal(styledCheckpoint.input_hash, styledInputHash);
+  assert.equal(styledCheckpoint.pipeline_version, "super-rewrite-v3-style");
+  assert.equal(styledCheckpoint.provenance.styleSampleHash, styleSample.canonicalHash);
 } finally {
   const client = await db.connect();
   try {

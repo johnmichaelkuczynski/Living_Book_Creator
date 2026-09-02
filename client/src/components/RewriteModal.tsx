@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Copy, Download, X, FileEdit, Wand2 } from 'lucide-react';
+import { Copy, Download, X, FileEdit, Wand2, Upload } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import LoadingIndicator from './LoadingIndicator';
 
@@ -19,6 +20,8 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
   const [instructions, setInstructions] = useState('');
   const [rewrittenContent, setRewrittenContent] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [styleSample, setStyleSample] = useState<File | null>(null);
+  const styleSampleInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
   // Clear rewritten content when modal opens to show fresh state
@@ -43,16 +46,27 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
     setRewrittenContent('');
 
     try {
+      const payload = {
+        documentId: document.id,
+        selectedText: selectedText || '',
+        instructions: instructions.trim(), // Empty string triggers default summary behavior
+      };
+      const requestOptions: RequestInit = styleSample
+        ? (() => {
+            const formData = new FormData();
+            formData.append('documentId', String(payload.documentId));
+            formData.append('selectedText', payload.selectedText);
+            formData.append('instructions', payload.instructions);
+            formData.append('styleSample', styleSample);
+            return { method: 'POST', body: formData };
+          })()
+        : {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          };
       const response = await fetch('/api/rewrite-content', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          documentId: document.id,
-          selectedText: selectedText || '',
-          instructions: instructions.trim(), // Empty string triggers default summary behavior
-        }),
+        ...requestOptions,
       });
 
       if (!response.ok) {
@@ -80,6 +94,42 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleStyleSampleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] || null;
+    if (!file) {
+      setStyleSample(null);
+      return;
+    }
+    const allowedExtensions = ['.pdf', '.doc', '.docx', '.txt'];
+    const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+    if (!allowedExtensions.includes(extension)) {
+      event.target.value = '';
+      setStyleSample(null);
+      toast({
+        title: "Invalid style sample",
+        description: "Please select a PDF, DOC, DOCX, or TXT file.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      event.target.value = '';
+      setStyleSample(null);
+      toast({
+        title: "Style sample too large",
+        description: "Please select a style sample smaller than 5 MB.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setStyleSample(file);
+  };
+
+  const clearStyleSample = () => {
+    setStyleSample(null);
+    if (styleSampleInputRef.current) styleSampleInputRef.current.value = '';
   };
 
   const handleCopyContent = () => {
@@ -210,6 +260,35 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
                     </>
                   )}
                 </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Optional Style Sample */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Upload className="w-4 h-4" />
+                Style Sample <span className="font-normal text-gray-500">(optional)</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <Input
+                ref={styleSampleInputRef}
+                type="file"
+                accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                onChange={handleStyleSampleChange}
+                disabled={isGenerating}
+              />
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-gray-500">
+                  PDF, DOC, DOCX, or TXT, up to 5 MB. Used only to imitate writing style.
+                </p>
+                {styleSample && (
+                  <Button type="button" variant="ghost" size="sm" onClick={clearStyleSample} disabled={isGenerating}>
+                    Remove
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>

@@ -153,6 +153,95 @@ const upload = multer({
   }
 });
 
+const MAX_REWRITE_STYLE_SAMPLE_BYTES = 5 * 1024 * 1024;
+const MAX_REWRITE_STYLE_SAMPLE_TEXT_CHARS = 30000;
+const MIN_REWRITE_STYLE_SAMPLE_TEXT_CHARS = 50;
+const rewriteStyleSampleTypes: Record<string, Set<string>> = {
+  ".pdf": new Set(["application/pdf"]),
+  ".doc": new Set(["application/msword"]),
+  ".docx": new Set(["application/vnd.openxmlformats-officedocument.wordprocessingml.document"]),
+  ".txt": new Set(["text/plain"]),
+};
+const rewriteStyleSampleUpload = multer({
+  dest: "uploads/",
+  limits: {
+    files: 1,
+    fileSize: MAX_REWRITE_STYLE_SAMPLE_BYTES,
+    fields: 3,
+    fieldSize: 256 * 1024,
+  },
+  fileFilter: (_req, file, cb) => {
+    const extension = path.extname(file.originalname).toLowerCase();
+    const acceptedMimeTypes = rewriteStyleSampleTypes[extension];
+    if (!acceptedMimeTypes?.has(file.mimetype.toLowerCase())) {
+      cb(new Error("Style sample must be a valid PDF, DOC, DOCX, or TXT file."));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+function plainTextFromExtractedDocument(content: string): string {
+  return content
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function validateRewriteStyleSampleContents(file: Express.Multer.File): Promise<void> {
+  const buffer = await fs.readFile(file.path);
+  const extension = path.extname(file.originalname).toLowerCase();
+  const isPdf = buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+  const isLegacyDoc = buffer.length >= 8
+    && buffer.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+  const isZip = buffer.length >= 4
+    && buffer[0] === 0x50
+    && buffer[1] === 0x4b
+    && ((buffer[2] === 0x03 && buffer[3] === 0x04) || (buffer[2] === 0x05 && buffer[3] === 0x06));
+  let isText = !buffer.includes(0);
+  if (isText && extension === ".txt") {
+    try {
+      new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch {
+      isText = false;
+    }
+  }
+
+  const valid = (extension === ".pdf" && isPdf)
+    || (extension === ".doc" && isLegacyDoc)
+    || (extension === ".docx" && isZip)
+    || (extension === ".txt" && isText);
+  if (!valid) {
+    throw new Error("Style sample contents do not match its PDF, DOC, DOCX, or TXT file type.");
+  }
+}
+
+function parseRewriteStyleSample(req: any, res: any, next: (error?: unknown) => void) {
+  if (!req.is("multipart/form-data")) {
+    next();
+    return;
+  }
+  rewriteStyleSampleUpload.single("styleSample")(req, res, (error: unknown) => {
+    if (error) {
+      const message = error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE"
+        ? "Style sample exceeds the 5 MB limit."
+        : error instanceof Error ? error.message : "Style sample upload failed.";
+      res.status(400).json({ error: message });
+      return;
+    }
+    next();
+  });
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   registerBigDocTractatusRoutes(app);
   startBigDocTractatusWorker();
@@ -2956,9 +3045,33 @@ Follow the custom instructions provided while creating an engaging conversation 
   });
 
   // Rewrite content based on selected text or document sections using strict outline pipeline
-  app.post("/api/rewrite-content", async (req, res) => {
+  app.post("/api/rewrite-content", parseRewriteStyleSample, async (req, res) => {
     try {
-      const { documentId, selectedText, instructions } = req.body;
+      const documentId = Number(req.body?.documentId);
+      const selectedText = typeof req.body?.selectedText === "string" ? req.body.selectedText : "";
+      const instructions = typeof req.body?.instructions === "string" ? req.body.instructions : "";
+      let styleSample = "";
+
+      if (req.file) {
+        try {
+          await validateRewriteStyleSampleContents(req.file);
+          const extractedStyleSample = await extractTextFromDocument(req.file.path, req.file.mimetype);
+          styleSample = plainTextFromExtractedDocument(extractedStyleSample);
+          if (/PDF Processing Error:/i.test(styleSample)) {
+            throw new Error("Readable text could not be extracted from the PDF style sample.");
+          }
+          if (styleSample.length < MIN_REWRITE_STYLE_SAMPLE_TEXT_CHARS) {
+            throw new Error("Style sample does not contain enough readable text.");
+          }
+          if (styleSample.length > MAX_REWRITE_STYLE_SAMPLE_TEXT_CHARS) {
+            styleSample = styleSample.slice(0, MAX_REWRITE_STYLE_SAMPLE_TEXT_CHARS);
+          }
+        } catch (error) {
+          return res.status(400).json({
+            error: error instanceof Error ? error.message : "Style sample could not be processed.",
+          });
+        }
+      }
       
       // Determine content to rewrite
       let contentToRewrite = '';
@@ -2983,7 +3096,7 @@ Follow the custom instructions provided while creating an engaging conversation 
       console.log(`🔄 REWRITE REQUEST (Outline-Aware) - Instructions: "${instructions.substring(0, 100)}...", Content length: ${contentToRewrite.length}`);
       
       // Use the new outline-aware rewrite function
-      const rewrittenContent = await rewriteText(contentToRewrite, instructions.trim());
+      const rewrittenContent = await rewriteText(contentToRewrite, instructions.trim(), styleSample);
       
       // Clean the response of any markdown formatting
       const cleanedRewrittenContent = removeMarkupSymbols(rewrittenContent);
@@ -2997,6 +3110,10 @@ Follow the custom instructions provided while creating an engaging conversation 
       res.status(500).json({ 
         error: error instanceof Error ? error.message : "Failed to rewrite content" 
       });
+    } finally {
+      if (req.file?.path) {
+        await fs.unlink(req.file.path).catch(() => {});
+      }
     }
   });
 

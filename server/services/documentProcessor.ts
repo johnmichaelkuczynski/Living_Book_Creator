@@ -1,5 +1,9 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+
+const execFileAsync = promisify(execFile);
 
 // For PDF processing - use robust fallback system
 async function extractTextFromPDF(filePath: string): Promise<string> {
@@ -135,6 +139,23 @@ async function extractTextFromDOCX(filePath: string): Promise<string> {
   }
 }
 
+// Legacy binary DOC files require a different extractor than DOCX archives.
+async function extractTextFromDOC(filePath: string): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync('antiword', [filePath], {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    return stdout
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  } catch (error) {
+    throw new Error(`Failed to extract text from DOC: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 // For TXT files - PRESERVE ORIGINAL PARAGRAPH STRUCTURE EXACTLY
 async function extractTextFromTXT(filePath: string): Promise<string> {
   try {
@@ -186,6 +207,10 @@ export async function extractTextFromDocument(filePath: string, fileType: string
     case 'docx':
     case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
       return extractTextFromDOCX(filePath);
+
+    case 'doc':
+    case 'application/msword':
+      return extractTextFromDOC(filePath);
     
     case 'txt':
     case 'text/plain':

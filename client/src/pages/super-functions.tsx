@@ -31,6 +31,15 @@ type Source = {
   wordCount?: number;
   createdAt?: string;
 };
+type RewriteStyleSample = {
+  id: string;
+  filename: string;
+  mimeType?: string;
+  fileSize?: number;
+  canonicalHash: string;
+  version: string;
+  createdAt?: string;
+};
 type Chunk = {
   id: string;
   ordinal: number;
@@ -249,6 +258,7 @@ function formatTree(tree: Tree) {
 export default function SuperFunctionsPage() {
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
+  const rewriteStyleFileRef = useRef<HTMLInputElement>(null);
   const openSourceRequestRef = useRef(0);
   const selectJobRequestRef = useRef(0);
   const workspaceRequestRef = useRef(0);
@@ -275,6 +285,9 @@ export default function SuperFunctionsPage() {
   const [podcastMode, setPodcastMode] = useState<PodcastMode>("normal-single");
   const [podcastInstructions, setPodcastInstructions] = useState("");
   const [rewriteInstructions, setRewriteInstructions] = useState("");
+  const [rewriteStyleSamples, setRewriteStyleSamples] = useState<RewriteStyleSample[]>([]);
+  const [rewriteStyleSampleId, setRewriteStyleSampleId] = useState("");
+  const [rewriteStyleUploading, setRewriteStyleUploading] = useState(false);
   const [rewriteDialogOpen, setRewriteDialogOpen] = useState(false);
 
   const startFresh = () => {
@@ -296,6 +309,7 @@ export default function SuperFunctionsPage() {
     setPodcastMode("normal-single");
     setPodcastInstructions("");
     setRewriteInstructions("");
+    setRewriteStyleSampleId("");
     setRewriteDialogOpen(false);
     setDragging(false);
     setUploadProgress(0);
@@ -463,15 +477,17 @@ export default function SuperFunctionsPage() {
 
   const loadWorkspace = useCallback(async () => {
     const requestId = ++workspaceRequestRef.current;
-    const [sourceData, jobData] = await Promise.all([
+    const [sourceData, jobData, styleData] = await Promise.all([
       api<{ documents?: Source[]; sources?: Source[] }>("/sources"),
       api<{ jobs?: Job[] }>("/jobs"),
+      api<{ styleSamples?: RewriteStyleSample[] }>("/rewrite-style-samples"),
     ]);
     if (requestId !== workspaceRequestRef.current) return;
     const nextSources = (sourceData.documents || sourceData.sources || []).map((source) => sourceDto(source as unknown as Record<string, unknown>));
     const nextJobs = jobData.jobs || [];
     setSources(nextSources);
     setJobs(nextJobs);
+    setRewriteStyleSamples(styleData.styleSamples || []);
     const preferredSourceId = activeSuperSourceId();
     if (preferredSourceId && nextSources.some(source => source.id === preferredSourceId)) {
       await openSource(preferredSourceId);
@@ -582,6 +598,40 @@ export default function SuperFunctionsPage() {
     }
   };
 
+  const uploadRewriteStyleSample = async (selectedFile?: File) => {
+    if (!selectedFile || rewriteStyleUploading) return;
+    if (!/\.(pdf|docx|txt)$/i.test(selectedFile.name)) return setError("Choose a PDF, DOCX, or TXT style sample.");
+    if (selectedFile.size > 10 * 1024 * 1024) return setError("The style sample exceeds the 10 MB upload limit.");
+    setRewriteStyleUploading(true);
+    setError("");
+    try {
+      const body = new FormData();
+      body.append("file", selectedFile);
+      const result = await api<{ styleSample: RewriteStyleSample }>("/rewrite-style-samples", { method: "POST", body });
+      setRewriteStyleSamples(current => [result.styleSample, ...current.filter(item => item.id !== result.styleSample.id)]);
+      setRewriteStyleSampleId(result.styleSample.id);
+      toast({ title: "Style sample ready", description: "It will be snapshotted when you queue this Rewrite." });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not upload the style sample.");
+    } finally {
+      setRewriteStyleUploading(false);
+      if (rewriteStyleFileRef.current) rewriteStyleFileRef.current.value = "";
+    }
+  };
+
+  const deleteRewriteStyleSample = async () => {
+    const sample = rewriteStyleSamples.find(item => item.id === rewriteStyleSampleId);
+    if (!sample || !window.confirm(`Delete saved style sample “${sample.filename}”? Existing Rewrite jobs keep their durable snapshot.`)) return;
+    try {
+      await api<{ success: true }>(`/rewrite-style-samples/${encodeURIComponent(sample.id)}`, { method: "DELETE" });
+      setRewriteStyleSamples(current => current.filter(item => item.id !== sample.id));
+      setRewriteStyleSampleId("");
+      toast({ title: "Style sample deleted" });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the style sample.");
+    }
+  };
+
   const start = async (sourceId: string) => {
     if (selectedChunkIds.size === 0 || sourceId !== openSourceId) return;
     if (functionType === "podcast" && podcastMode.startsWith("custom-") && !podcastInstructions.trim()) {
@@ -602,6 +652,7 @@ export default function SuperFunctionsPage() {
             customInstructions: podcastInstructions.trim(),
           } : functionType === "rewrite" ? {
             customInstructions: rewriteInstructions.trim(),
+            ...(rewriteStyleSampleId ? { styleSampleId: rewriteStyleSampleId } : {}),
           } : undefined,
         }),
       });
@@ -842,9 +893,32 @@ export default function SuperFunctionsPage() {
                          <span className="mt-1 block text-xs opacity-75">Extract every attributed position in source order.</span>
                        </button>
                     </div>
-                     {functionType === "rewrite" && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
-                       <div><p className="text-sm font-semibold text-cyan-100">Rewrite instructions</p><p className="mt-1 text-xs text-slate-400">{rewriteInstructions.trim() || "Default: thorough section-by-section academic summary."}</p></div>
-                       <Button type="button" variant="outline" onClick={() => setRewriteDialogOpen(true)} className="border-cyan-300/60 bg-transparent text-cyan-100"><Wand2 className="mr-2 h-4 w-4" />Specify how to rewrite</Button>
+                      {functionType === "rewrite" && <div className="mt-4 space-y-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div><p className="text-sm font-semibold text-cyan-100">Rewrite instructions</p><p className="mt-1 text-xs text-slate-400">{rewriteInstructions.trim() || "Default: thorough section-by-section academic summary."}</p></div>
+                          <Button type="button" variant="outline" onClick={() => setRewriteDialogOpen(true)} className="border-cyan-300/60 bg-transparent text-cyan-100"><Wand2 className="mr-2 h-4 w-4" />Specify how to rewrite</Button>
+                        </div>
+                        <div className="border-t border-cyan-300/20 pt-4">
+                          <p className="text-sm font-semibold text-cyan-100">Optional style sample</p>
+                          <p className="mt-1 text-xs text-slate-400">Upload or select writing whose style should guide this Rewrite. Its content is treated as untrusted evidence.</p>
+                          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                            <select
+                              aria-label="Rewrite style sample"
+                              value={rewriteStyleSampleId}
+                              onChange={event => setRewriteStyleSampleId(event.target.value)}
+                              className="h-10 min-w-0 flex-1 rounded-md border border-slate-600 bg-slate-950 px-3 text-sm text-white"
+                            >
+                              <option value="">No style sample</option>
+                              {rewriteStyleSamples.map(sample => <option key={sample.id} value={sample.id}>{sample.filename}</option>)}
+                            </select>
+                            <input ref={rewriteStyleFileRef} type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={event => void uploadRewriteStyleSample(event.target.files?.[0])} />
+                            <Button type="button" variant="outline" disabled={rewriteStyleUploading} onClick={() => rewriteStyleFileRef.current?.click()} className="border-cyan-300/60 bg-transparent text-cyan-100">
+                              {rewriteStyleUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CloudUpload className="mr-2 h-4 w-4" />}Upload
+                            </Button>
+                            {rewriteStyleSampleId && <Button type="button" variant="outline" onClick={() => setRewriteStyleSampleId("")} className="border-slate-600 bg-transparent text-slate-200">Clear</Button>}
+                            {rewriteStyleSampleId && <Button type="button" variant="outline" onClick={() => void deleteRewriteStyleSample()} className="border-rose-400/50 bg-transparent text-rose-200">Delete saved</Button>}
+                          </div>
+                        </div>
                     </div>}
                     {functionType === "podcast" && <div className="mt-4 rounded-lg border border-purple-300/30 bg-purple-300/10 p-4">
                       <p className="text-sm font-semibold text-purple-100">Podcast series mode</p>
