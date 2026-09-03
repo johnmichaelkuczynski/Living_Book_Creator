@@ -228,7 +228,32 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
             <CardHeader className="pb-3">
               <CardTitle className="text-sm">Rewrite Instructions</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              <div className="rounded-md border border-blue-200 bg-blue-50/60 p-3">
+                <div className="mb-2 flex items-center gap-2">
+                  <Upload className="h-4 w-4 text-blue-700" />
+                  <span className="text-sm font-medium text-gray-900">Rewrite in the style of a sample</span>
+                  <span className="text-xs text-gray-500">(optional)</span>
+                </div>
+                <Input
+                  ref={styleSampleInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                  onChange={handleStyleSampleChange}
+                  disabled={isGenerating}
+                  className="bg-white"
+                />
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <p className="text-xs text-gray-600">
+                    Upload a PDF, DOC, DOCX, or TXT sample. Its writing style—not its subject matter—will guide the rewrite.
+                  </p>
+                  {styleSample && (
+                    <Button type="button" variant="ghost" size="sm" onClick={clearStyleSample} disabled={isGenerating}>
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
               <Textarea
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
@@ -260,35 +285,6 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
                     </>
                   )}
                 </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Optional Style Sample */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <Upload className="w-4 h-4" />
-                Style Sample <span className="font-normal text-gray-500">(optional)</span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <Input
-                ref={styleSampleInputRef}
-                type="file"
-                accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-                onChange={handleStyleSampleChange}
-                disabled={isGenerating}
-              />
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-xs text-gray-500">
-                  PDF, DOC, DOCX, or TXT, up to 5 MB. Used only to imitate writing style.
-                </p>
-                {styleSample && (
-                  <Button type="button" variant="ghost" size="sm" onClick={clearStyleSample} disabled={isGenerating}>
-                    Remove
-                  </Button>
-                )}
               </div>
             </CardContent>
           </Card>

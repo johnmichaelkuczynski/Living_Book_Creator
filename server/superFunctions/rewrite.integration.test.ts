@@ -165,6 +165,7 @@ try {
   const styled = await styledCreate.json() as any;
   styledJobId = styled.job.id;
   assert.equal(styled.job.functionState, "rewrite_v3_queued");
+  assert.equal(styled.job.modelCallBound, 9, "styled rewrite reserves three style-analysis attempts");
   assert.equal(styled.job.rewriteStyleSample.canonicalHash, styleSample.canonicalHash);
   assert.equal(JSON.stringify(styled.job).includes("Short declarative sentences establish"), false);
   const styledDetail = await fetch(`${apiBase}/jobs/${styledJobId}`, {

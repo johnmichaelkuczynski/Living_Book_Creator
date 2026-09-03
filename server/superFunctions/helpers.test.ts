@@ -54,6 +54,13 @@ assert.deepEqual(parseRewriteStyleProfile(JSON.stringify({
   diction: "formal", syntax: "short-direct", rhythm: "measured", tone: "analytical",
   paragraphStructure: "compact", rhetoricalTendencies: ["qualification", "contrast"],
 })).tone, "analytical");
+assert.deepEqual(parseRewriteStyleProfile(`\`\`\`json
+{"diction":"formal","syntax":"short-direct","rhythm":"measured","tone":"analytical","paragraphStructure":"compact","rhetoricalTendencies":["qualification","contrast"]}
+\`\`\``).rhetoricalTendencies, ["qualification", "contrast"]);
+assert.throws(() => parseRewriteStyleProfile(`Profile:
+\`\`\`json
+{"diction":"formal","syntax":"short-direct","rhythm":"measured","tone":"analytical","paragraphStructure":"compact","rhetoricalTendencies":[]}
+\`\`\``), /malformed/);
 assert.throws(() => parseRewriteStyleProfile(JSON.stringify({
   diction: "quote \"this\"", syntax: "short-direct", rhythm: "measured", tone: "analytical",
   paragraphStructure: "compact", rhetoricalTendencies: [],
