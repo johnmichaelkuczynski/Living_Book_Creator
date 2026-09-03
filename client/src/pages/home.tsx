@@ -1159,7 +1159,7 @@ Speaker 1: [dialogue]
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center justify-between gap-4">
             <a 
-              href="mailto:zhi@zhisystems.org"
+              href="mailto:contact@zhisystems.ai"
               className="shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
             >
               Contact Us

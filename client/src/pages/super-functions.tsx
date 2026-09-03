@@ -837,7 +837,7 @@ export default function SuperFunctionsPage() {
     <main className="big-docs min-h-[100dvh] bg-gray-50 text-gray-800">
       <header className="border-b border-gray-200 bg-white shadow-sm">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <a href="mailto:zhi@zhisystems.org" className="shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800">Contact Us</a>
+          <a href="mailto:contact@zhisystems.ai" className="shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800">Contact Us</a>
           <div className="flex shrink-0 items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white"><FileText className="h-5 w-5" /></div>
             <h1 className="whitespace-nowrap text-lg font-semibold tracking-tight text-gray-900">BIG DOCS</h1>
