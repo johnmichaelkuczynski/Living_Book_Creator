@@ -6,6 +6,7 @@ import {
   isCompleteSuperAssertion,
   mechanicalSixLevels,
   preservationClosure,
+  superSha256,
   validateCanonicalSuperHierarchy,
   validateChunkCoverage,
   validateMechanicalSuperLevels,
@@ -25,6 +26,7 @@ import {
   podcastRetryDelaySeconds,
   parseRewriteStyleProfile,
   rewriteCheckpointHash,
+  selectRewriteContentEvidence,
   sanitizeRewriteMarkdown,
   sectionCooldownSeconds,
   selectedPodcastText,
@@ -49,6 +51,28 @@ assert.ok(estimateSuperModelCalls(selected.length) < estimateSuperModelCalls(100
 assert.throws(
   () => canonicalSuperChunkSelection(["chunk-1", "chunk-1"], [{ id: "chunk-1", ordinal: 1, wordCount: 100 }]),
   /Selected sections are invalid/,
+);
+const rewriteEvidence = selectRewriteContentEvidence(
+  "A target discusses rainfall and crop yield.",
+  "Compare the empirical support.",
+  [
+    { id: "later", ordinal: 8, content: "Rainfall measurements support higher crop yield.", contentHash: "b".repeat(64) },
+    { id: "early", ordinal: 2, content: "The empirical baseline records rainfall.", contentHash: "a".repeat(64) },
+    { id: "other", ordinal: 4, content: "Unrelated material about sculpture.", contentHash: "c".repeat(64) },
+  ],
+  2,
+);
+assert.deepEqual(rewriteEvidence.map(item => item.ordinal), [2, 8], "evidence is relevant, bounded, and returned in source order");
+const truncatedEvidence = selectRewriteContentEvidence("oversized evidence", "compare", [{
+  id: "large", ordinal: 1, content: "x".repeat(30), contentHash: superSha256("x".repeat(30)),
+}], 1, 12);
+assert.equal(truncatedEvidence[0].content.length, 12);
+assert.equal(truncatedEvidence[0].excerptEnd, 12);
+assert.equal(truncatedEvidence[0].excerptHash, superSha256("x".repeat(12)));
+assert.notEqual(
+  rewriteCheckpointHash("content-hash", "A", "", "", "", "d".repeat(64)),
+  rewriteCheckpointHash("content-hash", "A", "", "", "", "e".repeat(64)),
+  "content evidence identity must change checkpoint hashes",
 );
 assert.deepEqual(parseRewriteStyleProfile(JSON.stringify({
   diction: "formal", syntax: "short-direct", rhythm: "measured", tone: "analytical",

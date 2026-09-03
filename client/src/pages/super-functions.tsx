@@ -70,6 +70,7 @@ type Job = {
   completedSectionCount?: number;
   functionType?: "tractatus" | "study-guide" | "podcast" | "rewrite" | "positions";
   functionOptions?: { mode?: PodcastMode; customInstructions?: string };
+  contentSource?: { id: string; filename: string; canonicalHash?: string; chunks?: { ordinal: number; contentHash: string }[] } | null;
 };
 type PodcastMode = "normal-single" | "normal-dialogue" | "custom-single" | "custom-dialogue";
 type Statement = { number: string; text: string; sources?: string[] };
@@ -259,6 +260,7 @@ export default function SuperFunctionsPage() {
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const rewriteStyleFileRef = useRef<HTMLInputElement>(null);
+  const rewriteContentFileRef = useRef<HTMLInputElement>(null);
   const openSourceRequestRef = useRef(0);
   const selectJobRequestRef = useRef(0);
   const workspaceRequestRef = useRef(0);
@@ -288,6 +290,8 @@ export default function SuperFunctionsPage() {
   const [rewriteStyleSamples, setRewriteStyleSamples] = useState<RewriteStyleSample[]>([]);
   const [rewriteStyleSampleId, setRewriteStyleSampleId] = useState("");
   const [rewriteStyleUploading, setRewriteStyleUploading] = useState(false);
+  const [rewriteContentSourceId, setRewriteContentSourceId] = useState("");
+  const [rewriteContentUploading, setRewriteContentUploading] = useState(false);
   const [rewriteDialogOpen, setRewriteDialogOpen] = useState(false);
 
   const startFresh = () => {
@@ -310,6 +314,7 @@ export default function SuperFunctionsPage() {
     setPodcastInstructions("");
     setRewriteInstructions("");
     setRewriteStyleSampleId("");
+    setRewriteContentSourceId("");
     setRewriteDialogOpen(false);
     setDragging(false);
     setUploadProgress(0);
@@ -619,6 +624,30 @@ export default function SuperFunctionsPage() {
     }
   };
 
+  const uploadRewriteContentSource = async (selectedFile?: File) => {
+    if (!selectedFile || rewriteContentUploading) return;
+    if (!/\.(pdf|docx|txt)$/i.test(selectedFile.name)) return setError("Choose a PDF, DOCX, or TXT content source.");
+    if (selectedFile.size > FILE_LIMIT) return setError("The content source exceeds the 150 MB upload limit.");
+    setRewriteContentUploading(true);
+    setError("");
+    try {
+      const body = new FormData();
+      body.append("file", selectedFile);
+      const result = await api<{ document?: Source; source?: Source }>("/sources", { method: "POST", body });
+      const rawSource = result.document || result.source;
+      if (!rawSource) throw new Error("The server did not return the saved content source.");
+      const source = sourceDto(rawSource as unknown as Record<string, unknown>);
+      setSources(current => [source, ...current.filter(item => item.id !== source.id)]);
+      setRewriteContentSourceId(source.id);
+      toast({ title: "Content Source uploaded", description: "Saved in BIG DOCS and selected independently from the Target Document." });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not upload the content source.");
+    } finally {
+      setRewriteContentUploading(false);
+      if (rewriteContentFileRef.current) rewriteContentFileRef.current.value = "";
+    }
+  };
+
   const deleteRewriteStyleSample = async () => {
     const sample = rewriteStyleSamples.find(item => item.id === rewriteStyleSampleId);
     if (!sample || !window.confirm(`Delete saved style sample “${sample.filename}”? Existing Rewrite jobs keep their durable snapshot.`)) return;
@@ -634,6 +663,10 @@ export default function SuperFunctionsPage() {
 
   const start = async (sourceId: string) => {
     if (selectedChunkIds.size === 0 || sourceId !== openSourceId) return;
+    if (functionType === "rewrite" && rewriteContentSourceId === sourceId) {
+      setError("Content Source must be different from the Target Document.");
+      return;
+    }
     if (functionType === "podcast" && podcastMode.startsWith("custom-") && !podcastInstructions.trim()) {
       setError("Enter custom Podcast instructions before starting.");
       return;
@@ -654,6 +687,7 @@ export default function SuperFunctionsPage() {
             customInstructions: rewriteInstructions.trim(),
             ...(rewriteStyleSampleId ? { styleSampleId: rewriteStyleSampleId } : {}),
           } : undefined,
+          ...(functionType === "rewrite" && rewriteContentSourceId ? { contentSourceId: rewriteContentSourceId } : {}),
         }),
       });
       setJobs((current) => [result.job, ...current.filter((job) => job.id !== result.job.id)]);
@@ -671,7 +705,9 @@ export default function SuperFunctionsPage() {
   };
 
   const deleteSource = async (source: Source) => {
-    const active = jobs.some((job) => (job.sourceId || job.documentId) === source.id && ["queued", "running", "paused"].includes(job.status));
+    const active = jobs.some((job) =>
+      ((job.sourceId || job.documentId) === source.id && ["queued", "running", "paused"].includes(job.status)) ||
+      (job.contentSource?.id === source.id && ["queued", "running", "paused", "failed", "cancelled"].includes(job.status)));
     if (active) {
       setError("This document has an active run. Cancel the run before deleting it.");
       return;
@@ -847,12 +883,14 @@ export default function SuperFunctionsPage() {
           </Card>
 
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
-            <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-lg">Saved documents</CardTitle><span className="rounded-full bg-slate-800 px-2 py-1 text-xs text-cyan-300">{sources.length}</span></CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between gap-2"><CardTitle className="text-lg">Saved documents</CardTitle><div className="flex items-center gap-2"><input ref={rewriteContentFileRef} type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={event => void uploadRewriteContentSource(event.target.files?.[0])} /><Button type="button" size="sm" variant="outline" disabled={rewriteContentUploading} onClick={() => rewriteContentFileRef.current?.click()} className="border-violet-300/60 bg-transparent text-violet-100">{rewriteContentUploading ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CloudUpload className="mr-1 h-3.5 w-3.5" />}Upload Content Source</Button><span className="rounded-full bg-slate-800 px-2 py-1 text-xs text-cyan-300">{sources.length}</span></div></CardHeader>
              <CardContent className="max-h-[430px] space-y-2 overflow-y-auto">
                {!sources.length ? <p className="rounded-lg border border-dashed border-slate-700 p-5 text-center text-sm text-slate-500">Uploaded documents will appear here.</p> : sources.map((source) => {
-                 const active = jobs.some((job) => (job.sourceId || job.documentId) === source.id && ["queued", "running", "paused"].includes(job.status));
+                 const active = jobs.some((job) =>
+                   ((job.sourceId || job.documentId) === source.id && ["queued", "running", "paused"].includes(job.status)) ||
+                   (job.contentSource?.id === source.id && ["queued", "running", "paused", "failed", "cancelled"].includes(job.status)));
                  return <div key={source.id} className={`rounded-lg border p-3 ${openSourceId === source.id ? "border-cyan-300/70 bg-cyan-300/10" : "border-slate-700 bg-slate-950/60"}`}>
-                   <div className="flex items-start gap-3"><button onClick={() => openSource(source.id)} className="flex min-w-0 flex-1 items-start gap-3 text-left"><FileText className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" /><span className="min-w-0"><span className="block truncate text-sm font-semibold">{source.title}</span><span className="mt-1 block text-xs text-slate-500">{(source.fileType || "text").toUpperCase()} · {formatBytes(source.fileSize)}{source.wordCount ? ` · ${source.wordCount.toLocaleString()} words` : ""}</span></span></button><Button aria-label={`Delete ${source.title}`} size="sm" variant="outline" onClick={() => deleteSource(source)} disabled={active} title={active ? "Cancel the active run before deleting" : "Delete document"} className="border-rose-400/40 bg-transparent text-rose-300 hover:bg-rose-400/10"><Trash2 className="mr-1 h-3.5 w-3.5" />Delete</Button></div>
+                    <div className="flex items-start gap-3"><div className="flex min-w-0 flex-1 items-start gap-3"><FileText className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" /><span className="min-w-0"><span className="block truncate text-sm font-semibold">{source.title}</span><span className="mt-1 block text-xs text-slate-500">{(source.fileType || "text").toUpperCase()} · {formatBytes(source.fileSize)}{source.wordCount ? ` · ${source.wordCount.toLocaleString()} words` : ""}</span><span className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => openSource(source.id)} className="h-7 border-cyan-300/50 bg-transparent text-cyan-100">Use as Target Document</Button><Button size="sm" variant="outline" onClick={() => { setRewriteContentSourceId(source.id); setFunctionType("rewrite"); }} className="h-7 border-violet-300/50 bg-transparent text-violet-100">Use as Content Source</Button></span></span></div><Button aria-label={`Delete ${source.title}`} size="sm" variant="outline" onClick={() => deleteSource(source)} disabled={active} title={active ? "This document is bound to an in-flight or retryable job" : "Delete document"} className="border-rose-400/40 bg-transparent text-rose-300 hover:bg-rose-400/10"><Trash2 className="mr-1 h-3.5 w-3.5" />Delete</Button></div>
                  </div>;
                })}
             </CardContent>
@@ -894,6 +932,23 @@ export default function SuperFunctionsPage() {
                        </button>
                     </div>
                       {functionType === "rewrite" && <div className="mt-4 space-y-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
+                        <div>
+                          <p className="text-sm font-semibold text-cyan-100">Target Document</p>
+                          <p className="mt-1 text-xs text-slate-400">{openDocument?.title || "Select a saved document"} · only the selected target sections are rewritten.</p>
+                        </div>
+                        <div className="border-t border-cyan-300/20 pt-4">
+                          <p className="text-sm font-semibold text-violet-100">Optional Content Source</p>
+                          <p className="mt-1 text-xs text-slate-400">Independent reference evidence saved in BIG DOCS. It may coexist with a style sample and is used only when your instructions request support, comparison, or dialogue.</p>
+                          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                            <select aria-label="Rewrite Content Source" value={rewriteContentSourceId} onChange={event => setRewriteContentSourceId(event.target.value)} className="h-10 min-w-0 flex-1 rounded-md border border-violet-300/40 bg-slate-950 px-3 text-sm text-white">
+                              <option value="">No Content Source</option>
+                              {sources.map(source => <option key={source.id} value={source.id} disabled={source.id === openSourceId}>{source.title}{source.id === openSourceId ? " (Target Document)" : ""}</option>)}
+                            </select>
+                            <Button type="button" variant="outline" disabled={rewriteContentUploading} onClick={() => rewriteContentFileRef.current?.click()} className="border-violet-300/60 bg-transparent text-violet-100"><CloudUpload className="mr-2 h-4 w-4" />Upload Content Source</Button>
+                            {rewriteContentSourceId && <Button type="button" variant="outline" onClick={() => setRewriteContentSourceId("")} className="border-slate-600 bg-transparent text-slate-200">Clear</Button>}
+                          </div>
+                          <p className="mt-2 text-xs text-slate-500">A Content Source bound to an in-flight or retryable Rewrite cannot be deleted; finish the run or exhaust its retries first.</p>
+                        </div>
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div><p className="text-sm font-semibold text-cyan-100">Rewrite instructions</p><p className="mt-1 text-xs text-slate-400">{rewriteInstructions.trim() || "Default: thorough section-by-section academic summary."}</p></div>
                           <Button type="button" variant="outline" onClick={() => setRewriteDialogOpen(true)} className="border-cyan-300/60 bg-transparent text-cyan-100"><Wand2 className="mr-2 h-4 w-4" />Specify how to rewrite</Button>

@@ -21,7 +21,9 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
   const [rewrittenContent, setRewrittenContent] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [styleSample, setStyleSample] = useState<File | null>(null);
+  const [contentSource, setContentSource] = useState<File | null>(null);
   const styleSampleInputRef = useRef<HTMLInputElement>(null);
+  const contentSourceInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
   // Clear rewritten content when modal opens to show fresh state
@@ -51,13 +53,14 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
         selectedText: selectedText || '',
         instructions: instructions.trim(), // Empty string triggers default summary behavior
       };
-      const requestOptions: RequestInit = styleSample
+      const requestOptions: RequestInit = styleSample || contentSource
         ? (() => {
             const formData = new FormData();
             formData.append('documentId', String(payload.documentId));
             formData.append('selectedText', payload.selectedText);
             formData.append('instructions', payload.instructions);
-            formData.append('styleSample', styleSample);
+            if (styleSample) formData.append('styleSample', styleSample);
+            if (contentSource) formData.append('contentSource', contentSource);
             return { method: 'POST', body: formData };
           })()
         : {
@@ -132,6 +135,42 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
     if (styleSampleInputRef.current) styleSampleInputRef.current.value = '';
   };
 
+  const handleContentSourceChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] || null;
+    if (!file) {
+      setContentSource(null);
+      return;
+    }
+    const allowedExtensions = ['.pdf', '.doc', '.docx', '.txt'];
+    const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+    if (!allowedExtensions.includes(extension)) {
+      event.target.value = '';
+      setContentSource(null);
+      toast({
+        title: "Invalid content source",
+        description: "Please select a PDF, DOC, DOCX, or TXT file.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      event.target.value = '';
+      setContentSource(null);
+      toast({
+        title: "Content source too large",
+        description: "Please select a content source smaller than 5 MB.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setContentSource(file);
+  };
+
+  const clearContentSource = () => {
+    setContentSource(null);
+    if (contentSourceInputRef.current) contentSourceInputRef.current.value = '';
+  };
+
   const handleCopyContent = () => {
     navigator.clipboard.writeText(rewrittenContent);
     toast({
@@ -195,12 +234,12 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
         </DialogHeader>
         
         <div className="flex-1 overflow-auto space-y-4">
-          {/* Content Source Indicator */}
+          {/* Rewrite Target Indicator */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-sm flex items-center gap-2">
                 <Wand2 className="w-4 h-4" />
-                Content Source
+                Rewrite Target
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -249,6 +288,31 @@ export default function RewriteModal({ isOpen, onClose, document, selectedText }
                   </p>
                   {styleSample && (
                     <Button type="button" variant="ghost" size="sm" onClick={clearStyleSample} disabled={isGenerating}>
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-md border border-amber-200 bg-amber-50/60 p-3">
+                <div className="mb-2 flex items-center gap-2">
+                  <Upload className="h-4 w-4 text-amber-700" />
+                  <span className="text-sm font-medium text-gray-900">Content Source</span>
+                  <span className="text-xs text-gray-500">(optional)</span>
+                </div>
+                <Input
+                  ref={contentSourceInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                  onChange={handleContentSourceChange}
+                  disabled={isGenerating}
+                  className="bg-white"
+                />
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <p className="text-xs text-gray-600">
+                    Upload reference evidence to use only when your rewrite instructions call for it.
+                  </p>
+                  {contentSource && (
+                    <Button type="button" variant="ghost" size="sm" onClick={clearContentSource} disabled={isGenerating}>
                       Remove
                     </Button>
                   )}

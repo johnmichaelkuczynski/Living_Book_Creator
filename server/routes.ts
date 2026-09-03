@@ -153,28 +153,29 @@ const upload = multer({
   }
 });
 
-const MAX_REWRITE_STYLE_SAMPLE_BYTES = 5 * 1024 * 1024;
-const MAX_REWRITE_STYLE_SAMPLE_TEXT_CHARS = 30000;
-const MIN_REWRITE_STYLE_SAMPLE_TEXT_CHARS = 50;
-const rewriteStyleSampleTypes: Record<string, Set<string>> = {
+const MAX_REWRITE_REFERENCE_BYTES = 5 * 1024 * 1024;
+const MAX_REWRITE_REFERENCE_TEXT_CHARS = 30000;
+const MIN_REWRITE_REFERENCE_TEXT_CHARS = 50;
+const rewriteReferenceTypes: Record<string, Set<string>> = {
   ".pdf": new Set(["application/pdf"]),
   ".doc": new Set(["application/msword"]),
   ".docx": new Set(["application/vnd.openxmlformats-officedocument.wordprocessingml.document"]),
   ".txt": new Set(["text/plain"]),
 };
-const rewriteStyleSampleUpload = multer({
+const rewriteReferenceUpload = multer({
   dest: "uploads/",
   limits: {
-    files: 1,
-    fileSize: MAX_REWRITE_STYLE_SAMPLE_BYTES,
+    files: 2,
+    fileSize: MAX_REWRITE_REFERENCE_BYTES,
     fields: 3,
     fieldSize: 256 * 1024,
   },
   fileFilter: (_req, file, cb) => {
     const extension = path.extname(file.originalname).toLowerCase();
-    const acceptedMimeTypes = rewriteStyleSampleTypes[extension];
+    const acceptedMimeTypes = rewriteReferenceTypes[extension];
     if (!acceptedMimeTypes?.has(file.mimetype.toLowerCase())) {
-      cb(new Error("Style sample must be a valid PDF, DOC, DOCX, or TXT file."));
+      const label = file.fieldname === "contentSource" ? "Content source" : "Style sample";
+      cb(new Error(`${label} must be a valid PDF, DOC, DOCX, or TXT file.`));
       return;
     }
     cb(null, true);
@@ -197,7 +198,7 @@ function plainTextFromExtractedDocument(content: string): string {
     .trim();
 }
 
-async function validateRewriteStyleSampleContents(file: Express.Multer.File): Promise<void> {
+async function validateRewriteReferenceContents(file: Express.Multer.File): Promise<void> {
   const buffer = await fs.readFile(file.path);
   const extension = path.extname(file.originalname).toLowerCase();
   const isPdf = buffer.subarray(0, 5).toString("ascii") === "%PDF-";
@@ -221,20 +222,24 @@ async function validateRewriteStyleSampleContents(file: Express.Multer.File): Pr
     || (extension === ".docx" && isZip)
     || (extension === ".txt" && isText);
   if (!valid) {
-    throw new Error("Style sample contents do not match its PDF, DOC, DOCX, or TXT file type.");
+    const label = file.fieldname === "contentSource" ? "Content source" : "Style sample";
+    throw new Error(`${label} contents do not match its PDF, DOC, DOCX, or TXT file type.`);
   }
 }
 
-function parseRewriteStyleSample(req: any, res: any, next: (error?: unknown) => void) {
+export function parseRewriteReferences(req: any, res: any, next: (error?: unknown) => void) {
   if (!req.is("multipart/form-data")) {
     next();
     return;
   }
-  rewriteStyleSampleUpload.single("styleSample")(req, res, (error: unknown) => {
+  rewriteReferenceUpload.fields([
+    { name: "styleSample", maxCount: 1 },
+    { name: "contentSource", maxCount: 1 },
+  ])(req, res, (error: unknown) => {
     if (error) {
       const message = error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE"
-        ? "Style sample exceeds the 5 MB limit."
-        : error instanceof Error ? error.message : "Style sample upload failed.";
+        ? "Rewrite reference file exceeds the 5 MB limit."
+        : error instanceof Error ? error.message : "Rewrite reference upload failed.";
       res.status(400).json({ error: message });
       return;
     }
@@ -3045,30 +3050,43 @@ Follow the custom instructions provided while creating an engaging conversation 
   });
 
   // Rewrite content based on selected text or document sections using strict outline pipeline
-  app.post("/api/rewrite-content", parseRewriteStyleSample, async (req, res) => {
+  app.post("/api/rewrite-content", parseRewriteReferences, async (req, res) => {
     try {
       const documentId = Number(req.body?.documentId);
       const selectedText = typeof req.body?.selectedText === "string" ? req.body.selectedText : "";
       const instructions = typeof req.body?.instructions === "string" ? req.body.instructions : "";
       let styleSample = "";
+      let contentSource = "";
+      const rewriteFiles = (req.files || {}) as Record<string, Express.Multer.File[]>;
+      const styleSampleFile = rewriteFiles.styleSample?.[0];
+      const contentSourceFile = rewriteFiles.contentSource?.[0];
 
-      if (req.file) {
+      const extractRewriteReference = async (
+        file: Express.Multer.File,
+        label: "Style sample" | "Content source",
+      ): Promise<string> => {
+        await validateRewriteReferenceContents(file);
+        const extracted = await extractTextFromDocument(file.path, file.mimetype);
+        let plainText = plainTextFromExtractedDocument(extracted);
+        if (/PDF Processing Error:/i.test(plainText)) {
+          throw new Error(`Readable text could not be extracted from the PDF ${label.toLowerCase()}.`);
+        }
+        if (plainText.length < MIN_REWRITE_REFERENCE_TEXT_CHARS) {
+          throw new Error(`${label} does not contain enough readable text.`);
+        }
+        if (plainText.length > MAX_REWRITE_REFERENCE_TEXT_CHARS) {
+          plainText = plainText.slice(0, MAX_REWRITE_REFERENCE_TEXT_CHARS);
+        }
+        return plainText;
+      };
+
+      if (styleSampleFile || contentSourceFile) {
         try {
-          await validateRewriteStyleSampleContents(req.file);
-          const extractedStyleSample = await extractTextFromDocument(req.file.path, req.file.mimetype);
-          styleSample = plainTextFromExtractedDocument(extractedStyleSample);
-          if (/PDF Processing Error:/i.test(styleSample)) {
-            throw new Error("Readable text could not be extracted from the PDF style sample.");
-          }
-          if (styleSample.length < MIN_REWRITE_STYLE_SAMPLE_TEXT_CHARS) {
-            throw new Error("Style sample does not contain enough readable text.");
-          }
-          if (styleSample.length > MAX_REWRITE_STYLE_SAMPLE_TEXT_CHARS) {
-            styleSample = styleSample.slice(0, MAX_REWRITE_STYLE_SAMPLE_TEXT_CHARS);
-          }
+          if (styleSampleFile) styleSample = await extractRewriteReference(styleSampleFile, "Style sample");
+          if (contentSourceFile) contentSource = await extractRewriteReference(contentSourceFile, "Content source");
         } catch (error) {
           return res.status(400).json({
-            error: error instanceof Error ? error.message : "Style sample could not be processed.",
+            error: error instanceof Error ? error.message : "Rewrite reference could not be processed.",
           });
         }
       }
@@ -3096,7 +3114,7 @@ Follow the custom instructions provided while creating an engaging conversation 
       console.log(`🔄 REWRITE REQUEST (Outline-Aware) - Instructions: "${instructions.substring(0, 100)}...", Content length: ${contentToRewrite.length}`);
       
       // Use the new outline-aware rewrite function
-      const rewrittenContent = await rewriteText(contentToRewrite, instructions.trim(), styleSample);
+      const rewrittenContent = await rewriteText(contentToRewrite, instructions.trim(), styleSample, contentSource);
       
       // Clean the response of any markdown formatting
       const cleanedRewrittenContent = removeMarkupSymbols(rewrittenContent);
@@ -3111,9 +3129,9 @@ Follow the custom instructions provided while creating an engaging conversation 
         error: error instanceof Error ? error.message : "Failed to rewrite content" 
       });
     } finally {
-      if (req.file?.path) {
-        await fs.unlink(req.file.path).catch(() => {});
-      }
+      const rewriteFiles = (req.files || {}) as Record<string, Express.Multer.File[]>;
+      const uploadedFiles = Object.values(rewriteFiles).flat();
+      await Promise.all(uploadedFiles.map(file => fs.unlink(file.path).catch(() => {})));
     }
   });
 
