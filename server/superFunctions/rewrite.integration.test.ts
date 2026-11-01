@@ -11,6 +11,7 @@ import {
   registerSuperFunctionsTractatusRoutes,
   rewriteCheckpointHash,
   rewriteEvidenceIdentity,
+  rewriteLengthRatio,
   selectRewriteContentEvidence,
 } from "./tractatus";
 
@@ -72,8 +73,8 @@ function checkpoint(index: number, text: string) {
 try {
   await db.query(
     `INSERT INTO super_sources(
-      id,owner_hash,filename,mime_type,file_size,normalized_text,original_hash,source_hash,word_count
-    ) VALUES($1,$2,'rewrite-test.txt','text/plain',1,'source',$3,$4,2)`,
+      id,owner_hash,filename,mime_type,file_size,normalized_text,original_hash,source_hash,word_count,page_count,page_count_is_estimate
+    ) VALUES($1,$2,'rewrite-test.txt','text/plain',1,'source',$3,$4,2,200,false)`,
     [sourceId, ownerHash, crypto.randomUUID(), crypto.randomUUID()],
   );
   for (const chunk of chunks) {
@@ -113,6 +114,32 @@ try {
   assert.deepEqual(created.job.functionOptions, { customInstructions });
   assert.deepEqual(created.job.selectedChunkIds, [chunks[0].id, chunks[1].id]);
   jobId = created.job.id;
+  const partialConcise = await fetch(`${apiBase}/jobs`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      sourceId, chunkIds: [chunks[0].id], functionType: "rewrite",
+      functionOptions: { conciseRewrite: true },
+    }),
+  });
+  assert.equal(partialConcise.status, 400, "Concise Rewrite must reject a partial-book selection");
+  const conciseCreate = await fetch(`${apiBase}/jobs`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      sourceId, chunkIds: chunks.map(chunk => chunk.id), functionType: "rewrite",
+      functionOptions: { conciseRewrite: true, customInstructions: "Keep the author's technical terminology." },
+    }),
+  });
+  assert.equal(conciseCreate.status, 201);
+  const conciseCreated = await conciseCreate.json() as any;
+  assert.equal(conciseCreated.job.functionOptions.conciseRewrite, true);
+  assert.equal(conciseCreated.job.functionOptions.pageCount, 200);
+  assert.equal(conciseCreated.job.functionOptions.pageCountIsEstimate, false);
+  assert.equal(conciseCreated.job.functionOptions.compressionFactor, 10);
+  assert.equal(conciseCreated.job.functionOptions.targetPages, 20);
+  assert.equal(rewriteLengthRatio(conciseCreated.job.functionOptions.customInstructions), 0.1);
+  assert.match(conciseCreated.job.functionOptions.customInstructions, /complete source book, not a general summary/);
   const foreignContent = await fetch(`${apiBase}/jobs`, {
     method: "POST", headers: { authorization: `Bearer ${"b".repeat(64)}`, "content-type": "application/json" },
     body: JSON.stringify({ sourceId, chunkIds: [chunks[0].id], functionType: "rewrite", contentSourceId }),

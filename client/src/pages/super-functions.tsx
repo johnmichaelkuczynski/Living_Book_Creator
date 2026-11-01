@@ -29,6 +29,8 @@ type Source = {
   mimeType?: string;
   fileSize?: number;
   wordCount?: number;
+  pageCount?: number;
+  pageCountIsEstimate?: boolean;
   createdAt?: string;
 };
 type RewriteStyleSample = {
@@ -69,7 +71,15 @@ type Job = {
   totalWordCount?: number;
   completedSectionCount?: number;
   functionType?: "tractatus" | "study-guide" | "podcast" | "rewrite" | "positions";
-  functionOptions?: { mode?: PodcastMode; customInstructions?: string };
+  functionOptions?: {
+    mode?: PodcastMode;
+    customInstructions?: string;
+    conciseRewrite?: boolean;
+    compressionFactor?: number;
+    pageCount?: number;
+    pageCountIsEstimate?: boolean;
+    targetPages?: number;
+  };
   contentSource?: { id: string; filename: string; canonicalHash?: string; chunks?: { ordinal: number; contentHash: string }[] } | null;
 };
 type PodcastMode = "normal-single" | "normal-dialogue" | "custom-single" | "custom-dialogue";
@@ -225,8 +235,12 @@ function readable(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function functionLabel(type?: Job["functionType"]) {
-  return type === "study-guide" ? "Study Guide" : type === "podcast" ? "Podcast Series" : type === "rewrite" ? "Rewrite" : type === "positions" ? "Positions" : "Tractatus Tree";
+function functionLabel(type?: Job["functionType"] | "concise-rewrite", conciseRewrite = false) {
+  return conciseRewrite || type === "concise-rewrite" ? "Concise Rewrite" : type === "study-guide" ? "Study Guide" : type === "podcast" ? "Podcast Series" : type === "rewrite" ? "Rewrite" : type === "positions" ? "Positions" : "Tractatus Tree";
+}
+
+function conciseFactorForPages(pageCount: number) {
+  return pageCount < 50 ? 5 : pageCount <= 200 ? 10 : 20;
 }
 
 function sourceDto(value: Record<string, unknown>): Source {
@@ -238,6 +252,10 @@ function sourceDto(value: Record<string, unknown>): Source {
     mimeType: String(value.mimeType || value.mime_type || ""),
     fileSize: Number(value.fileSize || value.file_size || 0),
     wordCount: Number(value.wordCount || value.word_count || 0),
+    pageCount: Number(value.pageCount || value.page_count || Math.max(1, Math.ceil(Number(value.wordCount || value.word_count || 0) / 500))),
+    pageCountIsEstimate: value.pageCountIsEstimate == null
+      ? (value.page_count_is_estimate == null ? true : Boolean(value.page_count_is_estimate))
+      : Boolean(value.pageCountIsEstimate),
     createdAt: String(value.createdAt || value.created_at || ""),
   };
 }
@@ -283,7 +301,7 @@ export default function SuperFunctionsPage() {
   const [chunksLoading, setChunksLoading] = useState(false);
   const [sectionPage, setSectionPage] = useState(0);
   const [sectionRange, setSectionRange] = useState("");
-  const [functionType, setFunctionType] = useState<"tractatus" | "study-guide" | "podcast" | "rewrite" | "positions">("tractatus");
+  const [functionType, setFunctionType] = useState<"tractatus" | "study-guide" | "podcast" | "rewrite" | "concise-rewrite" | "positions">("tractatus");
   const [podcastMode, setPodcastMode] = useState<PodcastMode>("normal-single");
   const [podcastInstructions, setPodcastInstructions] = useState("");
   const [rewriteInstructions, setRewriteInstructions] = useState("");
@@ -663,7 +681,8 @@ export default function SuperFunctionsPage() {
 
   const start = async (sourceId: string) => {
     if (selectedChunkIds.size === 0 || sourceId !== openSourceId) return;
-    if (functionType === "rewrite" && rewriteContentSourceId === sourceId) {
+    const conciseRewrite = functionType === "concise-rewrite";
+    if ((functionType === "rewrite" || conciseRewrite) && rewriteContentSourceId === sourceId) {
       setError("Content Source must be different from the Target Document.");
       return;
     }
@@ -678,24 +697,27 @@ export default function SuperFunctionsPage() {
         method: "POST",
         body: JSON.stringify({
           sourceId,
-          chunkIds: chunks.filter((chunk) => selectedChunkIds.has(chunk.id)).map((chunk) => chunk.id),
-          functionType,
+          chunkIds: (conciseRewrite ? chunks : chunks.filter((chunk) => selectedChunkIds.has(chunk.id))).map((chunk) => chunk.id),
+          functionType: conciseRewrite ? "rewrite" : functionType,
           functionOptions: functionType === "podcast" ? {
             mode: podcastMode,
             customInstructions: podcastInstructions.trim(),
-          } : functionType === "rewrite" ? {
+          } : functionType === "rewrite" || conciseRewrite ? {
             customInstructions: rewriteInstructions.trim(),
+            ...(conciseRewrite ? { conciseRewrite: true } : {}),
             ...(rewriteStyleSampleId ? { styleSampleId: rewriteStyleSampleId } : {}),
           } : undefined,
-          ...(functionType === "rewrite" && rewriteContentSourceId ? { contentSourceId: rewriteContentSourceId } : {}),
+          ...((functionType === "rewrite" || conciseRewrite) && rewriteContentSourceId ? { contentSourceId: rewriteContentSourceId } : {}),
         }),
       });
       setJobs((current) => [result.job, ...current.filter((job) => job.id !== result.job.id)]);
       setLevel(1);
       await selectJob(result.job.id);
       toast({
-        title: `${functionLabel(functionType)} queued`,
-        description: `${selectedChunkIds.size.toLocaleString()} selected sections will be processed.`,
+        title: `${conciseRewrite ? "Concise Rewrite" : functionLabel(functionType)} queued`,
+        description: conciseRewrite
+          ? `The complete ${sources.find(source => source.id === sourceId)?.title || "book"} will be rewritten section by section.`
+          : `${selectedChunkIds.size.toLocaleString()} selected sections will be processed.`,
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not start the run.");
@@ -781,6 +803,9 @@ export default function SuperFunctionsPage() {
   const sectionPageCount = Math.max(1, Math.ceil(chunks.length / SECTION_PAGE_SIZE));
   const visibleChunks = chunks.slice(sectionPage * SECTION_PAGE_SIZE, (sectionPage + 1) * SECTION_PAGE_SIZE);
   const openDocument = sources.find((source) => source.id === openSourceId);
+  const concisePageCount = Math.max(1, openDocument?.pageCount || Math.ceil((openDocument?.wordCount || selectedWords) / 500));
+  const conciseFactor = conciseFactorForPages(concisePageCount);
+  const conciseTargetPages = Math.max(1, Math.round(concisePageCount / conciseFactor));
   const selectSectionRange = () => {
     const match = sectionRange.trim().replace(/[–—]/g, "-").match(/^(\d+)\s*-\s*(\d+)$/);
     if (!match) {
@@ -805,7 +830,7 @@ export default function SuperFunctionsPage() {
     const output = positionsText || rewriteText || podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
     if (!output) return;
     await navigator.clipboard.writeText(output);
-    toast({ title: positionsText ? "Positions copied" : rewriteText ? "Rewrite copied" : podcastScript ? "Podcast script copied" : studyGuideText ? "Study Guide copied" : treeIsPartial ? "Partial tree copied" : "Final tree copied" });
+    toast({ title: positionsText ? "Positions copied" : rewriteText ? `${functionLabel(detail?.functionType, detail?.functionOptions?.conciseRewrite)} copied` : podcastScript ? "Podcast script copied" : studyGuideText ? "Study Guide copied" : treeIsPartial ? "Partial tree copied" : "Final tree copied" });
   };
   const download = () => {
     const output = positionsText || rewriteText || podcastScript || studyGuideText || (tree ? formatTree(tree) : "");
@@ -816,7 +841,7 @@ export default function SuperFunctionsPage() {
     anchor.download = positionsText
       ? `${(detail?.source?.filename || detail?.source?.title || "big-doc").replace(/\.[^.]+$/, "").replace(/\W+/g, "-").toLowerCase()}-positions.txt`
       : rewriteText
-      ? `${(detail?.source?.filename || detail?.source?.title || "big-doc").replace(/\.[^.]+$/, "").replace(/\W+/g, "-").toLowerCase()}-rewrite.txt`
+      ? `${(detail?.source?.filename || detail?.source?.title || "big-doc").replace(/\.[^.]+$/, "").replace(/\W+/g, "-").toLowerCase()}-${detail?.functionOptions?.conciseRewrite ? "concise-rewrite" : "rewrite"}.txt`
       : podcastScript
       ? `${(detail?.source?.title || "big-doc").replace(/\W+/g, "-").toLowerCase()}-podcast-script.txt`
       : studyGuideText
@@ -900,8 +925,8 @@ export default function SuperFunctionsPage() {
          {openSourceId && <Card className="mt-6 border-cyan-400/30 bg-slate-900 text-slate-100">
            <CardHeader className="border-b border-slate-700">
              <div className="flex flex-wrap items-start justify-between gap-4">
-               <div><div className="flex flex-wrap items-center gap-3"><CardTitle className="text-xl">Sections in {openDocument?.title || "document"}</CardTitle>{!chunksLoading && <span className="rounded-full border border-cyan-300/40 bg-cyan-300/10 px-3 py-1 text-sm font-bold text-cyan-200">{chunks.length.toLocaleString()} sections</span>}</div><p className="mt-1 text-sm text-slate-400">Select any sections, in any combination, then process only those sections.</p></div>
-               {!chunksLoading && <div className="flex flex-wrap items-center gap-2"><span className="mr-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Selection</span><Button size="sm" variant="outline" onClick={() => setSelectedChunkIds(new Set(chunks.map((chunk) => chunk.id)))} className="border-slate-600 bg-transparent">Select all {chunks.length.toLocaleString()}</Button><Button size="sm" variant="outline" onClick={() => setSelectedChunkIds(new Set())} className="border-slate-600 bg-transparent">Clear all</Button></div>}
+              <div><div className="flex flex-wrap items-center gap-3"><CardTitle className="text-xl">Sections in {openDocument?.title || "document"}</CardTitle>{!chunksLoading && <span className="rounded-full border border-cyan-300/40 bg-cyan-300/10 px-3 py-1 text-sm font-bold text-cyan-200">{chunks.length.toLocaleString()} sections</span>}</div><p className="mt-1 text-sm text-slate-400">{functionType === "concise-rewrite" ? "Concise Rewrite always processes the complete book." : "Select any sections, in any combination, then process only those sections."}</p></div>
+                {!chunksLoading && <div className="flex flex-wrap items-center gap-2"><span className="mr-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Selection</span><Button size="sm" variant="outline" onClick={() => setSelectedChunkIds(new Set(chunks.map((chunk) => chunk.id)))} disabled={functionType === "concise-rewrite"} className="border-slate-600 bg-transparent">Select all {chunks.length.toLocaleString()}</Button><Button size="sm" variant="outline" onClick={() => setSelectedChunkIds(new Set())} disabled={functionType === "concise-rewrite"} className="border-slate-600 bg-transparent">Clear all</Button></div>}
              </div>
            </CardHeader>
            <CardContent className="p-5">
@@ -909,7 +934,7 @@ export default function SuperFunctionsPage() {
                 <>{chunks.length === 0 ? <p className="rounded-lg border border-dashed border-slate-700 p-7 text-center text-sm text-slate-500">No sections were found in this document.</p> : <div className="space-y-2">
                   <div className="mb-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
                     <p className="text-sm font-semibold text-cyan-100">Choose a BIG DOC function</p>
-                     <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                       <button type="button" onClick={() => setFunctionType("tractatus")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "tractatus" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
                         <span className="block font-semibold">Tractatus Tree</span>
                         <span className="mt-1 block text-xs opacity-75">Build a six-level assertion hierarchy.</span>
@@ -926,15 +951,26 @@ export default function SuperFunctionsPage() {
                         <span className="block font-semibold">Rewrite</span>
                         <span className="mt-1 block text-xs opacity-75">Rewrite or summarize the selected sections.</span>
                       </button>
+                       <button type="button" onClick={() => {
+                         setFunctionType("concise-rewrite");
+                         setSelectedChunkIds(new Set(chunks.map(chunk => chunk.id)));
+                         setRewriteDialogOpen(true);
+                       }} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "concise-rewrite" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
+                         <span className="block font-semibold">Concise Rewrite</span>
+                         <span className="mt-1 block text-xs opacity-75">Rewrite the whole book at a page-based target length.</span>
+                       </button>
                        <button type="button" onClick={() => setFunctionType("positions")} className={`rounded-md border px-4 py-3 text-left text-sm transition-colors ${functionType === "positions" ? "border-cyan-300 bg-cyan-300/15 text-white" : "border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500"}`}>
                          <span className="block font-semibold">Positions</span>
                          <span className="mt-1 block text-xs opacity-75">Extract every attributed position in source order.</span>
                        </button>
                     </div>
-                      {functionType === "rewrite" && <div className="mt-4 space-y-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
+                     {(functionType === "rewrite" || functionType === "concise-rewrite") && <div className="mt-4 space-y-4 rounded-lg border border-cyan-300/30 bg-cyan-300/10 p-4">
                         <div>
-                          <p className="text-sm font-semibold text-cyan-100">Target Document</p>
-                          <p className="mt-1 text-xs text-slate-400">{openDocument?.title || "Select a saved document"} · only the selected target sections are rewritten.</p>
+                           <p className="text-sm font-semibold text-cyan-100">Target Document</p>
+                           <p className="mt-1 text-xs text-slate-400">{openDocument?.title || "Select a saved document"} · {functionType === "concise-rewrite" ? "the complete book is rewritten, preserving its chapter sequence and essential detail." : "only the selected target sections are rewritten."}</p>
+                           {functionType === "concise-rewrite" && <p className="mt-2 text-sm font-semibold text-cyan-200">
+                             {openDocument?.pageCountIsEstimate ? "Estimated" : "Detected"} {concisePageCount.toLocaleString()} pages · {conciseFactor}:1 compression · target about {conciseTargetPages.toLocaleString()} pages
+                           </p>}
                         </div>
                         <div className="border-t border-cyan-300/20 pt-4">
                           <p className="text-sm font-semibold text-violet-100">Optional Content Source</p>
@@ -1011,7 +1047,7 @@ export default function SuperFunctionsPage() {
                     </div>
                   </form>
                   {visibleChunks.map((chunk) => <label key={chunk.id} className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${selectedChunkIds.has(chunk.id) ? "border-cyan-300/60 bg-cyan-300/10" : "border-slate-700 bg-slate-950/50 hover:border-slate-500"}`}>
-                   <input type="checkbox" checked={selectedChunkIds.has(chunk.id)} onChange={() => setSelectedChunkIds((current) => { const next = new Set(current); if (next.has(chunk.id)) next.delete(chunk.id); else next.add(chunk.id); return next; })} className="mt-1 h-4 w-4 accent-cyan-300" />
+                   <input type="checkbox" checked={selectedChunkIds.has(chunk.id)} disabled={functionType === "concise-rewrite"} onChange={() => setSelectedChunkIds((current) => { const next = new Set(current); if (next.has(chunk.id)) next.delete(chunk.id); else next.add(chunk.id); return next; })} className="mt-1 h-4 w-4 accent-cyan-300" />
                     <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline justify-between gap-2"><span className="font-mono text-xs font-bold uppercase tracking-wider text-cyan-300">Section {chunk.ordinal + 1}</span><span className="text-xs text-slate-500">{chunk.wordCount.toLocaleString()} words</span></span><span className="mt-1 block text-sm leading-6 text-slate-300">{chunk.preview || "No preview available."}</span></span>
                  </label>)}
                   {sectionPageCount > 1 && <div className="flex items-center justify-between gap-3 pt-2">
@@ -1020,7 +1056,7 @@ export default function SuperFunctionsPage() {
                     <Button variant="outline" disabled={sectionPage >= sectionPageCount - 1} onClick={() => setSectionPage(page => Math.min(sectionPageCount - 1, page + 1))} className="border-slate-600 bg-transparent text-slate-300">Next sections</Button>
                   </div>}
                </div>}
-                 <div className="mt-5 flex flex-col gap-4 rounded-xl border border-cyan-300/30 bg-cyan-300/10 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-lg font-bold text-cyan-100">Selected {selectedChunkIds.size.toLocaleString()} of {chunks.length.toLocaleString()} sections</p><p className="mt-1 text-xs text-slate-400">{selectedWords.toLocaleString()} selected words · {functionLabel(functionType)}</p></div><Button onClick={() => openSourceId && start(openSourceId)} disabled={working || chunksLoading || selectedChunkIds.size === 0 || (functionType === "podcast" && podcastMode.startsWith("custom-") && !podcastInstructions.trim())} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-2 h-4 w-4" />Create {functionLabel(functionType)}</Button></div></>}
+                 <div className="mt-5 flex flex-col gap-4 rounded-xl border border-cyan-300/30 bg-cyan-300/10 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-lg font-bold text-cyan-100">{functionType === "concise-rewrite" ? `Complete book · ${chunks.length.toLocaleString()} sections` : `Selected ${selectedChunkIds.size.toLocaleString()} of ${chunks.length.toLocaleString()} sections`}</p><p className="mt-1 text-xs text-slate-400">{functionType === "concise-rewrite" ? `${openDocument?.wordCount?.toLocaleString() || selectedWords.toLocaleString()} source words · ${conciseFactor}:1 target compression` : `${selectedWords.toLocaleString()} selected words · ${functionLabel(functionType)}`}</p></div><Button onClick={() => openSourceId && start(openSourceId)} disabled={working || chunksLoading || selectedChunkIds.size === 0 || (functionType === "podcast" && podcastMode.startsWith("custom-") && !podcastInstructions.trim())} className="bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="mr-2 h-4 w-4" />Create {functionLabel(functionType)}</Button></div></>}
            </CardContent>
          </Card>}
 
@@ -1028,7 +1064,7 @@ export default function SuperFunctionsPage() {
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-lg"><History className="h-5 w-5 text-cyan-300" />Runs</CardTitle><button aria-label="Refresh lists" onClick={() => loadWorkspace().catch((cause) => setError(cause instanceof Error ? cause.message : "Refresh failed."))}><RefreshCw className="h-4 w-4 text-slate-400 hover:text-cyan-300" /></button></CardHeader>
             <CardContent className="max-h-[650px] space-y-2 overflow-y-auto">
-               {!jobs.length ? <p className="text-sm text-slate-500">No runs yet.</p> : jobs.map((job) => <button key={job.id} onClick={() => selectJob(job.id)} className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left ${detail?.id === job.id ? "border-cyan-300 bg-cyan-300/10" : "border-slate-700 bg-slate-950/60 hover:border-slate-500"}`}><span className={`h-2.5 w-2.5 rounded-full ${job.status === "completed" ? "bg-emerald-400" : job.status === "failed" ? "bg-rose-400" : job.status === "paused" ? "bg-amber-300" : job.status === "cancelled" ? "bg-slate-500" : "bg-cyan-300"}`} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{sourceName(job)}</p><p className="mt-1 text-xs capitalize text-slate-500">{functionLabel(job.functionType)} · {job.status} · {phaseLabels[job.phase || ""] || job.phase || "waiting"}</p></div><ChevronRight className="h-4 w-4 text-slate-600" /></button>)}
+                {!jobs.length ? <p className="text-sm text-slate-500">No runs yet.</p> : jobs.map((job) => <button key={job.id} onClick={() => selectJob(job.id)} className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left ${detail?.id === job.id ? "border-cyan-300 bg-cyan-300/10" : "border-slate-700 bg-slate-950/60 hover:border-slate-500"}`}><span className={`h-2.5 w-2.5 rounded-full ${job.status === "completed" ? "bg-emerald-400" : job.status === "failed" ? "bg-rose-400" : job.status === "paused" ? "bg-amber-300" : job.status === "cancelled" ? "bg-slate-500" : "bg-cyan-300"}`} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{sourceName(job)}</p><p className="mt-1 text-xs capitalize text-slate-500">{functionLabel(job.functionType, job.functionOptions?.conciseRewrite)} · {job.status} · {phaseLabels[job.phase || ""] || job.phase || "waiting"}</p></div><ChevronRight className="h-4 w-4 text-slate-600" /></button>)}
             </CardContent>
           </Card>
 
@@ -1044,7 +1080,7 @@ export default function SuperFunctionsPage() {
             </CardHeader>
             <CardContent className="p-5">
               {!detail ? <div className="flex min-h-[500px] flex-col items-center justify-center text-center text-slate-500"><GitBranch className="mb-4 h-9 w-9 text-slate-700" /><p>Select a run or process a document.</p></div> : <>
-                 <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold text-white">{detail.document?.title || detail.source?.title || sourceName(detail)}</h2><p className="mt-1 text-xs uppercase tracking-[.18em] text-slate-500">{functionLabel(detail.functionType)} · {detail.status}</p></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">{phaseLabels[detail.phase || detail.status] || detail.phase || detail.status}</span></div>
+                  <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold text-white">{detail.document?.title || detail.source?.title || sourceName(detail)}</h2><p className="mt-1 text-xs uppercase tracking-[.18em] text-slate-500">{functionLabel(detail.functionType, detail.functionOptions?.conciseRewrite)} · {detail.status}</p></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">{phaseLabels[detail.phase || detail.status] || detail.phase || detail.status}</span></div>
                  {(detail.selectedChunkCount !== undefined || detail.selectedWordCount !== undefined) && <div className="mb-5 flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-4 py-3 text-sm"><span><strong className="text-cyan-200">{(detail.selectedChunkCount || 0).toLocaleString()}</strong> selected sections</span><span><strong className="text-cyan-200">{(detail.selectedWordCount || 0).toLocaleString()}</strong> selected words</span>{detail.totalChunkCount !== undefined && <span className="text-slate-500">{detail.totalChunkCount.toLocaleString()} sections in document</span>}</div>}
                 <div className="mb-5 rounded-lg border border-slate-700 bg-slate-950/70 p-4"><div className="mb-2 flex justify-between gap-4 text-sm"><span className="truncate text-slate-300">{detail.currentItem || (detail.status === "paused" ? "Checkpoint saved" : "Waiting for the next item…")}</span><span className="font-mono text-cyan-300">{Math.round(progress)}%</span></div><Progress value={progress} className="h-2 bg-slate-800" /><div className="mt-3 grid grid-cols-6 gap-1 text-center text-[9px] uppercase tracking-wide text-slate-600">{phases.map((phase) => <span key={phase} className={detail.phase === phase ? "font-bold text-cyan-300" : ""}>{phase.slice(0, 5)}</span>)}</div>{detail.progressTotal !== undefined && <p className="mt-2 text-xs text-slate-500">{detail.progressCompleted || 0} of {detail.progressTotal} items</p>}</div>
 
@@ -1060,10 +1096,10 @@ export default function SuperFunctionsPage() {
                     <article className="max-h-[520px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-950/60 p-5 font-mono text-[14px] leading-7 text-slate-200">{positionsText}</article>
                    </> : rewriteText ? <>
                    <div className={`mb-4 rounded-lg border p-4 ${detail.rewrite?.resultStatus === "final" ? "border-emerald-400/30 bg-emerald-400/10" : "border-amber-300/40 bg-amber-300/10"}`}>
-                     <p className={`font-bold ${detail.rewrite?.resultStatus === "final" ? "text-emerald-200" : "text-amber-100"}`}>{detail.rewrite?.resultStatus === "final" ? "Complete Rewrite" : "Partial Rewrite available now"}</p>
+                      <p className={`font-bold ${detail.rewrite?.resultStatus === "final" ? "text-emerald-200" : "text-amber-100"}`}>{detail.rewrite?.resultStatus === "final" ? `Complete ${functionLabel(detail.functionType, detail.functionOptions?.conciseRewrite)}` : `Partial ${functionLabel(detail.functionType, detail.functionOptions?.conciseRewrite)} available now`}</p>
                      <p className="mt-1 text-sm text-slate-300">{(detail.rewrite?.completedSectionCount || detail.completedSectionCount || 0).toLocaleString()} of {(detail.selectedChunkCount || detail.selectedChunkIds?.length || 0).toLocaleString()} selected sections completed{detail.rewrite?.resultStatus === "final" ? "." : ". This saved output remains available if processing stops."}</p>
                    </div>
-                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy {detail.rewrite?.resultStatus === "final" ? "all" : "partial"}</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download {detail.rewrite?.resultStatus === "final" ? "TXT" : "partial TXT"}</Button></div><span className="text-xs text-slate-500">BIG DOC Rewrite</span></div>
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={copy} className="border-slate-600 bg-transparent"><Copy className="mr-1 h-3.5 w-3.5" />Copy {detail.rewrite?.resultStatus === "final" ? "all" : "partial"}</Button><Button size="sm" variant="outline" onClick={download} className="border-slate-600 bg-transparent"><Download className="mr-1 h-3.5 w-3.5" />Download {detail.rewrite?.resultStatus === "final" ? "TXT" : "partial TXT"}</Button></div><span className="text-xs text-slate-500">BIG DOC {functionLabel(detail.functionType, detail.functionOptions?.conciseRewrite)}</span></div>
                    <article className="max-h-[520px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-950/60 p-5 text-[15px] leading-7 text-slate-200">{rewriteText}</article>
                   </> : tree ? <>
                   <div className={`mb-4 rounded-lg border p-4 ${treeIsPartial ? "border-amber-300/40 bg-amber-300/10" : "border-emerald-400/30 bg-emerald-400/10"}`}>
@@ -1108,28 +1144,33 @@ export default function SuperFunctionsPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-xl">
               <FileEdit className="h-5 w-5" />
-              Rewrite Content
+              {functionType === "concise-rewrite" ? "Concise Rewrite" : "Rewrite Content"}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="rounded-lg border border-gray-200 p-5">
               <p className="flex items-center gap-2 text-sm font-semibold"><Wand2 className="h-4 w-4" />Content Source</p>
               <div className="mt-3 rounded-md bg-gray-50 p-3">
-                <p className="text-sm font-medium">{selectedChunkIds.size.toLocaleString()} selected section{selectedChunkIds.size === 1 ? "" : "s"} · {selectedWords.toLocaleString()} words</p>
+                <p className="text-sm font-medium">{functionType === "concise-rewrite" ? `Complete book · ${chunks.length.toLocaleString()} sections · ${(openDocument?.wordCount || selectedWords).toLocaleString()} words` : `${selectedChunkIds.size.toLocaleString()} selected section${selectedChunkIds.size === 1 ? "" : "s"} · ${selectedWords.toLocaleString()} words`}</p>
                 <p className="mt-1 text-xs text-gray-500">{openDocument?.title || "BIG DOC"}</p>
+                {functionType === "concise-rewrite" && <p className="mt-2 text-sm font-semibold text-blue-700">{openDocument?.pageCountIsEstimate ? "Estimated" : "Detected"} {concisePageCount.toLocaleString()} pages · {conciseFactor}:1 compression · about {conciseTargetPages.toLocaleString()} output pages</p>}
               </div>
             </div>
             <div className="rounded-lg border border-gray-200 p-5">
-              <label htmlFor="big-doc-rewrite-instructions" className="text-sm font-semibold">Rewrite Instructions</label>
+              <label htmlFor="big-doc-rewrite-instructions" className="text-sm font-semibold">{functionType === "concise-rewrite" ? "Optional additional directions" : "Rewrite Instructions"}</label>
               <Textarea
                 id="big-doc-rewrite-instructions"
                 autoFocus
                 value={rewriteInstructions}
                 onChange={(event) => setRewriteInstructions(event.target.value)}
-                placeholder="Describe how you want the selected sections rewritten. Example: “Make this more concise and academic,” “Rewrite in simple language for beginners,” or “Convert to bullet points.”"
+                placeholder={functionType === "concise-rewrite"
+                  ? "Add optional guidance. The complete book and target compression will still be preserved."
+                  : "Describe how you want the selected sections rewritten. Example: “Make this more concise and academic,” “Rewrite in simple language for beginners,” or “Convert to bullet points.”"}
                 className="mt-3 min-h-32 resize-y border-gray-300 bg-white text-gray-900 placeholder:text-gray-500"
               />
-              <p className="mt-3 text-xs text-gray-500">Leave blank for a thorough section-by-section academic summary that preserves key arguments, examples, and logical flow.</p>
+              <p className="mt-3 text-xs text-gray-500">{functionType === "concise-rewrite"
+                ? "The rewrite keeps the book's chapter sequence, key arguments, essential evidence, definitions, qualifications, and conclusions while removing repetition and padding. It is not a general summary."
+                : "Leave blank for a thorough section-by-section academic summary that preserves key arguments, examples, and logical flow."}</p>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
               <Button type="button" variant="outline" onClick={() => setRewriteDialogOpen(false)}>Close</Button>
@@ -1144,7 +1185,7 @@ export default function SuperFunctionsPage() {
                 className="bg-blue-600 text-white hover:bg-blue-700"
               >
                 {working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wand2 className="mr-2 h-4 w-4" />}
-                Start Rewrite
+                {functionType === "concise-rewrite" ? "Start Concise Rewrite" : "Start Rewrite"}
               </Button>
             </div>
           </div>

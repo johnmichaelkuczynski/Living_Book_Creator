@@ -21,7 +21,7 @@ export default function DialecticalAnalysisModal({
 
   const handleCopy = async () => {
     if (!content) return;
-    const cleanContent = content.split('\n').map(line => removeMarkdown(line)).join('\n');
+    const cleanContent = content.split('\n').map(line => line.startsWith('> ') ? line.slice(2) : removeMarkdown(line)).join('\n');
     await navigator.clipboard.writeText(cleanContent);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -38,7 +38,7 @@ export default function DialecticalAnalysisModal({
       .trim();
   };
 
-  const cleanContent = content.split('\n').map(line => removeMarkdown(line)).join('\n');
+  const cleanContent = content.split('\n').map(line => line.startsWith('> ') ? line.slice(2) : removeMarkdown(line)).join('\n');
 
   const handleDownloadTXT = () => {
     const blob = new Blob([cleanContent], { type: 'text/plain' });
@@ -77,7 +77,7 @@ export default function DialecticalAnalysisModal({
           </head>
           <body>
             <h1>Dialectical Analysis</h1>
-            <pre style="white-space: pre-wrap; font-family: Arial, sans-serif;">${cleanContent}</pre>
+            <pre style="white-space: pre-wrap; font-family: Arial, sans-serif;">${cleanContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
           </body>
         </html>
       `);
@@ -106,7 +106,7 @@ export default function DialecticalAnalysisModal({
               color: '#4b5563'
             }}
           >
-            {removeMarkdown(line.substring(1).trim())}
+            {line.substring(1).trim()}
           </blockquote>
         );
       }

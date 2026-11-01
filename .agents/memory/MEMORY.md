@@ -11,3 +11,5 @@
 - [BIG DOC Rewrite coherence](big-doc-rewrite-coherence.md) — create one durable global plan, then give each section that plan plus the preceding rewritten ending.
 - [Rewrite style isolation](rewrite-style-isolation.md) — raw style samples are untrusted evidence; only a validated categorical profile may reach rewrite and coherence prompts.
 - [Rewrite content evidence](rewrite-content-evidence.md) — bind checkpoints to exact bounded source excerpts and pass them as structured untrusted evidence.
+- [Whole-source analysis evidence](whole-source-analysis-evidence.md) — input-volume checks do not prove semantic coverage; copy quotations from source IDs instead of model-generated wording.
+- [Full Document status](full-document-status.md) — the user reports this function works; omit it from pending function audits.

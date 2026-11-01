@@ -7,7 +7,11 @@ import { useToast } from "@/hooks/use-toast";
 
 interface Statement { number: string; text: string }
 interface Level { level: number; statements: Statement[] }
-interface Tree { title: string; levels: Level[] }
+interface Tree {
+  title: string;
+  levels: Level[];
+  coverage?: { sourceCharacters: number; processedCharacters: number; sourceWords: number; chunkCount: number };
+}
 
 interface Props {
   isOpen: boolean;
@@ -20,6 +24,10 @@ function formatTree(tree: Tree): string {
     "TRACTATUS TREE",
     "==============",
     "",
+    ...(tree.coverage ? [
+      `Source processed: ${tree.coverage.processedCharacters.toLocaleString()} of ${tree.coverage.sourceCharacters.toLocaleString()} characters; ${tree.coverage.sourceWords.toLocaleString()} words across ${tree.coverage.chunkCount} segments.`,
+      "",
+    ] : []),
     ...tree.levels.flatMap((level) => [
       `--- Level ${level.level} (${level.statements.length} statements) ---`,
       "",
@@ -99,8 +107,10 @@ export default function TractatusTreeModal({ isOpen, onClose, selectedText }: Pr
                 <GitBranch className="h-5 w-5 text-emerald-600" />
                 Tractatus Tree{tree?.title ? ` — ${tree.title}` : ""}
               </DialogTitle>
-              <DialogDescription className="sr-only">
-                A cumulative hierarchy of propositions derived from the document.
+              <DialogDescription className={tree?.coverage ? "mt-2 text-xs" : "sr-only"}>
+                {tree?.coverage
+                  ? `Source processed: ${tree.coverage.processedCharacters.toLocaleString()} of ${tree.coverage.sourceCharacters.toLocaleString()} characters · ${tree.coverage.chunkCount} segments`
+                  : "A cumulative hierarchy of propositions derived from the document."}
               </DialogDescription>
             </div>
             <div className="flex gap-2">
@@ -118,7 +128,7 @@ export default function TractatusTreeModal({ isOpen, onClose, selectedText }: Pr
             <div className="flex flex-col items-center py-20">
               <Loader2 className="mb-4 h-9 w-9 animate-spin text-emerald-600" />
               <p className="font-medium">Constructing the Tractatus Tree…</p>
-              <p className="mt-2 text-sm text-muted-foreground">Recovering the document’s complete proposition hierarchy</p>
+              <p className="mt-2 text-sm text-muted-foreground">Analyzing every source segment in order. Long books take several minutes.</p>
             </div>
           ) : error ? (
             <div className="flex flex-col items-center py-20">

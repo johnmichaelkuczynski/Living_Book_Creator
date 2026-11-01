@@ -101,7 +101,7 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
 export async function chat(
   systemPrompt: string, 
   userPrompt: string, 
-  options?: { temperature?: number; max_tokens?: number }
+  options?: { temperature?: number; max_tokens?: number; rejectOnTruncation?: boolean }
 ): Promise<string> {
   try {
     const response = await openai.chat.completions.create({
@@ -114,9 +114,13 @@ export async function chat(
       temperature: options?.temperature ?? 0.7,
     });
 
-    const content = response.choices[0]?.message?.content;
+    const choice = response.choices[0];
+    const content = choice?.message?.content;
     if (!content) {
       throw new Error("No response generated");
+    }
+    if (options?.rejectOnTruncation && choice.finish_reason === "length") {
+      throw new Error("Model output reached its token limit");
     }
     return content;
   } catch (error) {

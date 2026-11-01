@@ -111,13 +111,15 @@ export async function ensureSuperFunctionsSchema() {
 CREATE TABLE IF NOT EXISTS super_sources (
  id UUID PRIMARY KEY, owner_hash TEXT NOT NULL, filename TEXT NOT NULL, mime_type TEXT NOT NULL, file_size BIGINT NOT NULL,
  normalized_text TEXT NOT NULL, original_bytes BYTEA, original_hash TEXT NOT NULL, source_hash TEXT NOT NULL UNIQUE, word_count INTEGER NOT NULL,
- canonical_hash TEXT, extraction_version TEXT,
+ canonical_hash TEXT, extraction_version TEXT, page_count INTEGER, page_count_is_estimate BOOLEAN,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS original_bytes BYTEA;
 ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS original_hash TEXT;
 ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS canonical_hash TEXT;
 ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS extraction_version TEXT;
+ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS page_count INTEGER;
+ALTER TABLE super_sources ADD COLUMN IF NOT EXISTS page_count_is_estimate BOOLEAN;
 CREATE TABLE IF NOT EXISTS super_chunks (
  id UUID PRIMARY KEY, source_id UUID NOT NULL REFERENCES super_sources(id) ON DELETE CASCADE,
  ordinal INTEGER NOT NULL, start_offset INTEGER NOT NULL, end_offset INTEGER NOT NULL,
@@ -526,12 +528,22 @@ function inspectDocx(buffer: Buffer) {
   if (expanded > 300 * 1024 * 1024) throw new Error("DOCX expands beyond the safety limit");
 }
 
-async function extract(buffer: Buffer, mime: string): Promise<string> {
+type ExtractedSource = { normalizedText: string; pageCount: number; pageCountIsEstimate: boolean };
+
+export function estimateSourcePageCount(wordCount: number) {
+  if (!Number.isFinite(wordCount) || wordCount < 0) throw new Error("A nonnegative word count is required");
+  return Math.max(1, Math.ceil(wordCount / 500));
+}
+
+async function extract(buffer: Buffer, mime: string): Promise<ExtractedSource> {
   let raw = "";
+  let pageCount: number | null = null;
   if (mime === "application/pdf") {
     if (buffer.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("File is not a PDF");
     const pdf = await import("pdf-parse");
-    raw = (await pdf.default(buffer)).text;
+    const parsed = await pdf.default(buffer);
+    raw = parsed.text;
+    pageCount = Number(parsed.numpages);
   } else if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
     if (buffer.length < 4 || buffer.readUInt32LE(0) !== 0x04034b50) throw new Error("File is not a DOCX");
     inspectDocx(buffer);
@@ -547,7 +559,37 @@ async function extract(buffer: Buffer, mime: string): Promise<string> {
   if (normalized.length > MAX_EXTRACTED_CHARS || words > MAX_EXTRACTED_WORDS) {
     throw new Error(`Extracted source exceeds the ${MAX_EXTRACTED_WORDS.toLocaleString()} word safety limit`);
   }
-  return normalized;
+  const pageCountIsEstimate = !Number.isInteger(pageCount) || Number(pageCount) < 1;
+  return {
+    normalizedText: normalized,
+    pageCount: pageCountIsEstimate ? estimateSourcePageCount(words) : Number(pageCount),
+    pageCountIsEstimate,
+  };
+}
+
+export function conciseRewritePlan(pageCount: number) {
+  if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new Error("A positive whole-number page count is required");
+  const compressionFactor = pageCount < 50 ? 5 : pageCount <= 200 ? 10 : 20;
+  return {
+    pageCount,
+    compressionFactor,
+    targetPages: Math.max(1, Math.round(pageCount / compressionFactor)),
+    targetPercent: 100 / compressionFactor,
+  };
+}
+
+export function buildConciseRewriteInstructions(compressionFactor: number, additionalInstructions = "") {
+  if (![5, 10, 20].includes(compressionFactor)) throw new Error("Unsupported concise rewrite compression factor");
+  const targetPercent = 100 / compressionFactor;
+  const extra = additionalInstructions.trim().slice(0, 3000);
+  return [
+    "Create a condensed rewrite of the complete source book, not a general summary, synopsis, or report about the book.",
+    "Retain the full chapter and section sequence. In every section preserve its distinct thesis, key claims and reasoning, essential evidence and examples, definitions, qualifications, counterarguments, conclusions, and logical transitions.",
+    "Remove repetition, padding, and redundant explanation, but do not omit unique ideas or compress away the book's argument. Preserve names, facts, attributions, and uncertainty accurately.",
+    `Target approximately ${targetPercent}% of original length (a compression factor of ${compressionFactor}).`,
+    "Output the book itself with its headings and coherent prose. Do not add a preface, afterword, or commentary.",
+    extra ? `Additional user directions (must not override complete coverage or the target length): ${extra}` : "",
+  ].filter(Boolean).join("\n\n");
 }
 
 async function emit(jobId: string, eventType: string, detail: object = {}) {
@@ -1350,12 +1392,16 @@ export function hasDanglingVisualReference(value: string): boolean {
   ].some(pattern => pattern.test(text));
 }
 
-function rewriteOptions(value: unknown): { customInstructions: string; styleSampleId?: string } {
+function rewriteOptions(value: unknown): { customInstructions: string; styleSampleId?: string; conciseRewrite?: boolean } {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const customInstructions = typeof record.customInstructions === "string"
     ? record.customInstructions.replace(/\r\n?/g, "\n").trim().slice(0, 4000) : "";
   const styleSampleId = typeof record.styleSampleId === "string" ? record.styleSampleId.trim() : undefined;
-  return { customInstructions, ...(styleSampleId ? { styleSampleId } : {}) };
+  return {
+    customInstructions,
+    ...(styleSampleId ? { styleSampleId } : {}),
+    ...(record.conciseRewrite === true ? { conciseRewrite: true } : {}),
+  };
 }
 
 type RewriteStyleSnapshot = {
@@ -2878,7 +2924,7 @@ export function registerSuperFunctionsTractatusRoutes(app: Express) {
       if (error) throw error;
       await ensureSuperFunctionsSchema();
       if (!req.file) return res.status(400).json({ error: "A PDF, DOCX, or TXT style sample is required" });
-      const normalized = await extract(await fs.readFile(req.file.path), req.file.mimetype);
+      const { normalizedText: normalized } = await extract(await fs.readFile(req.file.path), req.file.mimetype);
       if (normalized.length > MAX_STYLE_SAMPLE_CHARS) {
         throw new Error(`Style sample exceeds the ${MAX_STYLE_SAMPLE_CHARS.toLocaleString()} character limit`);
       }
@@ -2960,7 +3006,8 @@ INSERT INTO super_rewrite_style_samples(
       if (!req.file) return res.status(400).json({ error: "A PDF, DOCX, or TXT file is required" });
       const originalBytes = await fs.readFile(req.file.path);
       const originalHash = crypto.createHash("sha256").update(originalBytes).digest("hex");
-      const normalized = await extract(originalBytes, req.file.mimetype);
+      const extracted = await extract(originalBytes, req.file.mimetype);
+      const normalized = extracted.normalizedText;
       const canonicalHash = superSha256(normalized);
       const scopedSourceHash = superSha256(`${ownerHash}:${originalHash}`);
       const chunks = chunkSuperSource(normalized);
@@ -2977,12 +3024,13 @@ INSERT INTO super_rewrite_style_samples(
           source = (await client.query(`
 INSERT INTO super_sources(
   id,owner_hash,filename,mime_type,file_size,normalized_text,source_hash,word_count,
-  original_bytes,original_hash,canonical_hash,extraction_version
- ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+  original_bytes,original_hash,canonical_hash,extraction_version,page_count,page_count_is_estimate
+ ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 ON CONFLICT(source_hash) DO UPDATE SET filename=super_sources.filename
 RETURNING *`, [
           uuid(), ownerHash, req.file.originalname.slice(0, 300), req.file.mimetype, req.file.size,
           normalized, scopedSourceHash, words, originalBytes, originalHash, canonicalHash, EXTRACTION_VERSION,
+          extracted.pageCount, extracted.pageCountIsEstimate,
         ])).rows[0];
         }
         const existing = Number((await client.query("SELECT count(*)::int count FROM super_chunks WHERE source_id=$1", [source.id])).rows[0]?.count || 0);
@@ -2999,6 +3047,7 @@ RETURNING *`, [
          fileSize: Number(source.file_size), archiveByteSize: Number(source.file_size),
          archiveHash: source.original_hash, canonicalHash: source.canonical_hash,
          extractionVersion: source.extraction_version, wordCount: source.word_count,
+         pageCount: source.page_count, pageCountIsEstimate: source.page_count_is_estimate,
          chunkCount: chunks.length, createdAt: source.created_at,
        } });
     } catch (caught) {
@@ -3016,7 +3065,7 @@ RETURNING *`, [
       if (!ownerHash) return res.status(401).json({ error: "A valid Super Functions workspace capability is required" });
       await ensureSuperFunctionsSchema();
       const rows = (await database().query(`
-SELECT s.id,s.filename,s.mime_type,s.file_size,s.word_count,s.original_hash,s.canonical_hash,
+SELECT s.id,s.filename,s.mime_type,s.file_size,s.word_count,s.page_count,s.page_count_is_estimate,s.original_hash,s.canonical_hash,
  s.extraction_version,octet_length(s.original_bytes)::int archive_byte_size,count(c.id)::int chunk_count,s.created_at
 FROM super_sources s LEFT JOIN super_chunks c ON c.source_id=s.id
 WHERE s.owner_hash=$1 GROUP BY s.id ORDER BY s.created_at DESC`, [ownerHash])).rows;
@@ -3025,6 +3074,8 @@ WHERE s.owner_hash=$1 GROUP BY s.id ORDER BY s.created_at DESC`, [ownerHash])).r
         fileSize: Number(row.file_size), archiveByteSize: row.archive_byte_size,
         archiveHash: row.original_hash, canonicalHash: row.canonical_hash,
         extractionVersion: row.extraction_version, wordCount: row.word_count,
+        pageCount: Number(row.page_count) || estimateSourcePageCount(Number(row.word_count || 0)),
+        pageCountIsEstimate: row.page_count == null ? true : Boolean(row.page_count_is_estimate),
         chunkCount: row.chunk_count, createdAt: row.created_at,
       })) });
     } catch (error) { res.status(500).json({ error: safe(error) }); }
@@ -3115,9 +3166,28 @@ FROM super_chunks WHERE source_id=$1 ORDER BY ordinal LIMIT 2000`, [source.id]))
       try {
         await client.query("BEGIN");
         const source = (await client.query(
-          "SELECT id,normalized_text FROM super_sources WHERE id=$1 AND owner_hash=$2 FOR UPDATE", [req.body?.sourceId, ownerHash],
+          "SELECT id,normalized_text,word_count,page_count,page_count_is_estimate FROM super_sources WHERE id=$1 AND owner_hash=$2 FOR UPDATE", [req.body?.sourceId, ownerHash],
         )).rows[0];
         if (!source) throw new Error("Source not found");
+        const incomingRewriteOptions = functionOptions as ReturnType<typeof rewriteOptions>;
+        if (functionType === "rewrite" && incomingRewriteOptions.conciseRewrite) {
+          const totalChunks = Number((await client.query(
+            "SELECT count(*)::int count FROM super_chunks WHERE source_id=$1", [source.id],
+          )).rows[0]?.count || 0);
+          if (chunkIds.length !== totalChunks) {
+            throw new Error("Concise Rewrite processes the complete book. Select all sections first.");
+          }
+          const pageCount = Number(source.page_count) || estimateSourcePageCount(Number(source.word_count || 0));
+          const plan = conciseRewritePlan(pageCount);
+          functionOptions = {
+            ...incomingRewriteOptions,
+            customInstructions: buildConciseRewriteInstructions(plan.compressionFactor, incomingRewriteOptions.customInstructions),
+            pageCount: plan.pageCount,
+            pageCountIsEstimate: source.page_count == null ? true : Boolean(source.page_count_is_estimate),
+            compressionFactor: plan.compressionFactor,
+            targetPages: plan.targetPages,
+          };
+        }
         let styleSnapshot: RewriteStyleSnapshot | null = null;
         let contentSnapshot: RewriteContentSnapshot | null = null;
         if (functionType === "rewrite" && (functionOptions as { styleSampleId?: string }).styleSampleId) {

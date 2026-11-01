@@ -4,6 +4,7 @@ import KaTeXRenderer from './KaTeXRenderer';
 
 interface VirtualizedDocumentViewerProps {
   content: string;
+  fontSize?: number;
   onTextSelection?: (selectedText: string) => void;
   className?: string;
 }
@@ -41,6 +42,7 @@ ChunkRenderer.displayName = 'ChunkRenderer';
 
 function VirtualizedDocumentViewer({ 
   content, 
+  fontSize,
   onTextSelection,
   className = '' 
 }: VirtualizedDocumentViewerProps) {
@@ -160,6 +162,7 @@ function VirtualizedDocumentViewer({
           <div key={chunk.id} className="mb-4">
             <KaTeXRenderer 
               content={chunk.content}
+              fontSize={fontSize}
               className="text-gray-700 leading-relaxed text-sm select-text max-w-full"
               isChunked={true}
             />
@@ -188,6 +191,7 @@ function VirtualizedDocumentViewer({
           <div key={chunk.id} className="mb-4">
             <KaTeXRenderer 
               content={chunk.content}
+              fontSize={fontSize}
               className="text-gray-700 leading-relaxed text-sm select-text max-w-full"
               isChunked={true}
             />
@@ -204,5 +208,5 @@ export default memo(VirtualizedDocumentViewer, (prevProps, nextProps) => {
   const contentEqual = prevProps.content === nextProps.content;
   const classNameEqual = prevProps.className === nextProps.className;
   
-  return contentEqual && classNameEqual;
+  return contentEqual && prevProps.fontSize === nextProps.fontSize && classNameEqual;
 });

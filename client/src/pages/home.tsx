@@ -30,6 +30,7 @@ import TestMeModal from '@/components/TestMeModal';
 import PodcastModal from '@/components/PodcastModal';
 import RewriteModal from '@/components/RewriteModal';
 import SummaryThesisModal from '@/components/SummaryThesisModal';
+import ChapterSummaryModal from '@/components/ChapterSummaryModal';
 import ThesisDeepDiveModal from '@/components/ThesisDeepDiveModal';
 import SuggestedReadingsModal from '@/components/SuggestedReadingsModal';
 import PositionStatementModal from '@/components/PositionStatementModal';
@@ -63,9 +64,8 @@ export default function Home() {
   const [showPodcastModal, setShowPodcastModal] = useState(false);
   const [showRewriteModal, setShowRewriteModal] = useState(false);
   const [podcastType, setPodcastType] = useState<'standard' | 'modern'>('standard');
-  const [summaryThesisContent, setSummaryThesisContent] = useState('');
   const [showSummaryThesis, setShowSummaryThesis] = useState(false);
-  const [isGeneratingSummaryThesis, setIsGeneratingSummaryThesis] = useState(false);
+  const [showChapterSummary, setShowChapterSummary] = useState(false);
   const [thesisDeepDiveContent, setThesisDeepDiveContent] = useState('');
   const [showThesisDeepDive, setShowThesisDeepDive] = useState(false);
   const [isGeneratingThesisDeepDive, setIsGeneratingThesisDeepDive] = useState(false);
@@ -583,6 +583,7 @@ export default function Home() {
     setIsGeneratingOutline(true);
     setStrictOutline(null);
     setFullDocOutput('');
+    setShowFullDocModal(true);
 
     try {
       const response = await fetch('/api/generate-strict-outline', {
@@ -611,6 +612,7 @@ export default function Home() {
         description: "Please try again.",
         variant: "destructive",
       });
+      setFullDocOutput('The detailed outline could not be completed. No partial outline has been presented as a complete result. Please retry.');
     } finally {
       setIsGeneratingOutline(false);
     }
@@ -815,56 +817,9 @@ Speaker 1: [dialogue]
       return;
     }
 
-    // Prevent multiple simultaneous requests
-    if (isProcessingSelection) {
-      return;
-    }
-
-    // Update selectedText state
+    if (isProcessingSelection) return;
     setSelectedText(textToUse);
-    
-    // Clear previous content and show modal immediately
-    setSummaryThesisContent('');
-    setIsProcessingSelection(true);
-    setIsGeneratingSummaryThesis(true);
-    setShowSummaryThesis(true); // Open modal immediately with loading state
-
-    try {
-      const response = await fetch('/api/summary-thesis', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          selectedText: textToUse,
-          provider: selectedProvider
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to generate summary+thesis: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      setSummaryThesisContent(data.summaryThesis);
-      
-      toast({
-        title: "Summary & Thesis Generated",
-        description: "Your structured analysis is ready!",
-      });
-      
-    } catch (error) {
-      console.error('Summary+Thesis generation error:', error);
-      toast({
-        title: "Error generating summary+thesis",
-        description: "Failed to generate analysis. Please try again.",
-        variant: "destructive",
-      });
-      setShowSummaryThesis(false); // Close modal on error
-    } finally {
-      setIsGeneratingSummaryThesis(false);
-      setIsProcessingSelection(false);
-    }
+    setShowSummaryThesis(true);
   };
 
   const handlePositionStatement = async (text?: string, withQuotes: boolean = false) => {
@@ -964,11 +919,11 @@ Speaker 1: [dialogue]
         }),
       });
 
+      const data = await response.json();
       if (!response.ok) {
-        throw new Error(`Failed to generate dialectical analysis: ${response.statusText}`);
+        throw new Error(data.error || `Failed to generate dialectical analysis: ${response.statusText}`);
       }
 
-      const data = await response.json();
       setDialecticalAnalysisContent(data.dialecticalAnalysis);
       
       toast({
@@ -980,7 +935,7 @@ Speaker 1: [dialogue]
       console.error('Dialectical analysis generation error:', error);
       toast({
         title: "Error generating analysis",
-        description: "Failed to generate dialectical analysis. Please try again.",
+        description: error instanceof Error ? error.message : "The analysis could not be validated.",
         variant: "destructive",
       });
       setShowDialecticalAnalysis(false);
@@ -1328,6 +1283,16 @@ Speaker 1: [dialogue]
                         <FileText className="w-4 h-4" />
                         Summary+Thesis
                       </Button>
+                      <Button
+                        onClick={() => setShowChapterSummary(true)}
+                        variant="outline"
+                        size="sm"
+                        className="flex items-center gap-2"
+                        data-testid="button-chapter-summaries"
+                      >
+                        <BookOpen className="w-4 h-4" />
+                        Chapters &amp; Summaries
+                      </Button>
                       <Button 
                         onClick={() => handlePositionStatement(currentDocument.content, false)}
                         variant="outline"
@@ -1501,6 +1466,7 @@ Speaker 1: [dialogue]
                   >
                   <SmartDocumentViewer 
                     content={currentDocument.content}
+                    fontSize={fontSize}
                     onTextSelection={(text) => {
                       setSelectedText(text);
                       console.log('Text selected:', text.substring(0, 100) + '...');
@@ -1704,6 +1670,14 @@ Speaker 1: [dialogue]
       />
 
       {/* Summary+Thesis Modal */}
+      {currentDocument && (
+        <ChapterSummaryModal
+          isOpen={showChapterSummary}
+          onClose={() => setShowChapterSummary(false)}
+          text={currentDocument.content}
+          documentTitle={currentDocument.originalName || 'Document'}
+        />
+      )}
       <SummaryThesisModal
         isOpen={showSummaryThesis}
         onClose={() => setShowSummaryThesis(false)}
@@ -1792,20 +1766,30 @@ Speaker 1: [dialogue]
               <div className="flex items-center justify-center py-12">
                 <Loader2 className="w-8 h-8 animate-spin text-primary" />
                 <span className="ml-3 text-muted-foreground">
-                  {isGeneratingOutline ? 'Generating outline...' : 'Generating document...'}
+                  {isGeneratingOutline ? 'Analyzing every source segment for the detailed outline. Long books take several minutes…' : 'Generating document...'}
                 </span>
               </div>
             ) : strictOutline && fullDocOutput.startsWith('{') ? (
               <div className="p-4 space-y-4" data-testid="output-strict-outline">
+                {strictOutline.coverage && (
+                  <div className="text-xs text-muted-foreground" data-testid="outline-source-coverage">
+                    Source processed: {strictOutline.coverage.processedCharacters.toLocaleString()} of {strictOutline.coverage.sourceCharacters.toLocaleString()} characters · {strictOutline.coverage.sourceWords.toLocaleString()} words · {strictOutline.coverage.chunkCount} segments
+                  </div>
+                )}
                 {strictOutline.summary && (
                   <div className="bg-primary/10 p-4 rounded-md">
-                    <h3 className="font-semibold text-sm text-primary mb-2">Summary</h3>
-                    <p className="text-sm">{strictOutline.summary}</p>
+                    <h3 className="font-semibold text-sm text-primary mb-2">Overall Argument</h3>
+                    <p className="text-sm whitespace-pre-wrap">{strictOutline.summary}</p>
                   </div>
                 )}
                 <div className="space-y-3">
                   <h3 className="font-semibold text-sm">Sections ({strictOutline.sections?.length || 0})</h3>
-                  {strictOutline.sections?.map((section: { title: string; description: string; keyThemes?: string[] }, idx: number) => (
+                  {strictOutline.sections?.map((section: {
+                    title: string;
+                    description: string;
+                    keyThemes?: string[];
+                    subsections?: { title: string; description: string; points: string[] }[];
+                  }, idx: number) => (
                     <div key={idx} className="border rounded-md p-3 bg-card">
                       <div className="flex items-start gap-2">
                         <span className="bg-primary text-primary-foreground text-xs font-bold px-2 py-1 rounded">
@@ -1813,7 +1797,16 @@ Speaker 1: [dialogue]
                         </span>
                         <div className="flex-1">
                           <h4 className="font-medium text-sm">{section.title}</h4>
-                          <p className="text-sm text-muted-foreground mt-1">{section.description}</p>
+                          <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{section.description}</p>
+                          {section.subsections?.map((subsection, subsectionIndex) => (
+                            <div key={subsectionIndex} className="mt-5 border-l-2 border-primary/25 pl-4">
+                              <h5 className="font-semibold text-sm">{idx + 1}.{subsectionIndex + 1} {subsection.title}</h5>
+                              <p className="text-sm mt-1">{subsection.description}</p>
+                              <ul className="text-sm list-disc space-y-2">
+                                {subsection.points.map((point, pointIndex) => <li key={pointIndex}>{point}</li>)}
+                              </ul>
+                            </div>
+                          ))}
                           {section.keyThemes && section.keyThemes.length > 0 && (
                             <div className="flex flex-wrap gap-1 mt-2">
                               {section.keyThemes.map((theme: string, themeIdx: number) => (

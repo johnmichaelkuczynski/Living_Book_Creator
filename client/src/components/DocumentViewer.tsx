@@ -3,10 +3,11 @@ import KaTeXRenderer from './KaTeXRenderer';
 
 interface DocumentViewerProps {
   content: string;
+  fontSize?: number;
   onTextSelection?: (selectedText: string) => void;
 }
 
-function DocumentViewer({ content, onTextSelection }: DocumentViewerProps) {
+function DocumentViewer({ content, fontSize, onTextSelection }: DocumentViewerProps) {
   useEffect(() => {
     // Helper function to check if target is a typing element
     const isTypingTarget = (target: EventTarget | null): boolean => {
@@ -68,6 +69,7 @@ function DocumentViewer({ content, onTextSelection }: DocumentViewerProps) {
     >
       <KaTeXRenderer 
         content={content} 
+        fontSize={fontSize}
         className="text-gray-700 leading-relaxed text-sm select-text max-w-full"
       />
     </div>
@@ -76,6 +78,5 @@ function DocumentViewer({ content, onTextSelection }: DocumentViewerProps) {
 
 // Memoized version to prevent unnecessary re-renders
 export default memo(DocumentViewer, (prevProps, nextProps) => {
-  // Only re-render if content changes, ignore callback changes
-  return prevProps.content === nextProps.content;
+  return prevProps.content === nextProps.content && prevProps.fontSize === nextProps.fontSize;
 });

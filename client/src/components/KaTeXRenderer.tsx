@@ -3,6 +3,7 @@ import parse from 'html-react-parser';
 
 interface KaTeXRendererProps {
   content: string;
+  fontSize?: number;
   className?: string;
   isChunked?: boolean;
 }
@@ -137,7 +138,7 @@ function renderMathContent(content: string): string {
   return processedContent;
 }
 
-function KaTeXRenderer({ content, className = '', isChunked = false }: KaTeXRendererProps) {
+function KaTeXRenderer({ content, fontSize, className = '', isChunked = false }: KaTeXRendererProps) {
   // Check if content is HTML (contains tags) or plain text
   const isHtml = content.includes('<p') || content.includes('<h') || content.includes('<div');
   
@@ -155,7 +156,8 @@ function KaTeXRenderer({ content, className = '', isChunked = false }: KaTeXRend
         style={{ 
           wordWrap: 'break-word',
           overflowWrap: 'break-word',
-          fontFamily: 'Georgia, "Times New Roman", serif'
+          fontFamily: 'Georgia, "Times New Roman", serif',
+          fontSize: fontSize ? `${fontSize}px` : undefined,
         }}
         dangerouslySetInnerHTML={{ __html: sanitizedContent }}
       />
@@ -173,7 +175,7 @@ function KaTeXRenderer({ content, className = '', isChunked = false }: KaTeXRend
         margin: 0,
         padding: 0,
         background: 'transparent',
-        fontSize: 'inherit',
+        fontSize: fontSize ? `${fontSize}px` : 'inherit',
         lineHeight: '1.8'
       }}
     >
@@ -187,5 +189,6 @@ export default memo(KaTeXRenderer, (prevProps, nextProps) => {
   // Only re-render if content or className changes
   return prevProps.content === nextProps.content && 
          prevProps.className === nextProps.className &&
+         prevProps.fontSize === nextProps.fontSize &&
          prevProps.isChunked === nextProps.isChunked;
 });

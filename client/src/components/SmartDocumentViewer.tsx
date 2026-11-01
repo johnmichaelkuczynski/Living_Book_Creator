@@ -4,12 +4,14 @@ import VirtualizedDocumentViewer from './VirtualizedDocumentViewer';
 
 interface SmartDocumentViewerProps {
   content: string;
+  fontSize?: number;
   onTextSelection?: (selectedText: string) => void;
   className?: string;
 }
 
 function SmartDocumentViewer({ 
   content, 
+  fontSize,
   onTextSelection, 
   className = '' 
 }: SmartDocumentViewerProps) {
@@ -36,6 +38,7 @@ function SmartDocumentViewer({
     return (
       <VirtualizedDocumentViewer
         content={content}
+        fontSize={fontSize}
         onTextSelection={onTextSelection}
         className={className}
       />
@@ -45,6 +48,7 @@ function SmartDocumentViewer({
   return (
     <DocumentViewer
       content={content}
+      fontSize={fontSize}
       onTextSelection={onTextSelection}
     />
   );
@@ -54,15 +58,17 @@ function SmartDocumentViewer({
 export default memo(SmartDocumentViewer, (prevProps, nextProps) => {
   // Only re-render if content changes, ignore callback changes for text selection
   const contentEqual = prevProps.content === nextProps.content;
+  const fontSizeEqual = prevProps.fontSize === nextProps.fontSize;
   const classNameEqual = prevProps.className === nextProps.className;
   
   // Debug logging for re-render tracking
   if (!contentEqual || !classNameEqual) {
     console.log('🔄 SmartDocumentViewer re-rendering due to props change:', {
       contentChanged: !contentEqual,
+      fontSizeChanged: !fontSizeEqual,
       classNameChanged: !classNameEqual
     });
   }
   
-  return contentEqual && classNameEqual;
+  return contentEqual && fontSizeEqual && classNameEqual;
 });

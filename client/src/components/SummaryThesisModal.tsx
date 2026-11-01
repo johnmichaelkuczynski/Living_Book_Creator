@@ -103,7 +103,7 @@ export default function SummaryThesisModal({ isOpen, onClose, selectedText }: Su
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
               <p className="text-lg font-semibold">Analyzing Text</p>
               <p className="text-sm text-gray-600 text-center">
-                Generating main thesis and explanation...
+                Analyzing each source segment for its actual claims and reasoning...
               </p>
             </div>
           )}

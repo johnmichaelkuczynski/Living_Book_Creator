@@ -22,6 +22,9 @@ import {
   normalizePositionsOutput,
   formatPositionsSections,
   positionsCheckpointHash,
+  conciseRewritePlan,
+  buildConciseRewriteInstructions,
+  estimateSourcePageCount,
   rewriteLengthRatio,
   podcastRetryDelaySeconds,
   parseRewriteStyleProfile,
@@ -36,6 +39,25 @@ import { partitionPodcastEpisodes } from "../services/podcastService";
 assert.equal(isValidSuperWorkspaceToken("a".repeat(64)), true);
 assert.equal(isValidSuperWorkspaceToken("a".repeat(63)), false);
 assert.equal(isValidSuperWorkspaceToken("z".repeat(64)), false);
+assert.equal(estimateSourcePageCount(1), 1);
+assert.equal(estimateSourcePageCount(2500), 5);
+assert.deepEqual(conciseRewritePlan(49), {
+  pageCount: 49, compressionFactor: 5, targetPages: 10, targetPercent: 20,
+});
+assert.deepEqual(conciseRewritePlan(50), {
+  pageCount: 50, compressionFactor: 10, targetPages: 5, targetPercent: 10,
+});
+assert.deepEqual(conciseRewritePlan(200), {
+  pageCount: 200, compressionFactor: 10, targetPages: 20, targetPercent: 10,
+});
+assert.deepEqual(conciseRewritePlan(201), {
+  pageCount: 201, compressionFactor: 20, targetPages: 10, targetPercent: 5,
+});
+assert.throws(() => conciseRewritePlan(0), /positive whole-number/);
+const conciseInstructions = buildConciseRewriteInstructions(10, "Keep the terminology.");
+assert.equal(rewriteLengthRatio(conciseInstructions), 0.1);
+assert.match(conciseInstructions, /complete source book, not a general summary/);
+assert.match(conciseInstructions, /Additional user directions/);
 
 const selected = canonicalSuperChunkSelection(
   ["chunk-5", "chunk-1", "chunk-3"],

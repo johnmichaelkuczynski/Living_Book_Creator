@@ -188,6 +188,11 @@ export default function PositionStatementModal({
               : 'A numbered list of core philosophical claims or positions taken in the text, stated clearly and succinctly without quotations.'
             }
           </p>
+            {withQuotes && (
+              <p className="text-amber-700" role="status" data-testid="positions-coverage-warning">
+                Quotation text is copied from the source. Exhaustive coverage of a long book is not yet verified.
+              </p>
+            )}
         </div>
 
         <div style={{
@@ -212,7 +217,7 @@ export default function PositionStatementModal({
                 animation: 'spin 1s linear infinite'
               }}></div>
               <span style={{ marginLeft: '16px', color: '#6b7280' }}>
-                Analyzing positions...
+                {withQuotes ? 'Analyzing every source segment and checking quotations…' : 'Analyzing positions...'}
               </span>
             </div>
           ) : content ? (

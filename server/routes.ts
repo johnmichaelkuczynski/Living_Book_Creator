@@ -17,7 +17,7 @@ import * as emailService from "./services/email";
 import * as azureSpeechService from "./services/azureSpeech";
 
 import { insertDocumentSchema, insertChatMessageSchema, insertComparisonSessionSchema, insertComparisonMessageSchema } from "@shared/schema";
-import { generateStrictOutline, StrictOutline } from "./services/strictOutlineService";
+import { generateStrictOutline, generateDetailedStrictOutline, StrictOutline } from "./services/strictOutlineService";
 import { generateFullDocument } from "./services/fullDocumentService";
 import { rewriteText } from "./services/rewriteService";
 import { generatePodcastEpisode, partitionPodcastEpisodes } from "./services/podcastService";
@@ -26,6 +26,7 @@ import { generatePositions } from "./services/positionsService";
 import { generatePositionsWithQuotes } from "./services/positionsQuotesService";
 import { generateDialecticalAnalysis } from "./services/dialecticalService";
 import { generateSummaryThesis } from "./services/summaryThesisService";
+import { identifyChapters, summarizeChapter } from "./services/chapterService";
 import { generateTest, gradeTest } from "./services/testMeService";
 import { generateTwoDocTest, gradeTwoDocTest } from "./services/twoDocTestService";
 import { synthesizeDocuments } from "./services/synthesizeService";
@@ -1079,6 +1080,31 @@ Please rewrite the text according to the instructions. Return only the rewritten
   });
 
   // Generate summary + thesis for selected text
+  app.post("/api/chapter-map", async (req, res) => {
+    try {
+      if (typeof req.body?.text !== "string" || !req.body.text.trim()) {
+        return res.status(400).json({ error: "Document text is required." });
+      }
+      res.json(await identifyChapters(req.body.text));
+    } catch (error) {
+      console.error("Chapter identification failed:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Could not identify chapters." });
+    }
+  });
+
+  app.post("/api/chapter-summary", async (req, res) => {
+    try {
+      const { text, sourceHash, chapter } = req.body ?? {};
+      if (typeof text !== "string" || typeof sourceHash !== "string" || !chapter || typeof chapter !== "object") {
+        return res.status(400).json({ error: "Document text and a current chapter selection are required." });
+      }
+      res.json(await summarizeChapter(text, sourceHash, chapter));
+    } catch (error) {
+      console.error("Chapter summary failed:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Could not summarize the chapter." });
+    }
+  });
+
   app.post("/api/summary-thesis", async (req, res) => {
     try {
       const { selectedText } = req.body;
@@ -1220,7 +1246,7 @@ Please rewrite the text according to the instructions. Return only the rewritten
 
       console.log(`⚖️ GENERATING DIALECTICAL ANALYSIS - Text length: ${selectedText.length} chars`);
 
-      // Use new dialecticalService - outline-aware generation
+      // Source-backed claim comparison with contextual review.
       const dialecticalAnalysis = await generateDialecticalAnalysis(selectedText);
       console.log(`✅ DIALECTICAL ANALYSIS GENERATED - Length: ${dialecticalAnalysis.length} chars`);
 
@@ -3239,7 +3265,7 @@ Follow the custom instructions provided while creating an engaging conversation 
 
       console.log(`📋 GENERATING STRICT OUTLINE - Text length: ${text.length}`);
 
-      const outline = await generateStrictOutline(text);
+      const outline = await generateDetailedStrictOutline(text);
 
       console.log(`✅ STRICT OUTLINE GENERATED - ${outline.sections.length} sections`);
       res.json(outline);

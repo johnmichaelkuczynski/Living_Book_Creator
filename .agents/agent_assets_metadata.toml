@@ -7,3 +7,32 @@ uri = "file://outputs/verified-assertion-only-super-tractatus.txt"
 type = "text"
 title = "Verified assertion-only Super Tractatus Tree"
 description = "Exact 190-line tree inspected after processing the attached rejected output through the corrected assertion-only pipeline."
+logical_id = "847ffa58-b864-42a7-af49-96e94fab07a7"
+
+[[outputs]]
+id = "alULonRGXvtOuxwn5w3KI"
+uri = "file://generated-artifacts/summary-thesis-theoretical-knowledge.txt"
+type = "text"
+title = "Revised Summary + Thesis"
+description = "The exact 1,720-word result inspected from your complete 35,858-word source, including the book’s stated concluding argument."
+logical_id = "d10c86c1-552a-435c-bc16-b58faa5c4e21"
+content_hash = "sha256:515da1bc7344c8ffefc28db56c4cbe6035cf106b4106b79b26cfb7ed46dbe40c"
+size = 12050
+mtime_ms = 1793519800688
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:43d37d32-72fb-42bb-9d59-9802bcb8c601/d10c86c1-552a-435c-bc16-b58faa5c4e21/7b2faf2e-d2f5-44eb-8b5d-b6404eac0b81"
+storage_version_token = "1793519877648090"
+content_type = "text/plain"
+
+[[outputs]]
+id = "sf_cTepWjuB1E3dGGZWo6"
+uri = "file://generated-artifacts/chapter-2-detailed-summary.txt"
+type = "text"
+title = "Chapter 2 — detailed summary"
+description = "The exact 811-word summary generated and inspected against the selected 2,711-word chapter from your attached book."
+logical_id = "02c80824-63ca-4b48-91b5-6fd7fc8e0f5d"
+content_hash = "sha256:0624cd99e986569d2e0aa7d1bf15228332e784d6ec2a03f0e2e4011ca86afa9f"
+size = 5290
+mtime_ms = 1793522674196
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:43d37d32-72fb-42bb-9d59-9802bcb8c601/02c80824-63ca-4b48-91b5-6fd7fc8e0f5d/0d994625-530d-46d9-8ba3-f3eb33304bd2"
+storage_version_token = "1793522782408774"
+content_type = "text/plain"
