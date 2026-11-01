@@ -14,4 +14,5 @@
 - [Whole-source analysis evidence](whole-source-analysis-evidence.md) — input-volume checks do not prove semantic coverage; copy quotations from source IDs instead of model-generated wording.
 - [Full Document status](full-document-status.md) — the user reports this function works; omit it from pending function audits.
 - [Drizzle security upgrades](drizzle-security-upgrades.md) — keep secure ORM upgrades on the Zod 3 schema line and override Drizzle Kit’s obsolete loader esbuild.
+- [Security-locked installs](security-locked-installs.md) — incremental installs can conceal blocked transitive downloads; validate the actual clean post-merge installation.
 - [Neon advisory lock scope](neon-advisory-lock-scope.md) — use transaction-scoped, not session-scoped, advisory locks with Neon’s pooled connections.
