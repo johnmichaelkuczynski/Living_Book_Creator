@@ -28,6 +28,9 @@ await new Promise<void>((resolve, reject) => {
 const address = server.address();
 assert.ok(address && typeof address !== "string");
 const apiBase = `http://127.0.0.1:${address.port}/api/super-functions/tractatus`;
+const workerClaimFence = await db.connect();
+await workerClaimFence.query("BEGIN");
+await workerClaimFence.query("SELECT pg_advisory_xact_lock(hashtext('super-worker-claim'))");
 
 const ids = {
   source: crypto.randomUUID(),
@@ -75,6 +78,10 @@ async function postAction(jobId: string, action: "pause" | "resume" | "cancel" |
   return await response.json() as any;
 }
 
+async function withWorkerClaimFence<T>(operation: () => Promise<T>): Promise<T> {
+  return operation();
+}
+
 async function expireWhileResultBlocked(operation: () => Promise<unknown>) {
   const blocker = await db.connect();
   try {
@@ -117,13 +124,15 @@ try {
     "UPDATE super_jobs SET status='paused',lease_owner=null,lease_until=null WHERE id=$1",
     [ids.job],
   );
-  const resumed = await postAction(ids.job, "resume");
-  assert.equal(resumed.job.status, "queued");
-  assert.equal((await db.query("SELECT pause_requested FROM super_jobs WHERE id=$1", [ids.job])).rows[0].pause_requested, false);
-  await db.query(
-    "UPDATE super_jobs SET status='running',function_state='test_running',lease_owner='worker-a',lease_until=now()+interval '10 minutes' WHERE id=$1",
-    [ids.job],
-  );
+  await withWorkerClaimFence(async () => {
+    const resumed = await postAction(ids.job, "resume");
+    assert.equal(resumed.job.status, "queued");
+    assert.equal((await db.query("SELECT pause_requested FROM super_jobs WHERE id=$1", [ids.job])).rows[0].pause_requested, false);
+    await db.query(
+      "UPDATE super_jobs SET status='running',function_state='test_running',lease_owner='worker-a',lease_until=now()+interval '10 minutes' WHERE id=$1",
+      [ids.job],
+    );
+  });
 
   const cancelled = await postAction(ids.job, "cancel");
   assert.equal(cancelled.job.status, "running");
@@ -137,14 +146,16 @@ try {
     "UPDATE super_jobs SET status='cancelled',lease_owner=null,lease_until=null WHERE id=$1",
     [ids.job],
   );
-  const retried = await postAction(ids.job, "retry");
-  assert.equal(retried.job.status, "queued");
-  assert.equal(retried.job.attempt, 1);
-  assert.equal((await db.query("SELECT cancel_requested FROM super_jobs WHERE id=$1", [ids.job])).rows[0].cancel_requested, false);
-  await db.query(
-    "UPDATE super_jobs SET status='running',function_state='test_running',lease_owner='worker-a',lease_until=now()+interval '10 minutes' WHERE id=$1",
-    [ids.job],
-  );
+  await withWorkerClaimFence(async () => {
+    const retried = await postAction(ids.job, "retry");
+    assert.equal(retried.job.status, "queued");
+    assert.equal(retried.job.attempt, 1);
+    assert.equal((await db.query("SELECT cancel_requested FROM super_jobs WHERE id=$1", [ids.job])).rows[0].cancel_requested, false);
+    await db.query(
+      "UPDATE super_jobs SET status='running',function_state='test_running',lease_owner='worker-a',lease_until=now()+interval '10 minutes' WHERE id=$1",
+      [ids.job],
+    );
+  });
 
   await expireWhileResultBlocked(() =>
     persistTractatusSnapshot(ids.job, "worker-a", snapshot("expired") as any, 6),
@@ -207,6 +218,8 @@ try {
 } finally {
   server.close();
   await db.query("DELETE FROM super_sources WHERE id=ANY($1::uuid[])", [[ids.source, ids.interruptedSource]]);
+  await workerClaimFence.query("COMMIT").catch(() => {});
+  workerClaimFence.release();
   await db.end();
 }
 

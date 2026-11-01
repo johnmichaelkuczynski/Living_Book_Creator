@@ -31,6 +31,9 @@ await new Promise<void>((resolve, reject) => {
 const address = server.address();
 assert.ok(address && typeof address !== "string");
 const apiBase = `http://127.0.0.1:${address.port}/api/super-functions/tractatus`;
+const workerClaimFence = await db.connect();
+await workerClaimFence.query("BEGIN");
+await workerClaimFence.query("SELECT pg_advisory_xact_lock(hashtext('super-worker-claim'))");
 
 const sourceId = crypto.randomUUID();
 let jobId = "";
@@ -55,6 +58,10 @@ async function setWorker(owner: string) {
       pause_requested=false,cancel_requested=false WHERE id=$1`,
     [jobId, owner],
   );
+}
+
+async function withWorkerClaimFence<T>(operation: () => Promise<T>): Promise<T> {
+  return operation();
 }
 
 function checkpoint(index: number, text: string) {
@@ -301,23 +308,24 @@ try {
     method: "POST", headers: { authorization: `Bearer ${token}` },
   });
   assert.equal(pauseStyled.status, 200);
-  const resumeStyled = await fetch(`${apiBase}/jobs/${styledJobId}/resume`, {
-    method: "POST", headers: { authorization: `Bearer ${token}` },
-  });
-  assert.equal(resumeStyled.status, 200);
-  const snapshotAfter = (await db.query(
-    "SELECT rewrite_style_snapshot,function_state FROM super_jobs WHERE id=$1", [styledJobId],
-  )).rows[0];
-  assert.deepEqual(snapshotAfter.rewrite_style_snapshot, snapshotBefore);
-  assert.equal(snapshotAfter.function_state, "rewrite_v3_queued");
-
   const styledWorker = "rewrite-test-style-worker";
-  await db.query(
-    `UPDATE super_jobs SET status='running',function_state='rewrite_v3_running',
-      lease_owner=$2,lease_until=now()+interval '10 minutes',
-      pause_requested=false,cancel_requested=false WHERE id=$1`,
-    [styledJobId, styledWorker],
-  );
+  await withWorkerClaimFence(async () => {
+    const resumeStyled = await fetch(`${apiBase}/jobs/${styledJobId}/resume`, {
+      method: "POST", headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(resumeStyled.status, 200);
+    const snapshotAfter = (await db.query(
+      "SELECT rewrite_style_snapshot,function_state FROM super_jobs WHERE id=$1", [styledJobId],
+    )).rows[0];
+    assert.deepEqual(snapshotAfter.rewrite_style_snapshot, snapshotBefore);
+    assert.equal(snapshotAfter.function_state, "rewrite_v3_queued");
+    await db.query(
+      `UPDATE super_jobs SET status='running',function_state='rewrite_v3_running',
+        lease_owner=$2,lease_until=now()+interval '10 minutes',
+        pause_requested=false,cancel_requested=false WHERE id=$1`,
+      [styledJobId, styledWorker],
+    );
+  });
   const styleProfile = {
     diction: "formal", syntax: "short-direct", rhythm: "measured", tone: "analytical",
     paragraphStructure: "compact", rhetoricalTendencies: ["qualification", "contrast"],
@@ -364,6 +372,8 @@ try {
   } finally {
     server.close();
     client.release();
+    await workerClaimFence.query("COMMIT").catch(() => {});
+    workerClaimFence.release();
     await db.end();
   }
 }
