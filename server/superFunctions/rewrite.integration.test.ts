@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import express from "express";
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import ws from "ws";
+import { Pool } from "pg";
 import { superSha256 } from "./helpers";
 import {
   ensureSuperFunctionsSchema,
@@ -15,9 +14,8 @@ import {
   selectRewriteContentEvidence,
 } from "./tractatus";
 
-neonConfig.webSocketConstructor = ws;
-const connectionString = process.env.NEON_DATABASE_URL;
-assert.ok(connectionString, "NEON_DATABASE_URL is required for rewrite integration tests");
+const connectionString = process.env.JOB_DATABASE_URL || process.env.DATABASE_URL;
+assert.ok(connectionString, "DATABASE_URL or JOB_DATABASE_URL is required for rewrite integration tests");
 const db = new Pool({ connectionString });
 await ensureSuperFunctionsSchema();
 const app = express();

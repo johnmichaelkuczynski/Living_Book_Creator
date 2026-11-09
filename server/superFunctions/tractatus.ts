@@ -2,7 +2,7 @@ import crypto from "crypto";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
-import { Pool } from "@neondatabase/serverless";
+import { jobPool as pool } from "../db";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
 import { chat } from "../services/openai";
@@ -14,7 +14,6 @@ import {
   type CanonicalSuperOrganizationNode, type CanonicalSuperStatement,
 } from "./helpers";
 
-const pool = process.env.NEON_DATABASE_URL ? new Pool({ connectionString: process.env.NEON_DATABASE_URL }) : null;
 const workerId = `super-${process.pid}-${crypto.randomUUID()}`;
 const PIPELINE_VERSION = "super-tractatus-hierarchy-v4";
 const STUDY_GUIDE_PIPELINE_VERSION = "super-study-guide-v1";
@@ -79,7 +78,7 @@ function superWorkspace(req: Request, res: Response): { ownerHash: string; token
   if (token && !isValidSuperWorkspaceToken(token)) return null;
   if (!token) token = crypto.randomBytes(32).toString("hex");
   res.cookie(SUPER_COOKIE, token, {
-    httpOnly: true, sameSite: "lax", secure: req.secure || req.header("x-forwarded-proto") === "https",
+    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" || req.secure,
     maxAge: 365 * 24 * 60 * 60 * 1000, path: "/",
   });
   return { ownerHash: superSha256(token), token };

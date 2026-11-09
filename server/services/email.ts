@@ -1,11 +1,5 @@
 import sgMail from '@sendgrid/mail';
 
-if (!process.env.SENDGRID_API_KEY) {
-  console.warn("SENDGRID_API_KEY environment variable is not set");
-} else {
-  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
-}
-
 export interface EmailOptions {
   to: string;
   subject: string;
@@ -17,6 +11,7 @@ export async function sendEmail(options: EmailOptions): Promise<void> {
   if (!process.env.SENDGRID_API_KEY) {
     throw new Error("SendGrid API key is not configured");
   }
+  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
 
   const { to, subject, content, contentType = 'html' } = options;
   

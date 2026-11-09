@@ -1,9 +1,6 @@
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import ws from "ws";
+import { jobPool as pool } from "../db";
 import { chat } from "./openai";
 
-neonConfig.webSocketConstructor = ws;
-const pool = process.env.NEON_DATABASE_URL ? new Pool({ connectionString: process.env.NEON_DATABASE_URL }) : null;
 let initialized: Promise<unknown> | undefined;
 
 /** A persistent shared ceiling, not an anonymous-session or caller-IP quota. */

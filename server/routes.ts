@@ -250,9 +250,9 @@ export function parseRewriteReferences(req: any, res: any, next: (error?: unknow
 
 export async function registerRoutes(app: Express): Promise<Server> {
   registerBigDocTractatusRoutes(app);
-  startBigDocTractatusWorker();
+  if (process.env.WORKERS_ENABLED !== "false") startBigDocTractatusWorker();
   registerSuperFunctionsTractatusRoutes(app);
-  startSuperFunctionsTractatusWorker();
+  if (process.env.WORKERS_ENABLED !== "false") startSuperFunctionsTractatusWorker();
   
   // Ensure downloads directory exists
   const downloadsDir = path.join(process.cwd(), 'downloads');

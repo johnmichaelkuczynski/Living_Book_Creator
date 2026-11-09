@@ -1,9 +1,12 @@
 import OpenAI from "openai";
 
 // the newest OpenAI model is "gpt-4o" which was released May 13, 2024. do not change this unless explicitly requested by the user
-const openai = new OpenAI({ 
-  apiKey: process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY_ENV_VAR || "sk-placeholder"
-});
+let openai: OpenAI | undefined;
+function getOpenAI(): OpenAI {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not configured. Add it to enable OpenAI features.");
+  return openai ??= new OpenAI({ apiKey });
+}
 
 export interface ChatResponse {
   message: string;
@@ -74,7 +77,7 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
       { role: "user", content: userMessage }
     ];
 
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model: "gpt-4o",
       messages,
       max_tokens: 4000,
@@ -104,7 +107,7 @@ export async function chat(
   options?: { temperature?: number; max_tokens?: number; rejectOnTruncation?: boolean }
 ): Promise<string> {
   try {
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model: "gpt-4o",
       messages: [
         { role: "system", content: systemPrompt },

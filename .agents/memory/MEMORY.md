@@ -16,3 +16,4 @@
 - [Drizzle security upgrades](drizzle-security-upgrades.md) — keep secure ORM upgrades on the Zod 3 schema line and override Drizzle Kit’s obsolete loader esbuild.
 - [Security-locked installs](security-locked-installs.md) — incremental installs can conceal blocked transitive downloads; validate the actual clean post-merge installation.
 - [Neon advisory lock scope](neon-advisory-lock-scope.md) — use transaction-scoped, not session-scoped, advisory locks with Neon’s pooled connections.
+- [Coolify portability](coolify-portability.md) — ARM64 and Traefik are the deployment target; preserve existing core/job database separation.

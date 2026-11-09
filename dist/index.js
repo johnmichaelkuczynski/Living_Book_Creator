@@ -159,19 +159,22 @@ var init_schema = __esm({
 });
 
 // server/db.ts
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-serverless";
-import ws from "ws";
-var pool, db;
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+var pool, jobDatabaseUrl, jobPool, db;
 var init_db = __esm({
   "server/db.ts"() {
     "use strict";
     init_schema();
-    neonConfig.webSocketConstructor = ws;
     if (!process.env.DATABASE_URL) {
       throw new Error("DATABASE_URL environment variable is not set");
     }
-    pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 1e4, query_timeout: 15e3 });
+    jobDatabaseUrl = process.env.JOB_DATABASE_URL || process.env.NEON_DATABASE_URL;
+    jobPool = jobDatabaseUrl ? new Pool({ connectionString: jobDatabaseUrl, connectionTimeoutMillis: 1e4, query_timeout: 12e4 }) : pool;
+    for (const connectionPool of Array.from(/* @__PURE__ */ new Set([pool, jobPool]))) {
+      connectionPool.on("error", (error) => console.error("Idle PostgreSQL connection error:", error));
+    }
     db = drizzle(pool, { schema: schema_exports });
   }
 });
@@ -436,6 +439,11 @@ __export(openai_exports, {
   generateChatResponse: () => generateChatResponse
 });
 import OpenAI from "openai";
+function getOpenAI() {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not configured. Add it to enable OpenAI features.");
+  return openai ??= new OpenAI({ apiKey });
+}
 async function generateChatResponse(userMessage, documentContent, conversationHistory) {
   try {
     console.log(`\u{1F916} OPENAI SERVICE - Generating response for: "${userMessage.substring(0, 50)}..."`);
@@ -491,7 +499,7 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
       })),
       { role: "user", content: userMessage }
     ];
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model: "gpt-4o",
       messages,
       max_tokens: 4e3,
@@ -513,7 +521,7 @@ You excel at: writing essays, academic analysis, mathematical explanations, rese
 }
 async function chat(systemPrompt, userPrompt, options) {
   try {
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model: "gpt-4o",
       messages: [
         { role: "system", content: systemPrompt },
@@ -540,9 +548,6 @@ var openai;
 var init_openai = __esm({
   "server/services/openai.ts"() {
     "use strict";
-    openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY_ENV_VAR || "sk-placeholder"
-    });
   }
 });
 
@@ -1351,11 +1356,6 @@ var init_azureTTSSimple = __esm({
     "use strict";
     speechKey = process.env.AZURE_SPEECH_KEY;
     speechRegion = process.env.AZURE_SPEECH_REGION;
-    if (!speechKey || !speechRegion) {
-      console.error("\u274C AZURE SPEECH: Missing credentials");
-    } else {
-      console.log("\u2705 AZURE SPEECH: Credentials configured");
-    }
   }
 });
 
@@ -1740,6 +1740,41 @@ var init_diagnosticsService = __esm({
   }
 });
 
+// vite.config.ts
+var vite_config_exports = {};
+__export(vite_config_exports, {
+  default: () => vite_config_default
+});
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import path4 from "path";
+var vite_config_default;
+var init_vite_config = __esm({
+  "vite.config.ts"() {
+    "use strict";
+    vite_config_default = defineConfig({
+      plugins: [react()],
+      resolve: {
+        alias: {
+          "@": path4.resolve(import.meta.dirname, "client", "src"),
+          "@shared": path4.resolve(import.meta.dirname, "shared")
+        }
+      },
+      root: path4.resolve(import.meta.dirname, "client"),
+      build: {
+        outDir: path4.resolve(import.meta.dirname, "dist/public"),
+        emptyOutDir: true
+      },
+      server: {
+        fs: {
+          strict: true,
+          deny: ["**/.*"]
+        }
+      }
+    });
+  }
+});
+
 // server/index.ts
 import express2 from "express";
 
@@ -1925,15 +1960,11 @@ init_venice();
 
 // server/services/email.ts
 import sgMail from "@sendgrid/mail";
-if (!process.env.SENDGRID_API_KEY) {
-  console.warn("SENDGRID_API_KEY environment variable is not set");
-} else {
-  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
-}
 async function sendEmail(options) {
   if (!process.env.SENDGRID_API_KEY) {
     throw new Error("SendGrid API key is not configured");
   }
+  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
   const { to, subject, content, contentType = "html" } = options;
   const msg = {
     to,
@@ -3046,16 +3077,13 @@ function chapterSource(content) {
 }
 
 // server/services/chapterModel.ts
+init_db();
 init_openai();
-import { Pool as Pool2, neonConfig as neonConfig2 } from "@neondatabase/serverless";
-import ws2 from "ws";
-neonConfig2.webSocketConstructor = ws2;
-var pool2 = process.env.NEON_DATABASE_URL ? new Pool2({ connectionString: process.env.NEON_DATABASE_URL }) : null;
 var initialized;
 var chapterModel = async (system, prompt, options) => {
-  if (!pool2) throw new Error("Chapter processing storage is not configured.");
+  if (!jobPool) throw new Error("Chapter processing storage is not configured.");
   if (!initialized) {
-    initialized = pool2.query(`CREATE TABLE IF NOT EXISTS chapter_model_admission (
+    initialized = jobPool.query(`CREATE TABLE IF NOT EXISTS chapter_model_admission (
       scope TEXT PRIMARY KEY, window_started_at TIMESTAMPTZ NOT NULL, call_count INTEGER NOT NULL
     )`).catch((error) => {
       initialized = void 0;
@@ -3063,7 +3091,7 @@ var chapterModel = async (system, prompt, options) => {
     });
   }
   await initialized;
-  const admitted = await pool2.query(
+  const admitted = await jobPool.query(
     `INSERT INTO chapter_model_admission(scope,window_started_at,call_count)
      VALUES('global',now(),1)
      ON CONFLICT(scope) DO UPDATE SET
@@ -5372,12 +5400,12 @@ async function generateComparativeDiagram(textA, textB, titleA, titleB) {
 import crypto5 from "crypto";
 
 // server/bigDoc/tractatus.ts
+init_db();
 init_openai();
 import crypto2 from "crypto";
 import fs2 from "fs/promises";
 import os from "os";
 import path from "path";
-import { Pool as Pool3 } from "@neondatabase/serverless";
 import multer from "multer";
 
 // server/bigDoc/tractatusHelpers.ts
@@ -5549,7 +5577,6 @@ function validateAndExportHierarchy(input, validSources) {
 }
 
 // server/bigDoc/tractatus.ts
-var pool3 = process.env.NEON_DATABASE_URL ? new Pool3({ connectionString: process.env.NEON_DATABASE_URL }) : null;
 var workerId = `${process.pid}-${crypto2.randomUUID()}`;
 var PIPELINE_VERSION = "bounded-v2";
 var BIG_DOC_COOKIE = "big_doc_workspace";
@@ -5572,8 +5599,8 @@ var schema;
 var timer;
 var active = false;
 var db2 = () => {
-  if (!pool3) throw new Error("Big document storage is not configured");
-  return pool3;
+  if (!jobPool) throw new Error("Big document storage is not configured");
+  return jobPool;
 };
 var id = () => crypto2.randomUUID();
 var upload = multer({ storage: multer.diskStorage({ destination: os.tmpdir(), filename: (_r, f, cb) => cb(null, `big-doc-${id()}${path.extname(f.originalname)}`) }), limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 0, parts: 2 }, fileFilter: (_r, f, cb) => cb(null, /^(application\/pdf|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|text\/plain)$/.test(f.mimetype)) });
@@ -6350,7 +6377,7 @@ function registerBigDocTractatusRoutes(app2) {
     res.cookie(BIG_DOC_COOKIE, token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: req.secure || req.header("x-forwarded-proto") === "https",
+      secure: process.env.NODE_ENV === "production" || req.secure,
       maxAge: 365 * 24 * 60 * 60 * 1e3,
       path: "/"
     });
@@ -6477,13 +6504,13 @@ function registerBigDocTractatusRoutes(app2) {
 }
 
 // server/superFunctions/tractatus.ts
+init_db();
 init_openai();
 init_azureTTSSimple();
 import crypto4 from "crypto";
 import fs3 from "fs/promises";
 import os2 from "os";
 import path2 from "path";
-import { Pool as Pool4 } from "@neondatabase/serverless";
 import multer2 from "multer";
 
 // server/superFunctions/helpers.ts
@@ -6765,7 +6792,6 @@ function buildCanonicalSuperHierarchy(title, preservation, validSourceChunkIds, 
 }
 
 // server/superFunctions/tractatus.ts
-var pool4 = process.env.NEON_DATABASE_URL ? new Pool4({ connectionString: process.env.NEON_DATABASE_URL }) : null;
 var workerId2 = `super-${process.pid}-${crypto4.randomUUID()}`;
 var PIPELINE_VERSION2 = "super-tractatus-hierarchy-v4";
 var STUDY_GUIDE_PIPELINE_VERSION = "super-study-guide-v1";
@@ -6805,8 +6831,8 @@ var schemaPromise;
 var timer2;
 var ticking = false;
 var database = () => {
-  if (!pool4) throw new Error("Super Functions storage is not configured");
-  return pool4;
+  if (!jobPool) throw new Error("Super Functions storage is not configured");
+  return jobPool;
 };
 var uuid = () => crypto4.randomUUID();
 var safe2 = (error) => (error instanceof Error ? error.message : "Unexpected error").replace(/[\r\n]/g, " ").slice(0, 600);
@@ -6832,7 +6858,7 @@ function superWorkspace(req, res) {
   res.cookie(SUPER_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: req.secure || req.header("x-forwarded-proto") === "https",
+    secure: process.env.NODE_ENV === "production" || req.secure,
     maxAge: 365 * 24 * 60 * 60 * 1e3,
     path: "/"
   });
@@ -9521,7 +9547,7 @@ FROM candidates c WHERE j.id=c.id RETURNING j.*`, [slots, claimOwner, LEASE_MINU
   }
 }
 function startSuperFunctionsTractatusWorker() {
-  if (timer2 || !pool4) return;
+  if (timer2 || !jobPool) return;
   const tick = async () => {
     if (ticking) return;
     ticking = true;
@@ -10424,9 +10450,9 @@ function parseRewriteReferences(req, res, next) {
 }
 async function registerRoutes(app2) {
   registerBigDocTractatusRoutes(app2);
-  startBigDocTractatusWorker();
+  if (process.env.WORKERS_ENABLED !== "false") startBigDocTractatusWorker();
   registerSuperFunctionsTractatusRoutes(app2);
-  startSuperFunctionsTractatusWorker();
+  if (process.env.WORKERS_ENABLED !== "false") startSuperFunctionsTractatusWorker();
   const downloadsDir = path3.join(process.cwd(), "downloads");
   await fs4.mkdir(downloadsDir, { recursive: true }).catch(() => {
   });
@@ -12853,46 +12879,7 @@ Follow the custom instructions provided while creating an engaging conversation 
 import express from "express";
 import fs5 from "fs";
 import path5 from "path";
-import { createServer as createViteServer, createLogger } from "vite";
-
-// vite.config.ts
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-import path4 from "path";
-import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
-var vite_config_default = defineConfig({
-  plugins: [
-    react(),
-    runtimeErrorOverlay(),
-    ...process.env.NODE_ENV !== "production" && process.env.REPL_ID !== void 0 ? [
-      await import("@replit/vite-plugin-cartographer").then(
-        (m) => m.cartographer()
-      )
-    ] : []
-  ],
-  resolve: {
-    alias: {
-      "@": path4.resolve(import.meta.dirname, "client", "src"),
-      "@shared": path4.resolve(import.meta.dirname, "shared"),
-      "@assets": path4.resolve(import.meta.dirname, "attached_assets")
-    }
-  },
-  root: path4.resolve(import.meta.dirname, "client"),
-  build: {
-    outDir: path4.resolve(import.meta.dirname, "dist/public"),
-    emptyOutDir: true
-  },
-  server: {
-    fs: {
-      strict: true,
-      deny: ["**/.*"]
-    }
-  }
-});
-
-// server/vite.ts
 import { nanoid } from "nanoid";
-var viteLogger = createLogger();
 function log(message, source = "express") {
   const formattedTime = (/* @__PURE__ */ new Date()).toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -12903,13 +12890,16 @@ function log(message, source = "express") {
   console.log(`${formattedTime} [${source}] ${message}`);
 }
 async function setupVite(app2, server) {
+  const { createServer: createViteServer, createLogger } = await import("vite");
+  const { default: viteConfig } = await Promise.resolve().then(() => (init_vite_config(), vite_config_exports));
+  const viteLogger = createLogger();
   const serverOptions = {
     middlewareMode: true,
     hmr: { server },
     allowedHosts: true
   };
   const vite = await createViteServer({
-    ...vite_config_default,
+    ...viteConfig,
     configFile: false,
     customLogger: {
       ...viteLogger,
@@ -12958,7 +12948,26 @@ function serveStatic(app2) {
 }
 
 // server/index.ts
+init_db();
 var app = express2();
+app.set("trust proxy", 1);
+if (process.env.NODE_ENV === "production") {
+  if (!process.env.PUBLIC_BASE_URL) throw new Error("PUBLIC_BASE_URL is required in production.");
+  const base = new URL(process.env.PUBLIC_BASE_URL);
+  if (base.protocol !== "https:" || base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
+    throw new Error("PUBLIC_BASE_URL must be an HTTPS origin, for example https://books.example.com");
+  }
+}
+app.get("/api/health/live", (_req, res) => res.json({ status: "ok" }));
+app.get("/api/health/ready", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    if (jobPool !== pool) await jobPool.query("SELECT 1");
+    res.json({ status: "ready" });
+  } catch {
+    res.status(503).json({ status: "database unavailable" });
+  }
+});
 app.use(express2.json({ limit: "50mb" }));
 app.use(express2.urlencoded({ extended: false, limit: "50mb" }));
 app.use((req, res, next) => {
@@ -12990,20 +12999,24 @@ app.use((req, res, next) => {
   app.use((err, _req, res, _next) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
+    console.error("Request failed:", err);
+    if (res.headersSent) return _next(err);
     res.status(status).json({ message });
-    throw err;
   });
   if (app.get("env") === "development") {
     await setupVite(app, server);
   } else {
     serveStatic(app);
   }
-  const port = 5e3;
+  const port = Number(process.env.PORT || 5e3);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be an integer between 1 and 65535");
   server.listen({
     port,
-    host: "0.0.0.0",
-    reusePort: true
+    host: "0.0.0.0"
   }, () => {
     log(`serving on port ${port}`);
   });
-})();
+})().catch((error) => {
+  console.error("Application startup failed:", error);
+  process.exit(1);
+});

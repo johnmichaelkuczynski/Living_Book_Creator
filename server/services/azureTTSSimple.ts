@@ -3,12 +3,6 @@ import * as sdk from 'microsoft-cognitiveservices-speech-sdk';
 const speechKey = process.env.AZURE_SPEECH_KEY;
 const speechRegion = process.env.AZURE_SPEECH_REGION;
 
-if (!speechKey || !speechRegion) {
-  console.error('❌ AZURE SPEECH: Missing credentials');
-} else {
-  console.log('✅ AZURE SPEECH: Credentials configured');
-}
-
 export async function generateSimpleAudio(text: string, voiceName: string = 'en-US-JennyNeural'): Promise<Buffer> {
   if (!speechKey || !speechRegion) {
     throw new Error('Azure Speech credentials not configured');

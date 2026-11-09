@@ -2,13 +2,12 @@ import crypto from "crypto";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
-import { Pool } from "@neondatabase/serverless";
+import { jobPool as pool } from "../db";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
 import { chat } from "../services/openai";
 import { buildRetrospectiveContext, chunkNormalizedText, modelVisibleMapData, modelVisibleMapGroupPrompt, sha256, validateAndExportHierarchy, validatePreservationLedger, type PreservationLedgerItem } from "./tractatusHelpers";
 
-const pool = process.env.NEON_DATABASE_URL ? new Pool({ connectionString: process.env.NEON_DATABASE_URL }) : null;
 const workerId = `${process.pid}-${crypto.randomUUID()}`;
 const PIPELINE_VERSION = "bounded-v2";
 const BIG_DOC_COOKIE = "big_doc_workspace";
@@ -741,7 +740,7 @@ export function registerBigDocTractatusRoutes(app: Express) {
     res.cookie(BIG_DOC_COOKIE, token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: req.secure || req.header("x-forwarded-proto") === "https",
+      secure: process.env.NODE_ENV === "production" || req.secure,
       maxAge: 365 * 24 * 60 * 60 * 1000,
       path: "/",
     });
