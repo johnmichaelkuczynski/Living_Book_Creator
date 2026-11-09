@@ -1115,9 +1115,15 @@ Speaker 1: [dialogue]
           <div className="flex h-16 items-center justify-between gap-4">
             <a 
               href="mailto:contact@zhisystems.ai"
-              className="shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
+              className="inline-flex flex-col items-center shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
             >
               Contact Us
+              <svg aria-hidden="true" className="mt-0.5 h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="9" cy="9" r="0.8" fill="currentColor" stroke="none" />
+                <circle cx="15" cy="9" r="0.8" fill="currentColor" stroke="none" />
+                <path d="M8 14a4.5 4.5 0 0 0 8 0" />
+              </svg>
             </a>
             <div className="flex shrink-0 items-center space-x-2">
               <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">

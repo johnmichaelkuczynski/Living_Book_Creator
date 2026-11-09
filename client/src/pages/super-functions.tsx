@@ -862,7 +862,15 @@ export default function SuperFunctionsPage() {
     <main className="big-docs min-h-[100dvh] bg-gray-50 text-gray-800">
       <header className="border-b border-gray-200 bg-white shadow-sm">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <a href="mailto:contact@zhisystems.ai" className="shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800">Contact Us</a>
+          <a href="mailto:contact@zhisystems.ai" className="inline-flex flex-col items-center shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800">
+            Contact Us
+            <svg aria-hidden="true" className="mt-0.5 h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="9" cy="9" r="0.8" fill="currentColor" stroke="none" />
+              <circle cx="15" cy="9" r="0.8" fill="currentColor" stroke="none" />
+              <path d="M8 14a4.5 4.5 0 0 0 8 0" />
+            </svg>
+          </a>
           <div className="flex shrink-0 items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white"><FileText className="h-5 w-5" /></div>
             <h1 className="whitespace-nowrap text-lg font-semibold tracking-tight text-gray-900">BIG DOCS</h1>
