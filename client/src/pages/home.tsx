@@ -48,6 +48,7 @@ export default function Home() {
   const [currentDocument, setCurrentDocument] = useState<any>(null);
   const [documentChunks, setDocumentChunks] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const [message, setMessage] = useState('');
   const [selectedProvider, setSelectedProvider] = useState('openai');
   const [isRewritePanelOpen, setIsRewritePanelOpen] = useState(false);
@@ -184,9 +185,11 @@ export default function Home() {
   }, []);
 
   const handleFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
     if (e.target.files && e.target.files[0]) {
       await handleFile(e.target.files[0]);
     }
+    input.value = "";
   };
 
   const handleTextSubmit = async () => {
@@ -199,6 +202,7 @@ export default function Home() {
       return;
     }
 
+    setUploadError("");
     setIsUploading(true);
     
     try {
@@ -249,6 +253,7 @@ export default function Home() {
   };
 
   const handleFile = async (file: File) => {
+    setUploadError("");
     const maxSize = 50 * 1024 * 1024; // 50MB
     const allowedTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'text/plain'];
     
@@ -282,7 +287,8 @@ export default function Home() {
       });
       
       if (!response.ok) {
-        throw new Error(`Upload failed: ${response.statusText}`);
+        const failure = await response.json().catch(() => null);
+        throw new Error(failure?.error || `Upload failed: ${response.statusText}`);
       }
       
       const result = await response.json();
@@ -299,9 +305,10 @@ export default function Home() {
       
     } catch (error) {
       console.error('Upload error:', error);
+      setUploadError(error instanceof Error ? error.message : "Your document could not be processed.");
       toast({
         title: "Upload failed",
-        description: "There was an error uploading your document. Please try again.",
+        description: error instanceof Error ? error.message : "Your document could not be processed.",
         variant: "destructive",
       });
     } finally {
@@ -1495,6 +1502,11 @@ Speaker 1: [dialogue]
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
+                  {uploadError && (
+                    <div role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                      <strong>Upload failed.</strong> {uploadError}
+                    </div>
+                  )}
                   <Tabs 
                     value={inputMode} 
                     onValueChange={(value) => setInputMode(value as 'upload' | 'text')}

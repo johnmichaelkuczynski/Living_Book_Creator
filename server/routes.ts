@@ -6,6 +6,7 @@ import fs from "fs/promises";
 import { createReadStream } from "fs";
 import { storage } from "./storage";
 import { extractTextFromDocument, processMathNotation } from "./services/documentProcessor";
+import { PdfExtractionError } from "./services/pdfText";
 import { chunkDocument } from "./services/documentChunker";
 import * as openaiService from "./services/openai";
 import * as anthropicService from "./services/anthropic";
@@ -703,10 +704,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } catch (extractionError) {
         console.error('Document extraction error:', extractionError);
         
-        // For PDFs, provide specific error message
-        if (mimetype === 'application/pdf') {
-          throw new Error('This PDF file could not be processed. It may be corrupted, password-protected, or use an unsupported format. Please try a different PDF or convert it to Word/text format.');
-        }
+        if (extractionError instanceof PdfExtractionError) throw extractionError;
         
         // For other file types
         throw new Error(`Failed to process ${originalname}: ${extractionError instanceof Error ? extractionError.message : 'Unknown error'}`);
@@ -756,8 +754,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      res.status(500).json({ 
-        error: error instanceof Error ? error.message : "Failed to process document" 
+      res.status(error instanceof PdfExtractionError ? 422 : 500).json({
+        error: error instanceof Error ? error.message : "Failed to process document",
+        ...(error instanceof PdfExtractionError ? { code: error.code } : {}),
       });
     }
   });

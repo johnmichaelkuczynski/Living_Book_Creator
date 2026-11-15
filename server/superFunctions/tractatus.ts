@@ -6,6 +6,7 @@ import { jobPool as pool } from "../db";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
 import { chat } from "../services/openai";
+import { extractPdfText } from "../services/pdfText";
 import { generateDialogueAudio, generateSimpleAudio } from "../services/azureTTSSimple";
 import { partitionPodcastEpisodes } from "../services/podcastService";
 import {
@@ -539,8 +540,7 @@ async function extract(buffer: Buffer, mime: string): Promise<ExtractedSource> {
   let pageCount: number | null = null;
   if (mime === "application/pdf") {
     if (buffer.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("File is not a PDF");
-    const pdf = await import("pdf-parse");
-    const parsed = await pdf.default(buffer);
+    const parsed = await extractPdfText(buffer);
     raw = parsed.text;
     pageCount = Number(parsed.numpages);
   } else if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {

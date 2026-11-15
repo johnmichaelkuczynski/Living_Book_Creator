@@ -1790,19 +1790,95 @@ import { createReadStream } from "fs";
 import fs from "fs/promises";
 import { execFile } from "child_process";
 import { promisify } from "util";
+
+// server/services/pdfText.ts
+import { createRequire } from "node:module";
+var require2 = createRequire(import.meta.url);
+var PdfExtractionError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "PdfExtractionError";
+  }
+};
+async function readLegacyPdf(buffer) {
+  const parse = require2("pdf-parse/lib/pdf-parse.js");
+  return parse(buffer);
+}
+async function readModernPdf(buffer) {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({
+    data: new Uint8Array(buffer),
+    isEvalSupported: false,
+    disableFontFace: true,
+    useSystemFonts: true
+  });
+  try {
+    const document = await task.promise;
+    const pages = [];
+    for (let index = 1; index <= document.numPages; index++) {
+      const page = await document.getPage(index);
+      try {
+        const content = await page.getTextContent();
+        pages.push(content.items.map(
+          (item) => "str" in item ? `${item.str}${item.hasEOL ? "\n" : " "}` : ""
+        ).join(""));
+      } finally {
+        page.cleanup();
+      }
+    }
+    return { text: pages.join("\n\n"), numpages: document.numPages };
+  } finally {
+    await task.destroy();
+  }
+}
+async function extractPdfText(buffer, readers = {}) {
+  const failures = [];
+  let emptyText = false;
+  const candidates = [readers.primary ?? readLegacyPdf, readers.fallback ?? readModernPdf];
+  for (let index = 0; index < candidates.length; index++) {
+    const reader = candidates[index];
+    try {
+      const result = await reader(buffer);
+      if (result.text?.trim()) return result;
+      if (index === 1) emptyText = true;
+      console.warn(`PDF reader ${index + 1} returned no readable text.`);
+    } catch (error) {
+      failures.push(error);
+      console.error(`PDF reader ${index + 1} failed:`, error);
+    }
+  }
+  if (failures.some((error) => error instanceof Error && (error.name === "PasswordException" || /password/i.test(error.message)))) {
+    throw new PdfExtractionError(
+      "PDF_PASSWORD_REQUIRED",
+      "This PDF requires a password. Upload an unlocked copy. It has not been added as a document."
+    );
+  }
+  if (emptyText) {
+    throw new PdfExtractionError(
+      "PDF_NO_TEXT",
+      "No selectable text was found in this PDF. Scanned or image-only pages require OCR (text recognition) before upload. It has not been added as a document."
+    );
+  }
+  throw new PdfExtractionError(
+    "PDF_EXTRACTION_FAILED",
+    "Both PDF readers failed to extract this file. It has not been added as a document. Try exporting a new PDF with selectable text, or upload a Word or text version."
+  );
+}
+
+// server/services/documentProcessor.ts
 var execFileAsync = promisify(execFile);
 async function extractTextFromPDF(filePath) {
   try {
     console.log("Attempting PDF extraction for:", filePath);
-    const pdfParse = await import("pdf-parse");
     const buffer = await fs.readFile(filePath);
-    const data = await pdfParse.default(buffer);
+    const data = await extractPdfText(buffer);
     console.log("PDF text extraction successful, length:", data.text.length);
     let fullText = data.text;
     fullText = fullText.replace(/\f/g, "\n\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]+/g, " ").trim();
     const paragraphs = fullText.split(/\n\s*\n/);
-    const htmlContent = paragraphs.filter((para) => para.trim().length > 10).map((para) => {
-      const cleanPara = para.replace(/\s+/g, " ").trim();
+    const htmlContent = paragraphs.filter((para) => para.trim().length > 0).map((para) => {
+      const cleanPara = para.replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       if (cleanPara.length < 100 && (cleanPara === cleanPara.toUpperCase() || cleanPara.match(/^[A-Z][^.]*[^.]$/) || cleanPara.split(" ").length < 12)) {
         return `<h2 style="font-size: 1.4em; font-weight: bold; margin: 2em 0 1em 0; text-align: left;">${cleanPara}</h2>`;
       }
@@ -1811,11 +1887,7 @@ async function extractTextFromPDF(filePath) {
     return htmlContent || `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.6;">${fullText}</p>`;
   } catch (error) {
     console.error("PDF parsing failed:", error);
-    return `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.6; color: red;">
-      <strong>PDF Processing Error:</strong> This PDF file could not be processed. 
-      The file may be corrupted, password-protected, or use an unsupported format. 
-      Please try uploading a different PDF file or convert it to a Word document or text file.
-    </p>`;
+    throw error;
   }
 }
 async function extractTextFromDOCX(filePath) {
@@ -5640,8 +5712,7 @@ async function extractWholeSource(filePath, kind) {
   let extracted = "";
   if (kind === "pdf") {
     if (buffer.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("File content is not a PDF");
-    const pdfParse = await import("pdf-parse");
-    extracted = (await pdfParse.default(buffer)).text;
+    extracted = (await extractPdfText(buffer)).text;
   } else if (kind === "docx") {
     if (buffer.length < 4 || buffer.readUInt32LE(0) !== 67324752) throw new Error("File content is not a DOCX archive");
     inspectDocxArchive(buffer);
@@ -6506,12 +6577,12 @@ function registerBigDocTractatusRoutes(app2) {
 // server/superFunctions/tractatus.ts
 init_db();
 init_openai();
-init_azureTTSSimple();
 import crypto4 from "crypto";
 import fs3 from "fs/promises";
 import os2 from "os";
 import path2 from "path";
 import multer2 from "multer";
+init_azureTTSSimple();
 
 // server/superFunctions/helpers.ts
 import crypto3 from "crypto";
@@ -7313,8 +7384,7 @@ async function extract(buffer, mime) {
   let pageCount = null;
   if (mime === "application/pdf") {
     if (buffer.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("File is not a PDF");
-    const pdf = await import("pdf-parse");
-    const parsed = await pdf.default(buffer);
+    const parsed = await extractPdfText(buffer);
     raw = parsed.text;
     pageCount = Number(parsed.numpages);
   } else if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
@@ -10839,9 +10909,7 @@ Question: ${question}`;
         console.log("Document processing successful, extracted text length:", extractedText.length);
       } catch (extractionError) {
         console.error("Document extraction error:", extractionError);
-        if (mimetype === "application/pdf") {
-          throw new Error("This PDF file could not be processed. It may be corrupted, password-protected, or use an unsupported format. Please try a different PDF or convert it to Word/text format.");
-        }
+        if (extractionError instanceof PdfExtractionError) throw extractionError;
         throw new Error(`Failed to process ${originalname}: ${extractionError instanceof Error ? extractionError.message : "Unknown error"}`);
       }
       extractedText = processMathNotation(extractedText);
@@ -10874,8 +10942,9 @@ Question: ${question}`;
           console.error("Error cleaning up file:", unlinkError);
         }
       }
-      res.status(500).json({
-        error: error instanceof Error ? error.message : "Failed to process document"
+      res.status(error instanceof PdfExtractionError ? 422 : 500).json({
+        error: error instanceof Error ? error.message : "Failed to process document",
+        ...error instanceof PdfExtractionError ? { code: error.code } : {}
       });
     }
   });

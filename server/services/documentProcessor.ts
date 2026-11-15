@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { extractPdfText } from './pdfText';
 
 const execFileAsync = promisify(execFile);
 
@@ -10,11 +11,8 @@ async function extractTextFromPDF(filePath: string): Promise<string> {
   try {
     console.log('Attempting PDF extraction for:', filePath);
     
-    // First try pdf-parse which is more stable in Node.js
-    const pdfParse = await import('pdf-parse');
     const buffer = await fs.readFile(filePath);
-    
-    const data = await pdfParse.default(buffer);
+    const data = await extractPdfText(buffer);
     
     console.log('PDF text extraction successful, length:', data.text.length);
     
@@ -34,9 +32,10 @@ async function extractTextFromPDF(filePath: string): Promise<string> {
     const paragraphs = fullText.split(/\n\s*\n/);
     
     const htmlContent = paragraphs
-      .filter(para => para.trim().length > 10) // Filter out short fragments
+      .filter(para => para.trim().length > 0)
       .map(para => {
-        const cleanPara = para.replace(/\s+/g, ' ').trim();
+        const cleanPara = para.replace(/\s+/g, ' ').trim()
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         
         // Detect headings based on length and capitalization patterns
         if (cleanPara.length < 100 && (
@@ -57,12 +56,8 @@ async function extractTextFromPDF(filePath: string): Promise<string> {
   } catch (error) {
     console.error('PDF parsing failed:', error);
     
-    // Last resort: return a simple error message wrapped in HTML
-    return `<p style="margin-bottom: 1.5em; text-indent: 1.5em; text-align: justify; line-height: 1.6; color: red;">
-      <strong>PDF Processing Error:</strong> This PDF file could not be processed. 
-      The file may be corrupted, password-protected, or use an unsupported format. 
-      Please try uploading a different PDF file or convert it to a Word document or text file.
-    </p>`;
+    // An extraction failure must never become the document's content.
+    throw error;
   }
 }
 

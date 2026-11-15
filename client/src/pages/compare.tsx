@@ -203,7 +203,8 @@ export default function ComparePage() {
       });
       
       if (!response.ok) {
-        throw new Error(`Upload failed: ${response.statusText}`);
+        const failure = await response.json().catch(() => null);
+        throw new Error(failure?.error || `Upload failed: ${response.statusText}`);
       }
       
       const result = await response.json();
@@ -232,7 +233,7 @@ export default function ComparePage() {
       console.error('Upload error:', error);
       toast({
         title: "Upload failed",
-        description: `Failed to upload file for Document ${column}. Please try again.`,
+        description: error instanceof Error ? error.message : `Failed to upload file for Document ${column}.`,
         variant: "destructive",
       });
     } finally {

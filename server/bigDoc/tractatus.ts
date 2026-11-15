@@ -6,6 +6,7 @@ import { jobPool as pool } from "../db";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
 import { chat } from "../services/openai";
+import { extractPdfText } from "../services/pdfText";
 import { buildRetrospectiveContext, chunkNormalizedText, modelVisibleMapData, modelVisibleMapGroupPrompt, sha256, validateAndExportHierarchy, validatePreservationLedger, type PreservationLedgerItem } from "./tractatusHelpers";
 
 const workerId = `${process.pid}-${crypto.randomUUID()}`;
@@ -66,8 +67,7 @@ async function extractWholeSource(filePath: string, kind: "pdf" | "docx" | "txt"
   let extracted = "";
   if (kind === "pdf") {
     if (buffer.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("File content is not a PDF");
-    const pdfParse = await import("pdf-parse");
-    extracted = (await pdfParse.default(buffer)).text;
+    extracted = (await extractPdfText(buffer)).text;
   } else if (kind === "docx") {
     if (buffer.length < 4 || buffer.readUInt32LE(0) !== 0x04034b50) throw new Error("File content is not a DOCX archive");
     inspectDocxArchive(buffer);
