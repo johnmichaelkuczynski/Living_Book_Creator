@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from "react";
+import ZhiBrandLink from "@/components/ZhiBrandLink";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -957,6 +958,7 @@ export default function ComparePage() {
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
+            <ZhiBrandLink />
             <a 
               href="mailto:contact@zhisystems.ai"
               className="inline-flex flex-col items-center text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium transition-colors"

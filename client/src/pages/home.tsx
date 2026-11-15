@@ -19,6 +19,7 @@ import {
 } from '@/lib/cross-document';
 import { useToast } from '@/hooks/use-toast';
 import FileUpload from '@/components/FileUpload';
+import ZhiBrandLink from '@/components/ZhiBrandLink';
 import SmartDocumentViewer from '@/components/SmartDocumentViewer';
 import ChunkedDocumentViewer from '@/components/ChunkedDocumentViewer';
 import ChatInterface from '@/components/ChatInterface';
@@ -1113,6 +1114,7 @@ Speaker 1: [dialogue]
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center justify-between gap-4">
+            <ZhiBrandLink />
             <a 
               href="mailto:contact@zhisystems.ai"
               className="inline-flex flex-col items-center shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"

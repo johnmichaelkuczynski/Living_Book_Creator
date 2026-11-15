@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
+import ZhiBrandLink from "@/components/ZhiBrandLink";
 import {
   AlertCircle, CheckCircle2, ChevronRight, Clipboard,
   CloudUpload, Copy, Download, FileText, GitBranch, History, Loader2,
@@ -862,6 +863,7 @@ export default function SuperFunctionsPage() {
     <main className="big-docs min-h-[100dvh] bg-gray-50 text-gray-800">
       <header className="border-b border-gray-200 bg-white shadow-sm">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <ZhiBrandLink />
           <a href="mailto:contact@zhisystems.ai" className="inline-flex flex-col items-center shrink-0 text-xs font-medium text-blue-600 transition-colors hover:text-blue-800">
             Contact Us
             <svg aria-hidden="true" className="mt-0.5 h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
